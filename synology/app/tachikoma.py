@@ -1,0 +1,160 @@
+"""Tachikoma: the dispatcher inside FIXER. It hands eligible tasks to coding bots.
+
+FIXER_DISPATCH=0 (default): Tachikoma never calls a hook. It only records a shadow note.
+FIXER_DISPATCH=1: Tachikoma sends eligible personal tasks to Lara through the claude-hook runner.
+Company tasks go to a stub. Add a Motoko adapter in `send_company`.
+"""
+
+import json
+import os
+import threading
+import urllib.request
+
+from . import db
+from .config import SECRET_KEYS, load_settings
+from .logging_setup import get_logger
+
+log = get_logger("fixer.tachikoma")
+
+DEFAULT_HOOK_URL = "https://claude-hook.effortlesslab.com/hooks/run"
+TICK_SECONDS = 15.0
+HOOK_TIMEOUT = 20.0
+
+_pass_lock = threading.Lock()
+_wake = threading.Event()
+_stop = threading.Event()
+_thread: threading.Thread | None = None
+
+
+def _scrub(text: str) -> str:
+    """Remove secret values from text that leaves the process."""
+    for key in SECRET_KEYS:
+        val = os.environ.get(key, "")
+        if val:
+            text = text.replace(val, "***")
+    return text
+
+
+def build_prompt(task: dict) -> str:
+    if task["prompt"] and task["prompt"].strip():
+        return _scrub(task["prompt"])
+    text = task["title"]
+    if task["body"]:
+        text += "\n\n" + task["body"]
+    return _scrub(text)
+
+
+def _post_hook(url: str, secret: str, payload: dict) -> str | None:
+    """POST the job. Return the job id (or None). Raise on any failure."""
+    req = urllib.request.Request(
+        url,
+        data=json.dumps(payload).encode(),
+        headers={"Content-Type": "application/json", "Authorization": f"Bearer {secret}"},
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=HOOK_TIMEOUT) as resp:  # noqa: S310 - URL comes from .env
+        raw = resp.read(65536)
+    try:
+        data = json.loads(raw) if raw else {}
+    except ValueError:
+        return None
+    if isinstance(data, dict):
+        for key in ("job_id", "jobId", "id"):
+            if isinstance(data.get(key), (str, int)) and str(data[key]):
+                return str(data[key])
+    return None
+
+
+def send_personal(task: dict) -> None:
+    """Send one personal task to Lara. Never sends twice."""
+    task_id = task["id"]
+    if not task["repo"]:
+        db.set_dispatch(task_id, "blocked", "repo is missing")
+        log.warning("task %s blocked: repo is missing", task_id)
+        return
+    secret = os.environ.get("FIXER_HOOK_SECRET", "")
+    if not secret:
+        log.warning("hook not called: FIXER_HOOK_SECRET is empty")
+        return
+    url = os.environ.get("FIXER_HOOK_URL", "") or DEFAULT_HOOK_URL
+    prev = task["status"]
+    try:
+        claimed = db.claim_task(task_id, "lara", sending=True)
+    except db.TaskError as e:
+        log.info("task %s not sent: %s", task_id, e.message)
+        return
+    payload = {"repo": claimed["repo"], "prompt": build_prompt(claimed), "create_pr": True, "thread": task_id}
+    try:
+        job_id = _post_hook(url, secret, payload)
+    except Exception as e:  # noqa: BLE001 - any failure frees the slot
+        after = db.release_failed_send(task_id, prev, f"hook call failed: {type(e).__name__}")
+        log.warning("task %s send failed (%s); retry_count=%s status=%s", task_id, type(e).__name__,
+                    after["retry_count"], after["status"])
+        return
+    db.mark_sent(task_id, job_id)
+    log.info("task %s sent to lara job_id=%s", task_id, job_id or "none")
+
+
+def send_company(task: dict) -> None:
+    """Stub. Motoko hook URL is not confirmed. Replace this body with a Motoko adapter later.
+
+    It never calls a hook, never makes a job id, never sets status running.
+    """
+    db.set_dispatch(task["id"], "stubbed", "company dispatch is a stub")
+    log.info("task %s company dispatch stubbed (no hook call)", task["id"])
+
+
+def run_pass() -> int:
+    """One pass over eligible tasks. Return how many tasks it touched."""
+    dispatch = load_settings().dispatch
+    touched = 0
+    with _pass_lock:
+        for lane, sender in (("personal", send_personal), ("company", send_company)):
+            for task in db.list_eligible(lane):  # each list reads one lane only
+                if not dispatch:
+                    if task["dispatch_status"] != "shadow":
+                        db.set_dispatch(task["id"], "shadow", "FIXER_DISPATCH=0: would send")
+                        log.info("shadow: task %s would be sent (FIXER_DISPATCH=0)", task["id"])
+                        touched += 1
+                    continue
+                if task["dispatch_status"] == "stubbed" and lane == "company":
+                    continue
+                sender(task)
+                touched += 1
+    return touched
+
+
+def kick() -> None:
+    """Ask the tick loop to run a pass soon. Does nothing when the loop is not running."""
+    _wake.set()
+
+
+def _loop() -> None:
+    while not _stop.is_set():
+        _wake.wait(TICK_SECONDS)
+        _wake.clear()
+        if _stop.is_set():
+            break
+        try:
+            run_pass()
+        except Exception as e:  # noqa: BLE001 - the loop must survive
+            log.warning("tachikoma pass failed: %s", type(e).__name__)
+
+
+def start() -> None:
+    global _thread
+    if _thread and _thread.is_alive():
+        return
+    _stop.clear()
+    _thread = threading.Thread(target=_loop, name="tachikoma", daemon=True)
+    _thread.start()
+    log.info("tachikoma started")
+
+
+def stop() -> None:
+    global _thread
+    _stop.set()
+    _wake.set()
+    if _thread:
+        _thread.join(timeout=5)
+    _thread = None

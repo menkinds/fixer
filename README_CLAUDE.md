@@ -1,4 +1,19 @@
 # README_CLAUDE (/save)
+## 이번 작업 (MCP + Tachikoma 디스패처, v0.3.0, 2026-12-04)
+- 이름: 앱 이름은 FIXER. Tachikoma는 앱 안의 디스패처(모듈 `tachikoma.py`, 로거 `fixer.tachikoma`). UI 제목·헤더, README, pyproject 설명에서 '타치코마' 제거.
+- MCP: `synology/app/mcp.py`. `POST /mcp`, 직접 구현한 JSON-RPC(streamable HTTP의 JSON 응답 방식, SSE 없음, 외부 mcp 패키지 미사용). Bearer는 `/api/`와 같은 `agent_lanes` 사용. 토큰 없음/틀림 401. 다른 lane 도구 호출은 `isError:true` + `{"code":403}`.
+- 도구: list_tasks(lane 생략 시 토큰이 쓸 수 있는 lane만), get_task, create_task, update_task(lane 변경 400), approve_plan, claim_task(lane당 running 1개, 같은 봇 재호출은 확인), report_result(done/failed; 이미 done/closed/archived면 409).
+- DB: tasks에 열 추가(repo, prompt, job_id, dispatch_status, dispatched_at, dispatch_note, retry_count, claimed_by, pr_url, result_note). `schema.sql` + `db.init_db`가 옛 DB에 ALTER ADD COLUMN(멱등). HTTP API도 repo/prompt 허용.
+- Tachikoma: 앱 lifespan에서 daemon 스레드 시작(15초 tick + create/update/approve 때 kick). 대상: status approved, 또는 new+triage now. `FIXER_DISPATCH=0`이면 훅 호출 없음, `dispatch_status=shadow`만 기록. `=1`이면 personal만 Lara 훅으로 POST(repo 없으면 blocked, FIXER_HOOK_SECRET 비면 호출 안 하고 키 이름만 로그). 슬롯 확보(running) → POST → job_id 저장. 실패 시 이전 상태로 복귀 + retry_count+1, 3회째 escalated. company는 스텁(`send_company`, dispatch_status=stubbed, 호출·job_id·running 없음).
+- URL 기본값 `https://claude-hook.effortlesslab.com/hooks/run`(FIXER_HOOK_URL 비면). `.env.example`의 훅 키 주석 갱신(키 변경 없음).
+- 테스트: `tests/test_mcp_dispatch.py` 새 21개(가짜 훅 HTTP 서버, 가짜 토큰만 사용). 루트에서 `python3 -m pytest -q` → 52 passed.
+- 결정: 훅 POST는 stdlib urllib(httpx는 dev 전용). 실패 복귀 상태는 queued 대신 직전 상태(new/approved). 보고(report_result)는 done/closed/archived 외 어느 상태에서나 허용.
+- 한계: 슬롯 확보 후 POST 사이에 프로세스가 죽으면 task가 running(job_id 없음)으로 남음(추정: 수동 정리 필요). 실제 runner·NAS 빌드는 미확인. 여러 워커 프로세스는 가정하지 않음(스레드 락은 프로세스 안에서만).
+- 다음 단계: Motoko 어댑터(`send_company`), Lucy wake, 훅 job 상태 폴링, 의견 중계, 텔레그램, 구글 태스크. Cloudflare Access의 `/mcp` bypass는 이 PR 밖.
+- NAS: 새 앱 코드이므로 재빌드 필요. `.env`: FIXER_HOOK_SECRET 설정, 실발송 때만 FIXER_DISPATCH=1.
+- 재현: `pip install -e "synology[dev]" && python3 -m pytest -q`
+
+---
 ## 이번 작업 (compose 구버전 호환, 2026-12-04)
 - `synology/docker-compose.yml`: `env_file`을 짧은 형식 `- .env`로 변경(Synology Container Manager가 긴 형식 거부). `environment:` 블록 제거 → .env 값이 그대로 적용됨(FIXER_ENABLED=1 등).
 - 기본값(127.0.0.1, 8830, /app-data, 0, 0)은 `synology/app/config.py` DEFAULTS에 이미 있고 키가 없거나 빈 값이면 적용됨. 코드 변경 없음. Dockerfile·volumes 그대로.

@@ -1,3 +1,3 @@
-"""Fixer (Tachikoma). Step 1 skeleton."""
+"""FIXER: task API, web UI, MCP endpoint, and the Tachikoma dispatcher."""
 
-__version__ = "0.2.0"
+__version__ = "0.3.0"

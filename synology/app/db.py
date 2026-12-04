@@ -1,8 +1,10 @@
 """SQLite access. The database file is {FIXER_DATA_DIR}/fixer.db."""
 
 import os
+import re
 import sqlite3
 import uuid
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -16,6 +18,16 @@ STATUSES = (
 TRIAGES = ("now", "later", "prep")
 # A task in these statuses may still change status because of triage.
 TRIAGE_OPEN = ("new", "held", "prep")
+
+# Columns added after version 0.2.0. init_db adds them to an old database.
+NEW_COLUMNS = (
+    ("repo", "TEXT"), ("prompt", "TEXT"), ("job_id", "TEXT"), ("dispatch_status", "TEXT"),
+    ("dispatched_at", "TEXT"), ("dispatch_note", "TEXT"), ("retry_count", "INTEGER NOT NULL DEFAULT 0"),
+    ("claimed_by", "TEXT"), ("pr_url", "TEXT"), ("result_note", "TEXT"),
+)
+MAX_SENDS = 3
+LANE_BOT = {"personal": "lara", "company": "motoko"}
+_REPO = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 
 _SCHEMA = Path(__file__).with_name("schema.sql")
 _ready: set[str] = set()
@@ -42,6 +54,10 @@ def init_db() -> None:
     conn = sqlite3.connect(path)
     try:
         conn.executescript(_SCHEMA.read_text(encoding="utf-8"))
+        have = {r[1] for r in conn.execute("PRAGMA table_info(tasks)")}
+        for name, decl in NEW_COLUMNS:
+            if name not in have:
+                conn.execute(f"ALTER TABLE tasks ADD COLUMN {name} {decl}")
         conn.commit()
     finally:
         conn.close()
@@ -61,7 +77,10 @@ def _now() -> str:
 
 
 def _row(r: sqlite3.Row) -> dict:
-    return {k: r[k] for k in ("id", "lane", "title", "body", "status", "triage", "created_at", "updated_at")}
+    keys = ("id", "lane", "title", "body", "status", "triage", "created_at", "updated_at", "repo", "prompt",
+            "job_id", "dispatch_status", "dispatched_at", "dispatch_note", "retry_count", "claimed_by",
+            "pr_url", "result_note")
+    return {k: r[k] for k in keys}
 
 
 def norm_triage(value) -> str | None:
@@ -86,24 +105,41 @@ def norm_body(value) -> str | None:
     return value
 
 
+def norm_repo(value) -> str | None:
+    if value in (None, ""):
+        return None
+    if not isinstance(value, str) or not _REPO.match(value.strip()):
+        raise TaskError("repo must look like owner/name", 400)
+    return value.strip()
+
+
+def norm_prompt(value) -> str | None:
+    if value in (None, ""):
+        return None
+    if not isinstance(value, str):
+        raise TaskError("prompt must be text", 400)
+    return value
+
+
 def _status_after_triage(status: str, triage: str | None) -> str:
     if triage is None or status not in TRIAGE_OPEN:
         return status
     return {"later": "held", "prep": "prep", "now": "new"}[triage]
 
 
-def create_task(lane: str, title, body=None, triage=None) -> dict:
+def create_task(lane: str, title, body=None, triage=None, repo=None, prompt=None) -> dict:
     if lane not in LANES:
         raise TaskError("lane must be personal or company", 400)
     title, body, triage = norm_title(title), norm_body(body), norm_triage(triage)
+    repo, prompt = norm_repo(repo), norm_prompt(prompt)
     now = _now()
     task_id = uuid.uuid4().hex
     status = _status_after_triage("new", triage)
     with connect() as conn:
         conn.execute(
-            "INSERT INTO tasks (id, lane, title, body, status, triage, created_at, updated_at)"
-            " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-            (task_id, lane, title, body or None, status, triage, now, now),
+            "INSERT INTO tasks (id, lane, title, body, status, triage, created_at, updated_at, repo, prompt)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (task_id, lane, title, body or None, status, triage, now, now, repo, prompt),
         )
     return get_task(task_id)  # type: ignore[return-value]
 
@@ -131,7 +167,7 @@ def list_tasks(lane: str) -> list[dict]:
 
 
 def update_task(task_id: str, fields: dict) -> dict:
-    """Edit title, body, triage. `fields` holds only keys the caller sent."""
+    """Edit title, body, triage, repo, prompt. `fields` holds only keys the caller sent."""
     task = get_task(task_id)
     if task is None:
         raise TaskError("task not found", 404)
@@ -143,10 +179,16 @@ def update_task(task_id: str, fields: dict) -> dict:
     if "triage" in fields:
         triage = norm_triage(fields["triage"])
         status = _status_after_triage(status, triage)
+    repo, prompt = task["repo"], task["prompt"]
+    if "repo" in fields:
+        repo = norm_repo(fields["repo"])
+    if "prompt" in fields:
+        prompt = norm_prompt(fields["prompt"])
     with connect() as conn:
         conn.execute(
-            "UPDATE tasks SET title = ?, body = ?, triage = ?, status = ?, updated_at = ? WHERE id = ?",
-            (title, body, triage, status, _now(), task_id),
+            "UPDATE tasks SET title = ?, body = ?, triage = ?, status = ?, repo = ?, prompt = ?,"
+            " updated_at = ? WHERE id = ?",
+            (title, body, triage, status, repo, prompt, _now(), task_id),
         )
     return get_task(task_id)  # type: ignore[return-value]
 
@@ -164,3 +206,119 @@ def approve_task(task_id: str) -> dict:
     if not changed:
         raise TaskError("approve is valid only when status is prep", 409)
     return task
+
+
+# ---- dispatch and claim -------------------------------------------------
+
+def is_eligible(task: dict) -> bool:
+    """A task that a bot may take: approved, or new with triage now. Never sent before."""
+    if task["job_id"] or task["dispatch_status"] == "sent" or task["retry_count"] >= MAX_SENDS:
+        return False
+    return task["status"] == "approved" or (task["status"] == "new" and task["triage"] == "now")
+
+
+def list_eligible(lane: str) -> list[dict]:
+    return [t for t in list_tasks(lane)[::-1] if is_eligible(t)]  # oldest first
+
+
+@contextmanager
+def immediate():
+    """One write transaction. Other writers wait."""
+    conn = connect()
+    conn.isolation_level = None
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        try:
+            yield conn
+        except BaseException:
+            conn.execute("ROLLBACK")
+            raise
+        conn.execute("COMMIT")
+    finally:
+        conn.close()
+
+
+def claim_task(task_id: str, bot: str, sending: bool = False) -> dict:
+    """Take the one running slot of the lane. Return the task.
+
+    The caller may take the same task again (confirm). A second task in the lane gets 409.
+    """
+    with immediate() as conn:
+        r = conn.execute("SELECT * FROM tasks WHERE id = ?", (task_id,)).fetchone()
+        if r is None:
+            raise TaskError("task not found", 404)
+        task = _row(r)
+        if bot != LANE_BOT[task["lane"]]:
+            raise TaskError("bot does not match lane", 403)
+        if task["status"] == "running":
+            mine = task["claimed_by"] == bot or (task["claimed_by"] is None and task["dispatch_status"] == "sent")
+            if mine and not sending:
+                if task["claimed_by"] is None:
+                    conn.execute("UPDATE tasks SET claimed_by = ?, updated_at = ? WHERE id = ?", (bot, _now(), task_id))
+                    task["claimed_by"] = bot
+                return task
+            raise TaskError("task is already running", 409)
+        if not is_eligible(task):
+            raise TaskError("task is not eligible", 409)
+        busy = conn.execute(
+            "SELECT COUNT(*) FROM tasks WHERE lane = ? AND status = 'running' AND id != ?", (task["lane"], task_id)
+        ).fetchone()[0]
+        if busy:
+            raise TaskError("bot already has a running task", 409)
+        now = _now()
+        if sending:
+            conn.execute(
+                "UPDATE tasks SET status = 'running', claimed_by = ?, dispatch_status = 'sending',"
+                " dispatched_at = ?, updated_at = ? WHERE id = ?", (bot, now, now, task_id))
+        else:
+            conn.execute(
+                "UPDATE tasks SET status = 'running', claimed_by = ?, updated_at = ? WHERE id = ?",
+                (bot, now, task_id))
+    return get_task(task_id)  # type: ignore[return-value]
+
+
+def mark_sent(task_id: str, job_id: str | None) -> None:
+    with connect() as conn:
+        conn.execute(
+            "UPDATE tasks SET dispatch_status = 'sent', job_id = ?, dispatch_note = NULL, updated_at = ?"
+            " WHERE id = ? AND status = 'running'", (job_id, _now(), task_id))
+
+
+def release_failed_send(task_id: str, prev_status: str, note: str) -> dict:
+    """The hook call failed. Free the slot. Count the failure. Escalate after MAX_SENDS."""
+    with immediate() as conn:
+        r = conn.execute("SELECT retry_count FROM tasks WHERE id = ?", (task_id,)).fetchone()
+        count = r[0] + 1
+        status = "escalated" if count >= MAX_SENDS else prev_status
+        conn.execute(
+            "UPDATE tasks SET status = ?, claimed_by = NULL, dispatch_status = 'failed', dispatch_note = ?,"
+            " retry_count = ?, updated_at = ? WHERE id = ?", (status, note, count, _now(), task_id))
+    return get_task(task_id)  # type: ignore[return-value]
+
+
+def set_dispatch(task_id: str, dispatch_status: str, note: str | None) -> None:
+    """Record a dispatch state that does not change the task status (blocked, stubbed, shadow)."""
+    with connect() as conn:
+        conn.execute(
+            "UPDATE tasks SET dispatch_status = ?, dispatch_note = ?, updated_at = ? WHERE id = ?"
+            " AND status IN ('new', 'approved') AND (dispatch_status IS NOT ? OR dispatch_note IS NOT ?)",
+            (dispatch_status, note, _now(), task_id, dispatch_status, note))
+
+
+def report_result(task_id: str, result: str, job_id=None, pr_url=None, note=None) -> dict:
+    if result not in ("done", "failed"):
+        raise TaskError("result must be done or failed", 400)
+    for v in (job_id, pr_url, note):
+        if v is not None and not isinstance(v, str):
+            raise TaskError("job_id, pr_url, and note must be text", 400)
+    note = (note or "")[:500] or None
+    with immediate() as conn:
+        r = conn.execute("SELECT status FROM tasks WHERE id = ?", (task_id,)).fetchone()
+        if r is None:
+            raise TaskError("task not found", 404)
+        if r[0] in ("done", "closed", "archived"):
+            raise TaskError("task is already finished", 409)
+        conn.execute(
+            "UPDATE tasks SET status = ?, job_id = COALESCE(?, job_id), pr_url = COALESCE(?, pr_url),"
+            " result_note = ?, updated_at = ? WHERE id = ?", (result, job_id or None, pr_url or None, note, _now(), task_id))
+    return get_task(task_id)  # type: ignore[return-value]

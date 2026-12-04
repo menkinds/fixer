@@ -1,10 +1,9 @@
 # fixer
 
-Fixer The Tachicoma
-
-Fixer is an app. Its nickname is Tachikoma (타치코마).
-Version 0.2.0 has config, masked logging, `fixer check`, `GET /health`, a task API, and a web UI.
-Tasks live in SQLite. MCP, job dispatch, wake calls, and imports come in later jobs.
+FIXER is an app for tasks and coding bots.
+Tachikoma is the dispatcher inside FIXER. It hands tasks to coding bots.
+Version 0.3.0 has config, masked logging, `fixer check`, `GET /health`, a task API, a web UI, an MCP endpoint, and the Tachikoma dispatcher.
+Tasks live in SQLite. Wake calls, job polling, and imports come in later jobs.
 
 ## Install
 
@@ -49,6 +48,44 @@ A wrong or missing token returns 401. A token on the wrong lane returns 403.
 
 Triage `later` sets status `held`. Triage `prep` sets status `prep`. Triage `now` keeps `new`.
 There is no delete route.
+
+## MCP
+
+FIXER has a streamable HTTP MCP server at `POST /mcp` on the same process and port (JSON responses, no streaming).
+Send `Authorization: Bearer <token>`. The token rules are the same as for `/api/`:
+`FIXER_LUCY_TOKEN` (both lanes), `FIXER_LARA_TOKEN` (personal only), `FIXER_MOTOKO_TOKEN` (company only).
+An empty `.env` value is not a token. A missing or unknown token returns HTTP 401.
+A tool call on a lane the token cannot use returns a tool error with `"code": 403`. It reads and writes nothing.
+
+Tools: `list_tasks` (optional `lane`; without it, only lanes the token may use), `get_task`, `create_task`,
+`update_task` (no lane change), `approve_plan` (status `prep`), `claim_task` (one running task per bot), `report_result`
+(`done` or `failed`, optional `job_id`, `pr_url`, `note`).
+Task fields `repo` (`owner/name`) and `prompt` (work spec) are also in the HTTP API.
+
+    FIXER_DATA_DIR=./data FIXER_LUCY_TOKEN=local-test-token fixer serve
+    curl -s http://127.0.0.1:8830/mcp -H "Authorization: Bearer local-test-token" \
+      -H "Content-Type: application/json" \
+      -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_tasks","arguments":{"lane":"personal"}}}'
+
+A Cloudflare Access bypass for `/mcp` is not part of this repository.
+
+## Tachikoma dispatcher
+
+Tachikoma runs inside the app process. It checks tasks every 15 seconds and after a create, edit, or approve.
+`FIXER_DISPATCH` is the only send switch. The default is `0`: Tachikoma never calls a hook. It only sets `dispatch_status=shadow` and writes a log line.
+
+Eligible task: status `approved`, or status `new` with triage `now`. Tasks in `held`, `prep`, `running`, `done`, `failed`, `escalated`, `closed`, and `archived` are not sent.
+
+To turn on live sends for personal tasks (Lara):
+
+1. Set `FIXER_HOOK_SECRET` in `.env`. Set `FIXER_HOOK_URL` only if the runner URL differs from the default `https://claude-hook.effortlesslab.com/hooks/run`.
+2. Set `FIXER_DISPATCH=1` in `.env`.
+3. Rebuild and restart the container.
+
+A task needs a `repo`. Without it, Tachikoma does not call the hook. It sets `dispatch_status=blocked`.
+The hook receives `repo`, `prompt`, `create_pr: true`, and `thread` (the task id). The prompt is the `prompt` field, or the title and body.
+Tachikoma takes the one personal running slot, sets `running`, and stores the job id. A failed call frees the slot and adds to `retry_count`. After 3 failures the status is `escalated`. A task is never sent twice.
+Company dispatch is a stub: Tachikoma records `dispatch_status=stubbed`. It calls no hook, even when `FIXER_HOOK_URL_COMPANY` is set.
 
 ## API tests
 

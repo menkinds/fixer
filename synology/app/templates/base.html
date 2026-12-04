@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{% block title %}Fixer{% endblock %} · 타치코마</title>
+<title>{% block title %}FIXER{% endblock %}{% if self.title() != "FIXER" %} · FIXER{% endif %}</title>
 <style>
 *{box-sizing:border-box}
 body{margin:0;font:16px/1.5 system-ui,-apple-system,"Noto Sans KR",sans-serif;background:#f5f6f8;color:#1c2024}
@@ -29,7 +29,7 @@ button.ok{background:#2f855a}.homebtns{display:grid;gap:10px;grid-template-colum
 </head>
 <body>
 <header>
-  <span class="brand">타치코마</span>
+  <span class="brand">FIXER</span>
   <a href="/">홈</a>
   <a href="/personal" class="{{ 'on' if lane == 'personal' }}">{{ icon('user') }} 개인</a>
   <a href="/company" class="{{ 'on' if lane == 'company' }}">{{ icon('building-2') }} 회사</a>
