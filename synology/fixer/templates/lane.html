@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block title %}{{ LANE_LABEL[lane] }}{% endblock %}
+{% block main %}
+<h1>{{ icon(LANE_ICON[lane]) }} {{ LANE_LABEL[lane] }} · 인박스</h1>
+<a class="btn" href="/{{ lane }}/new">{{ icon('plus') }} 새 작업</a>
+{% for label, items in groups %}{% if items or label == '인박스' %}
+<h2>{% if label == '인박스' %}{{ icon('inbox') }} {% endif %}{{ label }} ({{ items|length }})</h2>
+{% for t in items %}
+<div class="card"><a href="/{{ lane }}/tasks/{{ t.id }}">
+  {{ t.title }}
+  <span class="badge">{{ STATUS_LABEL[t.status] }}</span>
+  {% if t.triage %}<span class="badge">{{ TRIAGE_LABEL[t.triage] }}</span>{% endif %}
+</a></div>
+{% else %}<p class="muted">비어 있음</p>{% endfor %}
+{% endif %}{% endfor %}
+{% endblock %}

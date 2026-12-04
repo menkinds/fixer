@@ -1,0 +1,112 @@
+"""Server-rendered web UI (Korean). No login. Cloudflare Access sits in front later.
+
+Every route has the lane in the URL. A route never reads or writes another lane.
+"""
+
+from pathlib import Path
+
+from fastapi import APIRouter, Form, HTTPException, Request
+from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.templating import Jinja2Templates
+
+from . import db
+from .icons import icon
+
+templates = Jinja2Templates(directory=str(Path(__file__).with_name("templates")))
+templates.env.globals["icon"] = icon
+
+LANE_LABEL = {"personal": "개인", "company": "회사"}
+LANE_ICON = {"personal": "user", "company": "building-2"}
+STATUS_LABEL = {
+    "new": "인박스", "held": "보류", "prep": "준비", "approved": "승인됨", "queued": "대기",
+    "running": "실행 중", "done": "완료", "failed": "실패", "escalated": "상위 전달",
+    "closed": "종료", "archived": "보관",
+}
+TRIAGE_CHOICES = [("", "미정"), ("now", "바로"), ("later", "나중"), ("prep", "준비 필요")]
+# Sections of the list page. Statuses not named here go to "기타".
+SECTIONS = [("new", "인박스"), ("held", "보류"), ("prep", "준비"), ("approved", "승인됨")]
+
+templates.env.globals.update(
+    TRIAGE_LABEL=dict(TRIAGE_CHOICES), LANE_LABEL=LANE_LABEL, LANE_ICON=LANE_ICON, STATUS_LABEL=STATUS_LABEL, TRIAGE_CHOICES=TRIAGE_CHOICES
+)
+
+router = APIRouter()
+
+
+def _lane(lane: str) -> str:
+    if lane not in db.LANES:
+        raise HTTPException(status_code=404)
+    return lane
+
+
+def _task(lane: str, task_id: str) -> dict:
+    task = db.get_task(task_id)
+    if task is None or task["lane"] != lane:  # A task of another lane is "not found" here.
+        raise HTTPException(status_code=404)
+    return task
+
+
+def _page(request: Request, name: str, status_code: int = 200, **ctx) -> HTMLResponse:
+    return templates.TemplateResponse(request, name, ctx, status_code=status_code)
+
+
+@router.get("/", response_class=HTMLResponse)
+def home(request: Request):
+    return _page(request, "home.html", lane=None)
+
+
+@router.get("/{lane}", response_class=HTMLResponse)
+def lane_page(request: Request, lane: str):
+    _lane(lane)
+    tasks = db.list_tasks(lane)
+    named = {s for s, _ in SECTIONS}
+    groups = [(label, [t for t in tasks if t["status"] == s]) for s, label in SECTIONS]
+    groups.append(("기타", [t for t in tasks if t["status"] not in named]))
+    return _page(request, "lane.html", lane=lane, groups=groups)
+
+
+@router.get("/{lane}/new", response_class=HTMLResponse)
+def new_form(request: Request, lane: str):
+    _lane(lane)
+    return _page(request, "new.html", lane=lane, error=None, form={})
+
+
+@router.post("/{lane}/tasks")
+def create(request: Request, lane: str, title: str = Form(""), body: str = Form(""), triage: str = Form("")):
+    _lane(lane)
+    try:
+        task = db.create_task(lane, title, body, triage)
+    except db.TaskError as e:
+        form = {"title": title, "body": body, "triage": triage}
+        return _page(request, "new.html", e.code, lane=lane, error=e.message, form=form)
+    return RedirectResponse(f"/{lane}/tasks/{task['id']}", status_code=303)
+
+
+@router.get("/{lane}/tasks/{task_id}", response_class=HTMLResponse)
+def detail(request: Request, lane: str, task_id: str):
+    _lane(lane)
+    return _page(request, "task.html", lane=lane, task=_task(lane, task_id), error=None)
+
+
+@router.post("/{lane}/tasks/{task_id}")
+def edit(request: Request, lane: str, task_id: str,
+         title: str = Form(""), body: str = Form(""), triage: str = Form("")):
+    _lane(lane)
+    _task(lane, task_id)
+    try:
+        db.update_task(task_id, {"title": title, "body": body, "triage": triage})
+    except db.TaskError as e:
+        task = {**_task(lane, task_id), "title": title, "body": body}
+        return _page(request, "task.html", e.code, lane=lane, task=task, error=e.message)
+    return RedirectResponse(f"/{lane}/tasks/{task_id}", status_code=303)
+
+
+@router.post("/{lane}/tasks/{task_id}/approve")
+def approve(request: Request, lane: str, task_id: str):
+    _lane(lane)
+    task = _task(lane, task_id)
+    try:
+        db.approve_task(task_id)
+    except db.TaskError as e:
+        return _page(request, "task.html", e.code, lane=lane, task=task, error="기획서 승인은 준비 상태에서만 할 수 있습니다.")
+    return RedirectResponse(f"/{lane}/tasks/{task_id}", status_code=303)

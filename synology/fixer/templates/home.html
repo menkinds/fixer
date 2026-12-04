@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% block main %}
+<h1>타치코마</h1>
+<p class="muted">공간을 고르세요. 개인과 회사는 따로 보입니다.</p>
+<div class="homebtns">
+  <a class="btn" href="/personal">{{ icon('user') }} 개인</a>
+  <a class="btn" href="/company">{{ icon('building-2') }} 회사</a>
+</div>
+{% endblock %}
