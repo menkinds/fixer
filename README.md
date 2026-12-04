@@ -10,7 +10,7 @@ The API, MCP, web UI, and job dispatch come in later jobs.
 
 Use Python 3.12.
 
-    pip install -e ".[dev]"
+    pip install -e "synology[dev]"
 
 ## Test
 
@@ -29,12 +29,18 @@ It does not use the network. It does not write files.
     curl -i http://127.0.0.1:8830/health
 
 The default host is `127.0.0.1`. The default port is `8830`.
-Copy `.env.example` to `.env` to set values. Do not commit `.env`.
+Copy `synology/.env.example` to `.env` to set values. Do not commit `.env`.
 
 ## Docker
 
-    docker build -t fixer .
-    docker run --rm -p 127.0.0.1:8830:8830 -v fixer-data:/app-data fixer
+All NAS files are in `synology/`: `Dockerfile`, `docker-compose.yml`, `.env.example`, and the `fixer/` package.
+Copy `synology/` onto `/volume1/docker/fixer`. Do not edit the compose file on the NAS.
 
-SQLite data goes to `/app-data`.
-A compose draft is in `synology/docker-compose.yml`.
+    cd /volume1/docker/fixer
+    cp .env.example .env      # set DATA_HOST_DIR
+    docker compose build
+    docker compose up -d
+
+The service uses `network_mode: host`. It listens on `127.0.0.1:8830`.
+`DATA_HOST_DIR` mounts at `/data`. `APP_DATA_HOST_DIR` (default `./app-data`) mounts at `/app-data`. SQLite data goes to `/app-data`.
+Updates use the nas-runner task `bot-update-fixer`. The app has no update feature.
