@@ -1,4 +1,13 @@
 # README_CLAUDE (/save)
+Dispatch test 2 2026-12-04
+
+## 이번 작업 (디스패치 테스트 2, 2026-12-04)
+- 요청: PR #9(User-Agent 수정, main 3564fff) 뒤 라이브 Tachikoma 디스패치 테스트. 위 한 줄(`Dispatch test 2 2026-12-04`)만 추가.
+- 변경 파일: `README_CLAUDE.md`만. 코드·테스트·Docker·compose·`.env.example` 변경 없음.
+- 테스트: `python3 -m pytest -q` → 54 passed.
+- 훅이 Cloudflare를 통과했는지는 이 작업에서 확인 못함(미확인).
+
+---
 ## 이번 작업 (훅 POST User-Agent, 2026-12-04)
 - 원인(요청서 기준): urllib 기본 UA `Python-urllib/3.x`를 Cloudflare가 403 / error code 1010으로 막음. 실제 라이브 호출은 이 작업에서 하지 않음(미확인).
 - `synology/app/tachikoma.py`: 훅 POST에 `User-Agent: fixer-tachikoma/0.3`(상수 `USER_AGENT`) 추가. 메서드·URL·Bearer·JSON 키는 그대로.
