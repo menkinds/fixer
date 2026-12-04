@@ -24,7 +24,7 @@
 ## 다음 단계
 - MCP, 스케줄러/디스패치, 구글 태스크 가져오기, 텔레그램, 의견 중계, GBrain, PWA는 미착수.
 - NAS 배포는 YongJin이 `synology/`를 복사해 compose 실행 (.env에 DATA_HOST_DIR, 토큰 설정).
-- NAS의 app-data 폴더 쓰기 권한은 미확인. chmod/chown은 쓰지 않음.
+- NAS의 app-data 폴더 쓰기 권한은 미확인. 권한 변경 명령은 쓰지 않음.
 
 ## 재현
     pip install -e "synology[dev]" && python3 -m pytest -q
