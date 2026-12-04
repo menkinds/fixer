@@ -1,0 +1,135 @@
+import logging
+import os
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+from fastapi.testclient import TestClient
+
+from fixer import config
+from fixer.app import create_app
+from fixer.logging_setup import MaskingFilter
+
+ROOT = Path(__file__).resolve().parent.parent
+FAKE = "fake-token-VALUE-12345"
+
+
+def tracked_files() -> list[Path]:
+    out = subprocess.run(
+        ["git", "ls-files"], cwd=ROOT, capture_output=True, text=True, check=True
+    ).stdout.split("\n")
+    return [ROOT / p for p in out if p]
+
+
+def test_defaults():
+    s = config.load_settings({})
+    assert (s.port, s.bind_host, s.data_dir) == (8830, "127.0.0.1", "/app-data")
+    assert s.enabled is False and s.dispatch is False
+    assert s.usage_alert_pct == 80 and s.usage_alert_ratio == 2
+
+
+def test_invalid_port():
+    assert config.validate({"FIXER_PORT": "abc"}) == ["FIXER_PORT"]
+
+
+def test_check_hides_values():
+    env = {**os.environ, "FIXER_LUCY_TOKEN": FAKE, "FIXER_HOOK_SECRET": FAKE}
+    r = subprocess.run(
+        [sys.executable, "-m", "fixer", "check"], cwd=ROOT, env=env,
+        capture_output=True, text=True,
+    )
+    assert r.returncode == 0
+    assert FAKE not in r.stdout + r.stderr
+    assert "FIXER_LUCY_TOKEN OK" in r.stdout
+    assert "INVALID" not in r.stdout
+
+
+def test_health():
+    r = TestClient(create_app()).get("/health")
+    assert r.status_code == 200
+    assert r.json()["status"] == "ok"
+
+
+def test_health_has_no_secrets(monkeypatch):
+    monkeypatch.setenv("FIXER_LUCY_TOKEN", FAKE)
+    r = TestClient(create_app()).get("/health")
+    assert FAKE not in r.text
+    assert "FIXER_" not in r.text
+
+
+def test_log_masks_secret(monkeypatch, caplog):
+    monkeypatch.setenv("FIXER_TELEGRAM_BOT_TOKEN", FAKE)
+    log = logging.getLogger("fixer.test")
+    log.addFilter(MaskingFilter())
+    log.setLevel(logging.INFO)
+    with caplog.at_level(logging.INFO, logger="fixer.test"):
+        log.info("bot %s used", FAKE)
+        log.info("hook_secret=abcdef")
+    assert FAKE not in caplog.text
+    assert "abcdef" not in caplog.text
+    assert "***" in caplog.text
+
+
+def test_no_forbidden_perm_commands():
+    words = ["ch" + "mod", "ch" + "own"]
+    me = Path(__file__).resolve()
+    hits = []
+    for p in tracked_files():
+        if p.resolve() == me or not p.is_file():
+            continue
+        try:
+            text = p.read_text()
+        except UnicodeDecodeError:
+            continue
+        hits += [f"{p.name}:{w}" for w in words if w in text]
+    assert hits == []
+
+
+def test_env_example_descriptions():
+    lines = (ROOT / ".env.example").read_text().splitlines()
+    missing = []
+    keys = []
+    for i, line in enumerate(lines):
+        m = re.match(r"([A-Z_]+)=", line)
+        if not m:
+            continue
+        keys.append(m.group(1))
+        prev = lines[i - 1] if i else ""
+        if not prev.startswith("# "):
+            missing.append(m.group(1))
+        elif "(optional" in prev and "optional" not in prev.lower():
+            missing.append(m.group(1))
+    assert missing == []
+    assert set(keys) == set(config.ALL_KEYS)
+    optional = {"FIXER_GBRAIN_URL", "FIXER_GBRAIN_TOKEN", "FIXER_TELEGRAM_BOT_TOKEN",
+                "FIXER_TELEGRAM_CHAT_ID", "FIXER_USAGE_ALERT_PCT", "FIXER_USAGE_ALERT_RATIO"}
+    optional |= {k for k in keys if k.endswith("_COMPANY")}
+    for i, line in enumerate(lines):
+        m = re.match(r"([A-Z_]+)=", line)
+        if m and m.group(1) in optional:
+            assert "optional" in lines[i - 1].lower(), m.group(1)
+
+
+def test_no_docker_socket():
+    for p in [ROOT / "Dockerfile", *(ROOT / "synology").glob("*")]:
+        assert "docker.sock" not in p.read_text(), p
+
+
+def test_compose_binds_localhost():
+    text = (ROOT / "synology" / "docker-compose.yml").read_text()
+    assert "127.0.0.1:8830:8830" in text
+    assert "/app-data" in text
+
+
+def test_ci_jobs():
+    text = (ROOT / ".github" / "workflows" / "ci.yml").read_text()
+    assert re.search(r"^  pytest:", text, re.M)
+    assert re.search(r"^  docker-build:", text, re.M)
+    assert "docker build" in text and "push" not in text.split("jobs:")[1]
+
+
+def test_no_secret_files_tracked():
+    names = [p.name for p in tracked_files()]
+    assert ".env" not in names
+    assert not [n for n in names if n.startswith(".env.") and n != ".env.example"]

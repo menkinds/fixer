@@ -1,0 +1,23 @@
+# Draft for the NAS. YongJin deploys this later.
+# The app binds to 127.0.0.1 on the host. No secrets in this file.
+services:
+  fixer:
+    build: ..
+    image: fixer:latest
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8830:8830"
+    environment:
+      FIXER_BIND_HOST: "0.0.0.0"
+      FIXER_PORT: "8830"
+      FIXER_DATA_DIR: "/app-data"
+      FIXER_ENABLED: "0"
+      FIXER_DISPATCH: "0"
+    env_file:
+      - path: .env
+        required: false
+    volumes:
+      - fixer-data:/app-data
+
+volumes:
+  fixer-data:

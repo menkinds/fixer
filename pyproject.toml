@@ -1,0 +1,25 @@
+[project]
+name = "fixer"
+version = "0.1.0"
+description = "Fixer (Tachikoma) - step 1 skeleton"
+requires-python = ">=3.12"
+dependencies = ["fastapi>=0.110", "uvicorn>=0.29"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "httpx>=0.27"]
+
+[project.scripts]
+fixer = "fixer.cli:main"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["fixer"]
+
+[tool.setuptools.package-data]
+fixer = ["schema.sql"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
