@@ -21,5 +21,3 @@ packages = ["fixer"]
 [tool.setuptools.package-data]
 fixer = ["schema.sql"]
 
-[tool.pytest.ini_options]
-testpaths = ["tests"]

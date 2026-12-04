@@ -12,6 +12,7 @@ from fixer.app import create_app
 from fixer.logging_setup import MaskingFilter
 
 ROOT = Path(__file__).resolve().parent.parent
+SYN = ROOT / "synology"
 FAKE = "fake-token-VALUE-12345"
 
 
@@ -36,7 +37,7 @@ def test_invalid_port():
 def test_check_hides_values():
     env = {**os.environ, "FIXER_LUCY_TOKEN": FAKE, "FIXER_HOOK_SECRET": FAKE}
     r = subprocess.run(
-        [sys.executable, "-m", "fixer", "check"], cwd=ROOT, env=env,
+        [sys.executable, "-m", "fixer", "check"], cwd=ROOT / "synology", env=env,
         capture_output=True, text=True,
     )
     assert r.returncode == 0
@@ -87,7 +88,7 @@ def test_no_forbidden_perm_commands():
 
 
 def test_env_example_descriptions():
-    lines = (ROOT / ".env.example").read_text().splitlines()
+    lines = (SYN / ".env.example").read_text().splitlines()
     missing = []
     keys = []
     for i, line in enumerate(lines):
@@ -101,8 +102,8 @@ def test_env_example_descriptions():
         elif "(optional" in prev and "optional" not in prev.lower():
             missing.append(m.group(1))
     assert missing == []
-    assert set(keys) == set(config.ALL_KEYS)
-    optional = {"FIXER_GBRAIN_URL", "FIXER_GBRAIN_TOKEN", "FIXER_TELEGRAM_BOT_TOKEN",
+    assert set(keys) == set(config.ALL_KEYS) | {"DATA_HOST_DIR", "APP_DATA_HOST_DIR"}
+    optional = {"APP_DATA_HOST_DIR", "FIXER_GBRAIN_URL", "FIXER_GBRAIN_TOKEN", "FIXER_TELEGRAM_BOT_TOKEN",
                 "FIXER_TELEGRAM_CHAT_ID", "FIXER_USAGE_ALERT_PCT", "FIXER_USAGE_ALERT_RATIO"}
     optional |= {k for k in keys if k.endswith("_COMPANY")}
     for i, line in enumerate(lines):
@@ -112,21 +113,66 @@ def test_env_example_descriptions():
 
 
 def test_no_docker_socket():
-    for p in [ROOT / "Dockerfile", *(ROOT / "synology").glob("*")]:
+    for p in [p for p in SYN.glob("*") if p.is_file()]:
         assert "docker.sock" not in p.read_text(), p
 
 
-def test_compose_binds_localhost():
-    text = (ROOT / "synology" / "docker-compose.yml").read_text()
-    assert "127.0.0.1:8830:8830" in text
-    assert "/app-data" in text
+def compose() -> str:
+    return (SYN / "docker-compose.yml").read_text()
+
+
+def test_compose_host_network_and_paths():
+    text = compose()
+    assert re.search(r"^    network_mode: host$", text, re.M)
+    assert not re.search(r"^\s*ports:", text, re.M)
+    assert "build: .." not in text
+    assert "${DATA_HOST_DIR:?" in text and ":/data" in text
+    assert "${APP_DATA_HOST_DIR:-./app-data}:/app-data" in text
+    assert 'FIXER_PORT: "8830"' in text
+    assert 'FIXER_DATA_DIR: "/app-data"' in text
+
+
+def test_compose_no_named_volume():
+    text = compose()
+    assert not re.search(r"^volumes:", text, re.M)
+    assert "fixer-data" not in text
+    for line in re.findall(r"^\s+- (\S+:/\S+)$", text, re.M):
+        assert line.startswith(("${", "/", "./")), line
+
+
+def test_bind_host_is_localhost():
+    assert 'FIXER_BIND_HOST: "127.0.0.1"' in compose()
+    assert "FIXER_BIND_HOST=127.0.0.1" in (SYN / "Dockerfile").read_text()
+    for p in SYN.glob("*"):
+        if p.is_file():
+            assert "0.0.0.0" not in p.read_text(), p
+
+
+def test_nas_files_under_synology():
+    for name in ["Dockerfile", "docker-compose.yml", ".env.example", "pyproject.toml"]:
+        assert (SYN / name).is_file(), name
+    assert (SYN / "fixer" / "__init__.py").is_file()
+    for name in ["Dockerfile", ".env.example", "fixer"]:
+        assert not (ROOT / name).exists(), name
+    for name in ["README_CLAUDE.md", "AI_CASE_LOG.md"]:
+        assert (ROOT / name).is_file(), name
+
+
+def test_no_update_feature():
+    words = ["/api/update", "APP_UPDATE", "updater", "launcher"]
+    me = Path(__file__).resolve()
+    for p in tracked_files():
+        if p.resolve() == me or not p.is_file() or p.suffix in (".md",):
+            continue
+        text = p.read_text().lower()
+        assert not [w for w in words if w.lower() in text], p
 
 
 def test_ci_jobs():
     text = (ROOT / ".github" / "workflows" / "ci.yml").read_text()
     assert re.search(r"^  pytest:", text, re.M)
     assert re.search(r"^  docker-build:", text, re.M)
-    assert "docker build" in text and "push" not in text.split("jobs:")[1]
+    assert "docker build" in text and "synology" in text and "push" not in text.split("jobs:")[1]
 
 
 def test_no_secret_files_tracked():
