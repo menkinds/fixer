@@ -1,7 +1,18 @@
 # README_CLAUDE (/save)
 
+## 이번 작업 (패키지 폴더 이름 변경, 2026-12-04)
+- `synology/fixer/` → `synology/app/` (git mv). 기능·API·UI 변경 없음.
+- import `fixer` → `app`, uvicorn `app.app:app`, `python -m app`. pyproject: packages/package-data=`app`, 콘솔 스크립트 `fixer = app.cli:main` (이름·배포명 `fixer` 유지).
+- Dockerfile: `COPY app ./app`. compose, .env.example, 환경 키, fixer.db, 포트는 그대로.
+- tests/test_fixer.py: `synology/app/__init__.py` 존재, `synology/fixer/` 없음 검사 추가. README 경로 갱신.
+- 확인: 루트에서 `python3 -m pytest -q` 31 passed. docker 없음, 이미지 빌드는 미확인.
+- 주의: 옛 `pip install -e` 환경은 `pip install -e "synology[dev]"` 재실행 필요 (추정).
+- 재현: `pip install -e "synology[dev]" && python3 -m pytest -q`
+
+---
+# 이전 작업 기록
 ## 이번 작업 (작업 API + 웹 UI, v0.2.0, 2026-12-04)
-- SQLite: `{FIXER_DATA_DIR}/fixer.db`. 폴더 자동 생성, 스키마(`synology/fixer/schema.sql`)는 서버 시작(lifespan)과 첫 연결 때 적용. import만으로는 파일을 만들지 않음.
+- SQLite: `{FIXER_DATA_DIR}/fixer.db`. 폴더 자동 생성, 스키마(`synology/app/schema.sql`)는 서버 시작(lifespan)과 첫 연결 때 적용. import만으로는 파일을 만들지 않음.
 - 스키마: `tasks`(실사용) + `queue`/`locks`/`opinions`(미사용 자리). 삭제 API·버튼 없음.
 - 모듈: `db.py`(규칙), `auth.py`(Bearer, hmac.compare_digest, 빈 값 무효), `api.py`(/api/tasks...), `ui.py`+`templates/`(한국어 HTML, 폰 폭), `icons.py`(Lucide SVG 인라인, `data-lucide`).
 - 토큰: LUCY=양쪽, LARA=personal, MOTOKO=company. 없음/틀림 401, 다른 lane 403, lane 변경 400.
@@ -28,7 +39,7 @@
 
 ## 재현
     pip install -e "synology[dev]" && python3 -m pytest -q
-    cd synology && FIXER_DATA_DIR=/tmp/fx python -m fixer serve   # http://127.0.0.1:8830
+    cd synology && FIXER_DATA_DIR=/tmp/fx python -m app serve   # http://127.0.0.1:8830
 
 ---
 # 이전 작업 기록

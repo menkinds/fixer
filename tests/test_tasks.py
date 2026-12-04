@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from fixer.app import create_app
+from app.app import create_app
 
 ROOT = Path(__file__).resolve().parent.parent
 LUCY, LARA, MOTOKO = "fake-lucy-AAA111", "fake-lara-BBB222", "fake-motoko-CCC333"
@@ -199,7 +199,7 @@ def test_no_delete_or_update_routes(client):
 def test_import_does_not_write(tmp_path):
     # Importing the app module must not create the data dir.
     d = tmp_path / "never"
-    r = subprocess.run([sys.executable, "-c", "import fixer.app"], cwd=ROOT / "synology",
+    r = subprocess.run([sys.executable, "-c", "import app.app"], cwd=ROOT / "synology",
                        env={**os.environ, "FIXER_DATA_DIR": str(d)}, capture_output=True, text=True)
     assert r.returncode == 0, r.stderr
     assert not d.exists()
