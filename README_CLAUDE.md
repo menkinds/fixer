@@ -1,4 +1,14 @@
 # README_CLAUDE (/save)
+## 이번 작업 (훅 POST User-Agent, 2026-12-04)
+- 원인(요청서 기준): urllib 기본 UA `Python-urllib/3.x`를 Cloudflare가 403 / error code 1010으로 막음. 실제 라이브 호출은 이 작업에서 하지 않음(미확인).
+- `synology/app/tachikoma.py`: 훅 POST에 `User-Agent: fixer-tachikoma/0.3`(상수 `USER_AGENT`) 추가. 메서드·URL·Bearer·JSON 키는 그대로.
+- 실패 시 `dispatch_note` = `hook call failed: HTTPError 403`. 본문에 `error code: NNNN`이 있으면 ` (error code 1010)` 추가. 없으면 JSON `error` 값이 40자 이하·HTML 아님일 때만 추가. 본문은 8KB까지만 읽음. `_scrub`으로 비밀값 제거. 긴 HTML·Authorization은 쓰지 않음.
+- 테스트(`tests/test_mcp_dispatch.py`, 가짜 훅 서버·가짜 토큰): UA가 고정값이고 `Python-urllib` 아님; 403+1010 본문 → note에 403, 1010; 코드 없는 403 → 정확히 `hook call failed: HTTPError 403`. `python3 -m pytest -q` → 54 passed.
+- 변경 없음: docker-compose.yml, Dockerfile, `.env.example`, 페이로드 키, 인증.
+- 실패한 테스트 task `b00a7f99...`는 escalated, 재사용 안 함.
+- 다음: 머지 후 NAS 재빌드 필요(앱 코드 변경). `.env` 새 키 불필요. 라이브 확인은 새 task로(미확인).
+
+---
 ## 이번 작업 (docs 한 줄 추가, 2026-12-04)
 - 2026-12-04: container recreate for FIXER_DISPATCH=1 test
 - 목적: main에 새 커밋을 만들어 NAS 작업 bot-update-fixer가 FIXER 컨테이너를 다시 만들게 함(요청 내용 기준. 실제 재생성 여부는 미확인).

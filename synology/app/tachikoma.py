@@ -7,6 +7,7 @@ Company tasks go to a stub. Add a Motoko adapter in `send_company`.
 
 import json
 import os
+import re
 import threading
 import urllib.request
 
@@ -19,6 +20,7 @@ log = get_logger("fixer.tachikoma")
 DEFAULT_HOOK_URL = "https://claude-hook.effortlesslab.com/hooks/run"
 TICK_SECONDS = 15.0
 HOOK_TIMEOUT = 20.0
+USER_AGENT = "fixer-tachikoma/0.3"
 
 _pass_lock = threading.Lock()
 _wake = threading.Event()
@@ -49,7 +51,11 @@ def _post_hook(url: str, secret: str, payload: dict) -> str | None:
     req = urllib.request.Request(
         url,
         data=json.dumps(payload).encode(),
-        headers={"Content-Type": "application/json", "Authorization": f"Bearer {secret}"},
+        headers={
+            "Content-Type": "application/json",
+            "Authorization": f"Bearer {secret}",
+            "User-Agent": USER_AGENT,
+        },
         method="POST",
     )
     with urllib.request.urlopen(req, timeout=HOOK_TIMEOUT) as resp:  # noqa: S310 - URL comes from .env
@@ -63,6 +69,33 @@ def _post_hook(url: str, secret: str, payload: dict) -> str | None:
             if isinstance(data.get(key), (str, int)) and str(data[key]):
                 return str(data[key])
     return None
+
+
+_CODE_RE = re.compile(r"error code:?\s*(\d{3,5})", re.I)
+
+
+def _failure_note(e: Exception) -> str:
+    """Short note for dispatch_note. Has the HTTP status and a short error code. No secret, no long body."""
+    note = f"hook call failed: {type(e).__name__}"
+    code = getattr(e, "code", None)
+    if isinstance(code, int):
+        note += f" {code}"
+        try:
+            body = e.read(8192).decode("utf-8", "replace")  # type: ignore[attr-defined]
+        except Exception:  # noqa: BLE001
+            body = ""
+        m = _CODE_RE.search(body)
+        if m:
+            note += f" (error code {m.group(1)})"
+        else:
+            try:
+                data = json.loads(body)
+                err = data.get("error") if isinstance(data, dict) else None
+                if isinstance(err, (str, int)) and len(str(err)) <= 40 and "<" not in str(err):
+                    note += f" ({err})"
+            except ValueError:
+                pass
+    return _scrub(note)
 
 
 def send_personal(task: dict) -> None:
@@ -87,7 +120,7 @@ def send_personal(task: dict) -> None:
     try:
         job_id = _post_hook(url, secret, payload)
     except Exception as e:  # noqa: BLE001 - any failure frees the slot
-        after = db.release_failed_send(task_id, prev, f"hook call failed: {type(e).__name__}")
+        after = db.release_failed_send(task_id, prev, _failure_note(e))
         log.warning("task %s send failed (%s); retry_count=%s status=%s", task_id, type(e).__name__,
                     after["retry_count"], after["status"])
         return
