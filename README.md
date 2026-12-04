@@ -56,7 +56,8 @@ There is no delete route.
 
 
 The default host is `127.0.0.1`. The default port is `8830`.
-Copy `synology/.env.example` to `.env` to set values. Do not commit `.env`.
+`.env` is required: copy `synology/.env.example` to `.env` and set values. Do not commit `.env`.
+Values in `.env` are used as is. If a key is missing or empty, the app default applies (bind `127.0.0.1`, port `8830`, data dir `/app-data`, enabled `0`, dispatch `0`).
 
 ## Docker
 
@@ -64,7 +65,7 @@ All NAS files are in `synology/`: `Dockerfile`, `docker-compose.yml`, `.env.exam
 Copy `synology/` onto `/volume1/docker/fixer`. Do not edit the compose file on the NAS.
 
     cd /volume1/docker/fixer
-    cp .env.example .env      # set DATA_HOST_DIR
+    cp .env.example .env      # required; set DATA_HOST_DIR
     docker compose build
     docker compose up -d
 
