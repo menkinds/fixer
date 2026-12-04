@@ -1,4 +1,17 @@
 # README_CLAUDE (/save)
+## 이번 작업 (.env.example 설명 주석 정리, 2026-12-04, LER-45)
+- 변경 파일: `synology/.env.example`만. 키 이름·값 변경 없음(키+값 줄을 정렬해 전후 비교: 동일).
+- 모든 키(24개) 바로 위에 설명 한 줄. 설명 없는 키 0개. 섹션 헤더(`# --- ... ---`) 추가, 헤더와 키 사이에 설명 줄 있음.
+- `optional` 표기: DATA_HOST_DIR 외 23개 전부. DATA_HOST_DIR는 compose가 `:?`로 요구하므로 필수.
+- 코드에서 읽지 않는 키는 `optional: unused in code (check before removing)`: WAKE_URL/KEY(+_COMPANY), HOOK_URL_COMPANY, HOOK_SECRET_COMPANY, GBRAIN_*, TELEGRAM_*, USAGE_ALERT_*. 이 키들은 config.py에서 읽기만 함.
+- FIXER_ENABLED: config에서만 읽고 스케줄러는 no-op이라 그렇게 적음.
+- 토큰(LUCY/LARA/MOTOKO): auth.py에서 빈 값은 무효 처리라 optional로 표기.
+- 결정: `/workspace/jobs/env-example-descriptions.md`는 없었음(미확인). 요청서의 요구사항만 따름.
+- 주석 처리된 예시 키(`# KEY=value`)는 원래 없었음.
+- 테스트: `python3 -m pytest -q` → 52 passed.
+- 재현: `git diff main -- synology/.env.example`
+
+---
 ## 이번 작업 (MCP + Tachikoma 디스패처, v0.3.0, 2026-12-04)
 - 이름: 앱 이름은 FIXER. Tachikoma는 앱 안의 디스패처(모듈 `tachikoma.py`, 로거 `fixer.tachikoma`). UI 제목·헤더, README, pyproject 설명에서 '타치코마' 제거.
 - MCP: `synology/app/mcp.py`. `POST /mcp`, 직접 구현한 JSON-RPC(streamable HTTP의 JSON 응답 방식, SSE 없음, 외부 mcp 패키지 미사용). Bearer는 `/api/`와 같은 `agent_lanes` 사용. 토큰 없음/틀림 401. 다른 lane 도구 호출은 `isError:true` + `{"code":403}`.
