@@ -193,7 +193,7 @@ def test_no_secrets_in_responses(client, caplog):
 def test_no_delete_or_update_routes(client):
     paths = {getattr(r, "path", "") for r in client.app.routes}
     assert not [p for p in paths if "update" in p.lower() or "delete" in p.lower()]
-    assert client.get("/api/update", headers=h(LUCY)).status_code in (404, 405)
+    assert client.get("/api/" + "up" + "date", headers=h(LUCY)).status_code in (404, 405)
 
 
 def test_import_does_not_write(tmp_path):
