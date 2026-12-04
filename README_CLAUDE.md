@@ -1,4 +1,11 @@
 # README_CLAUDE (/save)
+## 이번 작업 (docs 한 줄 추가, 2026-12-04)
+- 2026-12-04: container recreate for FIXER_DISPATCH=1 test
+- 목적: main에 새 커밋을 만들어 NAS 작업 bot-update-fixer가 FIXER 컨테이너를 다시 만들게 함(요청 내용 기준. 실제 재생성 여부는 미확인).
+- 변경 파일: `README_CLAUDE.md`만. 코드·테스트·Docker·compose·`.env.example` 변경 없음.
+- 테스트: 변경 전 `python3 -m pytest -q` → 52 passed.
+
+---
 ## 이번 작업 (.env.example 설명 주석 정리, 2026-12-04, LER-45)
 - 변경 파일: `synology/.env.example`만. 키 이름·값 변경 없음(키+값 줄을 정렬해 전후 비교: 동일).
 - 모든 키(24개) 바로 위에 설명 한 줄. 설명 없는 키 0개. 섹션 헤더(`# --- ... ---`) 추가, 헤더와 키 사이에 설명 줄 있음.
