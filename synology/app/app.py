@@ -2,7 +2,11 @@
 
 from contextlib import asynccontextmanager
 
+from pathlib import Path
+
 from fastapi import FastAPI
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 
 from . import __version__, db, tachikoma
 from .api import router as api_router
@@ -35,6 +39,16 @@ def create_app() -> FastAPI:
         # No database call. No environment values.
         return {"status": "ok", "app": "fixer", "version": __version__}
 
+    static_dir = Path(__file__).parent / "static"
+
+    @app.get("/sw.js", include_in_schema=False)
+    def service_worker() -> FileResponse:
+        # Root scope needs the root path. No cache, so updates arrive at once.
+        return FileResponse(
+            static_dir / "sw.js", media_type="text/javascript", headers={"Cache-Control": "no-cache"}
+        )
+
+    app.mount("/static", StaticFiles(directory=static_dir), name="static")
     app.include_router(api_router)
     app.include_router(mcp_router)
     app.include_router(oauth_router)
