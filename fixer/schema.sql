@@ -1,0 +1,3 @@
+-- Schema stub. Step 1 has no tables.
+-- A later job adds: tasks, queue, locks, opinions.
+-- Do not load this file in step 1.
