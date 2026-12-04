@@ -6,8 +6,8 @@ Same bearer tokens and lane rules as /api/. A tool never reads or writes a lane 
 from fastapi import APIRouter, Depends, Request, Response
 from fastapi.responses import JSONResponse
 
-from . import db, tachikoma
-from .auth import agent_lanes
+from . import db, oauth, tachikoma
+from .auth import mcp_caller
 from .logging_setup import get_logger
 
 log = get_logger("fixer.mcp")
@@ -116,7 +116,7 @@ def _err(rid, code: int, message: str) -> dict:
     return {"jsonrpc": "2.0", "id": rid, "error": {"code": code, "message": message}}
 
 
-def handle(msg, lanes: tuple[str, ...]) -> dict | None:
+def handle(msg, lanes: tuple[str, ...], scope: str = "write") -> dict | None:
     """Handle one JSON-RPC message. Return None for a notification."""
     import json
 
@@ -142,6 +142,8 @@ def handle(msg, lanes: tuple[str, ...]) -> dict | None:
         if name not in {t[0] for t in TOOLS} or not isinstance(args, dict):
             return _err(rid, -32602, "unknown tool or bad arguments")
         try:
+            if scope == "read" and name not in oauth.READ_TOOLS:
+                raise ToolFail(403, "token scope is read only")
             data = call_tool(name, args, lanes)
             text, is_error = json.dumps(data, ensure_ascii=False), False
         except ToolFail as e:
@@ -160,18 +162,19 @@ def _version() -> str:
 
 
 @router.post("/mcp")
-async def mcp_post(request: Request, lanes: tuple[str, ...] = Depends(agent_lanes)):
+async def mcp_post(request: Request, caller: tuple[tuple[str, ...], str] = Depends(mcp_caller)):
+    lanes, scope = caller
     try:
         body = await request.json()
     except ValueError:
         return JSONResponse(_err(None, -32700, "parse error"), status_code=400)
     if isinstance(body, list):
-        out = [r for r in (handle(m, lanes) for m in body) if r is not None]
+        out = [r for r in (handle(m, lanes, scope) for m in body) if r is not None]
         return JSONResponse(out) if out else Response(status_code=202)
-    out = handle(body, lanes)
+    out = handle(body, lanes, scope)
     return JSONResponse(out) if out is not None else Response(status_code=202)
 
 
 @router.get("/mcp")
-def mcp_get(_: tuple[str, ...] = Depends(agent_lanes)):
+def mcp_get(_: tuple = Depends(mcp_caller)):
     return Response(status_code=405, headers={"Allow": "POST"})
