@@ -9,7 +9,7 @@ from fastapi import APIRouter, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 
-from . import db
+from . import db, tachikoma
 from .icons import icon
 
 templates = Jinja2Templates(directory=str(Path(__file__).with_name("templates")))
@@ -79,6 +79,7 @@ def create(request: Request, lane: str, title: str = Form(""), body: str = Form(
     except db.TaskError as e:
         form = {"title": title, "body": body, "triage": triage}
         return _page(request, "new.html", e.code, lane=lane, error=e.message, form=form)
+    tachikoma.kick()
     return RedirectResponse(f"/{lane}/tasks/{task['id']}", status_code=303)
 
 
@@ -98,6 +99,7 @@ def edit(request: Request, lane: str, task_id: str,
     except db.TaskError as e:
         task = {**_task(lane, task_id), "title": title, "body": body}
         return _page(request, "task.html", e.code, lane=lane, task=task, error=e.message)
+    tachikoma.kick()
     return RedirectResponse(f"/{lane}/tasks/{task_id}", status_code=303)
 
 
@@ -109,4 +111,5 @@ def approve(request: Request, lane: str, task_id: str):
         db.approve_task(task_id)
     except db.TaskError as e:
         return _page(request, "task.html", e.code, lane=lane, task=task, error="기획서 승인은 준비 상태에서만 할 수 있습니다.")
+    tachikoma.kick()
     return RedirectResponse(f"/{lane}/tasks/{task_id}", status_code=303)
