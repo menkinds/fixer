@@ -3,7 +3,7 @@
 import hmac
 import os
 
-from fastapi import Header, HTTPException
+from fastapi import Header, HTTPException, Request
 
 from .db import LANES
 
@@ -34,3 +34,27 @@ def agent_lanes(authorization: str | None = Header(default=None)) -> tuple[str, 
 def require_lane(lanes: tuple[str, ...], lane: str) -> None:
     if lane not in lanes:
         raise HTTPException(status_code=403, detail="lane not allowed for this token")
+
+
+def mcp_caller(request: Request, authorization: str | None = Header(default=None)) -> tuple[tuple[str, ...], str]:
+    """Return (lanes, scope) for /mcp. Lane tokens first, then OAuth access tokens. Raise 401 otherwise."""
+    try:
+        return agent_lanes(authorization), "write"
+    except HTTPException:
+        pass
+    scheme, _, token = (authorization or "").partition(" ")
+    if scheme.lower() == "bearer" and token.strip():
+        from . import oauth
+
+        scope = oauth.lookup_token(token.strip())
+        if scope is not None:
+            return LANES, scope  # same lanes as FIXER_LUCY_TOKEN
+    raise HTTPException(
+        status_code=401, detail="invalid token",
+        headers={"WWW-Authenticate": f'Bearer realm="fixer", resource_metadata="{_meta_url(request)}"'})
+
+
+def _meta_url(request: Request) -> str:
+    from . import oauth
+
+    return oauth.resource_metadata_url(request)

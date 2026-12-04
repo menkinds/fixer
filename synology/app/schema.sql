@@ -44,3 +44,39 @@ CREATE TABLE IF NOT EXISTS opinions (
     body       TEXT NOT NULL,
     created_at TEXT NOT NULL
 );
+
+-- OAuth connector. Tokens, codes, and requests are stored as SHA-256 hashes or random ids. No raw token.
+CREATE TABLE IF NOT EXISTS oauth_clients (
+    client_id     TEXT PRIMARY KEY,
+    client_name   TEXT NOT NULL,
+    redirect_uris TEXT NOT NULL,
+    created_at    TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS oauth_requests (
+    id             TEXT PRIMARY KEY,
+    client_id      TEXT NOT NULL,
+    redirect_uri   TEXT NOT NULL,
+    state          TEXT,
+    code_challenge TEXT NOT NULL,
+    expires_at     TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS oauth_codes (
+    code_hash      TEXT PRIMARY KEY,
+    client_id      TEXT NOT NULL,
+    redirect_uri   TEXT NOT NULL,
+    code_challenge TEXT NOT NULL,
+    scope          TEXT NOT NULL,
+    expires_at     TEXT NOT NULL,
+    used_at        TEXT
+);
+CREATE TABLE IF NOT EXISTS oauth_tokens (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    token_hash   TEXT NOT NULL UNIQUE,
+    client_id    TEXT NOT NULL,
+    client_name  TEXT NOT NULL,
+    scope        TEXT NOT NULL,
+    created_at   TEXT NOT NULL,
+    expires_at   TEXT NOT NULL,
+    last_used_at TEXT,
+    revoked_at   TEXT
+);

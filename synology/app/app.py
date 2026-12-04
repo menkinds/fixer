@@ -7,6 +7,7 @@ from fastapi import FastAPI
 from . import __version__, db, tachikoma
 from .api import router as api_router
 from .mcp import router as mcp_router
+from .oauth import router as oauth_router
 from .logging_setup import get_logger
 from .ui import router as ui_router
 
@@ -36,6 +37,7 @@ def create_app() -> FastAPI:
 
     app.include_router(api_router)
     app.include_router(mcp_router)
+    app.include_router(oauth_router)
     app.include_router(ui_router)  # Keep last: it has the /{lane} routes.
     return app
 

@@ -1,6 +1,24 @@
 # README_CLAUDE (/save)
 Dispatch test 2 2026-12-04
 
+## 이번 작업 (OAuth 커넥터, 2026-12-04)
+- 요청: Grok Bot/Cursor가 URL만으로 FIXER MCP에 OAuth(DCR + Cloudflare Access Google 로그인 + 동의 화면 + 토큰)로 연결.
+- 새 `synology/app/oauth.py`(APIRouter, UI 라우터보다 먼저 include): well-known 2종(각 2경로), `POST /oauth/register`(20회/시간/IP), `GET·POST /oauth/authorize`, `POST /oauth/token`(30회/분/IP, PKCE S256, 코드 1회·10분).
+- 동의/결과 화면은 독립 HTML(요청서 CSS 그대로, base.html 안 씀). Allow/Deny 뒤 HTTP 200 + `계속` 링크(302·meta refresh·script 없음). CSP·no-store 헤더.
+- 리다이렉트 호스트 기본: claude.ai, claude.com, cursor.com, www.cursor.com, grok.com. `FIXER_OAUTH_REDIRECT_HOSTS`는 추가만. localhost/127.0.0.1은 http 허용. fragment 금지.
+- `Cf-Access-Authenticated-User-Email` 헤더 필수(없으면 403). `FIXER_OAUTH_ALLOWED_EMAILS`(비밀키 취급)가 있으면 그 목록만. 이메일은 저장·로그하지 않음.
+- 토큰: `fxo_` + 32바이트 랜덤, DB에는 SHA-256만. 90일. OAuth 토큰 = LUCY 토큰과 같은 lane(personal, company). scope read는 list_tasks/get_task만(쓰기 도구는 isError+403). tools/list는 전부 7개.
+- `auth.py`: `mcp_caller`(lane 토큰 먼저, 그다음 OAuth). `/mcp` POST·GET만. `/api/`는 변경 없음(OAuth 토큰 401). `/mcp` 401에 `WWW-Authenticate: Bearer realm="fixer", resource_metadata="<base>/.well-known/oauth-protected-resource"`.
+- `schema.sql`에 oauth_clients/requests/codes/tokens 추가(IF NOT EXISTS). `icons.py`에 plug 추가. `config.py`에 새 키 3개. `cli.py`에 `oauth-list`, `oauth-revoke <id>`. `.env.example`에 OAuth 섹션(3키 모두 optional 주석).
+- 테스트: `tests/test_oauth.py` 신규. `python3 -m pytest -q` → 71 passed.
+- 렌더 확인(390x844, 1280x800): 미실시. 이 박스에 chromium/playwright 없음. 통과로 주장하지 않음.
+- 못 한 것: menkinds/studios, menkinds/parts 저장소는 읽지 못함(접근 안 함). 요청서의 사양만 보고 구현. 실제 STUDIOS 구현과의 차이는 미확인.
+- 결정: 동의 요청 id는 1회용(POST 때 삭제). 토큰 엔드포인트는 코드 검증 실패 시에도 코드를 소모. 클라이언트 IP는 `Cf-Connecting-Ip` 우선(추정: Cloudflare 뒤에서 유효).
+- 다음: 머지 후 NAS 재빌드 필요(앱 코드 변경). `.env` 필수 키 없음. 소유자가 Access bypass 경로를 추가해야 함: /mcp, /.well-known/oauth-authorization-server(+/mcp), /.well-known/oauth-protected-resource(+/mcp), /oauth/register, /oauth/token. 실제 Grok/Cursor 연결은 미확인.
+- 재현: `python3 -m pytest -q tests/test_oauth.py`
+
+---
+
 ## 이번 작업 (디스패치 테스트 2, 2026-12-04)
 - 요청: PR #9(User-Agent 수정, main 3564fff) 뒤 라이브 Tachikoma 디스패치 테스트. 위 한 줄(`Dispatch test 2 2026-12-04`)만 추가.
 - 변경 파일: `README_CLAUDE.md`만. 코드·테스트·Docker·compose·`.env.example` 변경 없음.
