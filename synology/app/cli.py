@@ -17,7 +17,7 @@ def serve() -> int:
     import uvicorn
 
     s = config.load_settings()
-    uvicorn.run("fixer.app:app", host=s.bind_host, port=s.port)
+    uvicorn.run("app.app:app", host=s.bind_host, port=s.port)
     return 0
 
 

@@ -32,7 +32,7 @@ Open the web UI at `http://127.0.0.1:8830`.
 The UI has two spaces: 개인 (`/personal`) and 회사 (`/company`). Each space has its own inbox.
 You can add a task, open it, and edit the title, the memo, and the triage (바로, 나중, 준비 필요).
 A task in status `prep` has a 기획서 승인 button. The UI has no login. Cloudflare Access will protect it later.
-SQLite file: `{FIXER_DATA_DIR}/fixer.db`. The app creates the folder and applies `synology/fixer/schema.sql` at start.
+SQLite file: `{FIXER_DATA_DIR}/fixer.db`. The app creates the folder and applies `synology/app/schema.sql` at start.
 The default `FIXER_DATA_DIR` is `/app-data`. Set it to a local folder for a local run.
 
 ## API
@@ -60,7 +60,7 @@ Copy `synology/.env.example` to `.env` to set values. Do not commit `.env`.
 
 ## Docker
 
-All NAS files are in `synology/`: `Dockerfile`, `docker-compose.yml`, `.env.example`, and the `fixer/` package.
+All NAS files are in `synology/`: `Dockerfile`, `docker-compose.yml`, `.env.example`, and the `app/` package.
 Copy `synology/` onto `/volume1/docker/fixer`. Do not edit the compose file on the NAS.
 
     cd /volume1/docker/fixer

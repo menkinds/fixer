@@ -7,9 +7,9 @@ from pathlib import Path
 
 from fastapi.testclient import TestClient
 
-from fixer import config
-from fixer.app import create_app
-from fixer.logging_setup import MaskingFilter
+from app import config
+from app.app import create_app
+from app.logging_setup import MaskingFilter
 
 ROOT = Path(__file__).resolve().parent.parent
 SYN = ROOT / "synology"
@@ -37,7 +37,7 @@ def test_invalid_port():
 def test_check_hides_values():
     env = {**os.environ, "FIXER_LUCY_TOKEN": FAKE, "FIXER_HOOK_SECRET": FAKE}
     r = subprocess.run(
-        [sys.executable, "-m", "fixer", "check"], cwd=ROOT / "synology", env=env,
+        [sys.executable, "-m", "app", "check"], cwd=ROOT / "synology", env=env,
         capture_output=True, text=True,
     )
     assert r.returncode == 0
@@ -151,7 +151,8 @@ def test_bind_host_is_localhost():
 def test_nas_files_under_synology():
     for name in ["Dockerfile", "docker-compose.yml", ".env.example", "pyproject.toml"]:
         assert (SYN / name).is_file(), name
-    assert (SYN / "fixer" / "__init__.py").is_file()
+    assert (SYN / "app" / "__init__.py").is_file()
+    assert not (SYN / "fixer").exists()
     for name in ["Dockerfile", ".env.example", "fixer"]:
         assert not (ROOT / name).exists(), name
     for name in ["README_CLAUDE.md", "AI_CASE_LOG.md"]:
