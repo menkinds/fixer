@@ -178,7 +178,9 @@ def test_ui_html_features(client):
         assert 'name="viewport"' in page
         assert "data-lucide=" in page
     assert re.search(r'<svg data-lucide="[a-z0-9-]+"', html)
-    assert "<script" not in html
+    # Only the service worker register script is allowed (PWA).
+    assert html.count("<script") == len(pages)
+    assert html.replace('navigator.serviceWorker.register("/sw.js")', "").count("register(") == 0
 
 
 def test_no_secrets_in_responses(client, caplog):

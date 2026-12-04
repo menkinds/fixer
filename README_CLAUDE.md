@@ -1,4 +1,18 @@
 # README_CLAUDE (/save)
+
+## 이번 작업 (타치코마 눈 아이콘 + PWA, 2026-12-04)
+- 추가: `synology/app/static/icons/icon.svg`(요청서 SVG 그대로), PNG 6개(icon-512, icon-192, apple-touch-icon 180, favicon-32, favicon-48, icon-512-maskable), `static/manifest.webmanifest`, `static/sw.js`(캐시 없음).
+- 렌더: cairo·rsvg가 이 박스에 없어 `pip install resvg-py`로 SVG를 512로 렌더(resvg), Pillow LANCZOS로 축소. 새 그림 없음.
+- `app.py`: `/sw.js` 라우트(text/javascript, Cache-Control no-cache)와 `/static` StaticFiles 마운트를 UI 라우터보다 먼저 등록.
+- `base.html`: `<head>`에 요청서 태그 7개, `</body>` 앞에 가드된 register 스크립트. CSS·헤더는 그대로.
+- `pyproject.toml`: package-data에 `static/*`, `static/icons/*` 추가(Docker 빌드가 `pip install .`라서 필요).
+- 테스트: `tests/test_pwa.py` 신규. `tests/test_tasks.py::test_ui_html_features`는 `<script` 없음 검사를 "페이지마다 register 스크립트 1개만"으로 바꿈. `python3 -m pytest -q` → 78 passed.
+- 변경 없음: Docker, compose, `.env.example`, auth/mcp/api/tachikoma/db/scheduler.
+- 미확인: 실제 브라우저 설치(Chrome/iOS), Cloudflare Access 뒤 manifest 쿠키 동작, 렌더 화면 눈으로 확인.
+- 다음: 머지 후 NAS 재빌드 필요(앱 코드 변경). Access에서 /static, /sw.js 경로가 막히지 않는지 소유자가 확인.
+- 재현: `python3 -m pytest -q tests/test_pwa.py`
+
+---
 Dispatch test 2 2026-12-04
 
 ## 이번 작업 (OAuth 커넥터, 2026-12-04)
