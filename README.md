@@ -3,8 +3,8 @@
 Fixer The Tachicoma
 
 Fixer is an app. Its nickname is Tachikoma (타치코마).
-This is step 1: a skeleton. It has config, masked logging, `fixer check`, and `GET /health`.
-The API, MCP, web UI, and job dispatch come in later jobs.
+Version 0.2.0 has config, masked logging, `fixer check`, `GET /health`, a task API, and a web UI.
+Tasks live in SQLite. MCP, job dispatch, wake calls, and imports come in later jobs.
 
 ## Install
 
@@ -23,10 +23,37 @@ Use Python 3.12.
 The command prints setting names and `OK`. It never prints values.
 It does not use the network. It does not write files.
 
-## Run the health endpoint
+## Run the app
 
-    fixer serve
+    FIXER_DATA_DIR=./data fixer serve
     curl -i http://127.0.0.1:8830/health
+
+Open the web UI at `http://127.0.0.1:8830`.
+The UI has two spaces: 개인 (`/personal`) and 회사 (`/company`). Each space has its own inbox.
+You can add a task, open it, and edit the title, the memo, and the triage (바로, 나중, 준비 필요).
+A task in status `prep` has a 기획서 승인 button. The UI has no login. Cloudflare Access will protect it later.
+SQLite file: `{FIXER_DATA_DIR}/fixer.db`. The app creates the folder and applies `synology/fixer/schema.sql` at start.
+The default `FIXER_DATA_DIR` is `/app-data`. Set it to a local folder for a local run.
+
+## API
+
+Every `/api/` route needs `Authorization: Bearer <token>`. `GET /health` is open.
+Set `FIXER_LUCY_TOKEN` (both lanes), `FIXER_LARA_TOKEN` (personal only), and `FIXER_MOTOKO_TOKEN` (company only).
+A wrong or missing token returns 401. A token on the wrong lane returns 403.
+
+- `GET /api/tasks?lane=personal|company`
+- `GET /api/tasks/{id}`
+- `POST /api/tasks` with `{"lane", "title", "body", "triage"}`
+- `PATCH /api/tasks/{id}` with `title`, `body`, `triage`. A lane change returns 400.
+- `POST /api/tasks/{id}/approve` (valid when status is `prep`, else 409)
+
+Triage `later` sets status `held`. Triage `prep` sets status `prep`. Triage `now` keeps `new`.
+There is no delete route.
+
+## API tests
+
+    pytest tests/test_tasks.py
+
 
 The default host is `127.0.0.1`. The default port is `8830`.
 Copy `synology/.env.example` to `.env` to set values. Do not commit `.env`.

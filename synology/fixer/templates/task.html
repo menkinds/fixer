@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block title %}{{ task.title }}{% endblock %}
+{% block main %}
+<h1>{{ LANE_LABEL[lane] }} · 작업</h1>
+<p>상태: <span class="badge">{{ STATUS_LABEL[task.status] }}</span></p>
+{% if error %}<p class="err">{{ error }}</p>{% endif %}
+<form method="post" action="/{{ lane }}/tasks/{{ task.id }}">
+  <label for="title">제목</label>
+  <input type="text" id="title" name="title" value="{{ task.title }}" required>
+  <label for="body">메모</label>
+  <textarea id="body" name="body">{{ task.body or '' }}</textarea>
+  <label for="triage">분류</label>
+  <select id="triage" name="triage">
+    {% for v, l in TRIAGE_CHOICES %}<option value="{{ v }}" {{ 'selected' if (task.triage or '') == v }}>{{ l }}</option>{% endfor %}
+  </select>
+  <button type="submit">{{ icon('save') }} 저장</button>
+</form>
+{% if task.status == 'prep' %}
+<form method="post" action="/{{ lane }}/tasks/{{ task.id }}/approve">
+  <button type="submit" class="ok">{{ icon('circle-check') }} 기획서 승인</button>
+</form>
+{% endif %}
+<p><a href="/{{ lane }}">{{ icon('arrow-left') }} 인박스로</a></p>
+{% endblock %}
