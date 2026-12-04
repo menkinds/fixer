@@ -16,7 +16,8 @@ COMPANY_SECRET = "fake-company-hook-YYY888"
 
 
 class FakeHook:
-    def __init__(self, status=200):
+    def __init__(self, status=200, body=None):
+        self.body = body
         self.calls: list[dict] = []
         self.status = status
         outer = self
@@ -24,11 +25,12 @@ class FakeHook:
         class H(BaseHTTPRequestHandler):
             def do_POST(self):
                 n = int(self.headers.get("Content-Length", 0))
-                outer.calls.append({"auth": self.headers.get("Authorization"), "body": json.loads(self.rfile.read(n))})
+                outer.calls.append({"auth": self.headers.get("Authorization"), "ua": self.headers.get("User-Agent"), "body": json.loads(self.rfile.read(n))})
                 self.send_response(outer.status)
                 self.send_header("Content-Type", "application/json")
                 self.end_headers()
-                self.wfile.write(json.dumps({"job_id": f"job-{len(outer.calls)}"}).encode())
+                out = outer.body if outer.body is not None else json.dumps({"job_id": f"job-{len(outer.calls)}"}).encode()
+                self.wfile.write(out)
 
             def log_message(self, *a):
                 pass
@@ -197,6 +199,7 @@ def test_dispatch_on_posts_once(client, env, hook, monkeypatch):
     assert len(hook.calls) == 1
     call = hook.calls[0]
     assert call["auth"] == f"Bearer {HOOK_SECRET}"
+    assert call["ua"] == "fixer-tachikoma/0.3" and "Python-urllib" not in call["ua"]
     assert call["body"]["create_pr"] is True and call["body"]["thread"] == tid
     assert call["body"]["repo"] == "menkinds/fixer"
     assert "Fix it" in call["body"]["prompt"] and "details here" in call["body"]["prompt"]
@@ -269,6 +272,26 @@ def test_failure_retry_then_escalate(client, env, hook, monkeypatch):
     assert row(env, tid)["status"] == "escalated" and row(env, tid)["retry_count"] == 3
     tachikoma.run_pass()
     assert len(hook.calls) == 3
+
+
+def test_403_note_has_status_and_code(client, env, hook, monkeypatch):
+    monkeypatch.setenv("FIXER_DISPATCH", "1")
+    hook.status = 403
+    hook.body = b"<html>" + b"x" * 5000 + b"</html> error code: 1010"
+    tid = make(client)
+    tachikoma.run_pass()
+    note = row(env, tid)["dispatch_note"]
+    assert "403" in note and "1010" in note
+    assert len(note) < 120 and HOOK_SECRET not in note and "Bearer" not in note and "<" not in note
+
+
+def test_403_note_without_code(client, env, hook, monkeypatch):
+    monkeypatch.setenv("FIXER_DISPATCH", "1")
+    hook.status = 403
+    hook.body = b"<html>forbidden</html>"
+    tid = make(client)
+    tachikoma.run_pass()
+    assert row(env, tid)["dispatch_note"] == "hook call failed: HTTPError 403"
 
 
 def test_company_is_stub(client, env, hook, monkeypatch):
