@@ -1,5 +1,16 @@
 # README_CLAUDE (/save)
 
+## 이번 작업 (CI 빨강 수정: Pillow dev 의존성, 2026-12-05)
+- 원인: PR #12의 `tests/test_pwa.py`가 PIL을 import. `synology[dev]`에 Pillow 없음 → `ModuleNotFoundError: No module named 'PIL'`.
+- 변경: `synology/pyproject.toml` dev에 `pillow>=10` 추가. 런타임 `dependencies`는 그대로(`synology/app/`에서 PIL import 검색 결과 0건).
+- 추가 발견: Pillow를 넣으면 `tests/test_fixer.py::test_no_update_feature`가 추적 중인 PNG를 `read_text()`로 읽다 UnicodeDecodeError로 실패. PNG 6개가 #12에서 추적 파일이 되었기 때문. 이 테스트에서 디코딩 불가 파일은 건너뜀(텍스트 검사는 유지). PIL 이미지 크기 검사는 그대로.
+- 확인: 깨끗한 venv에서 `pip install -e "synology[dev]"` → `import PIL` exit 0(13.0.0). `pytest -q` → 78 passed.
+- 변경 없음: ci.yml, Dockerfile, compose, `.env.example`, `synology/app/`.
+- 미확인: GitHub Actions 실제 결과(이 박스에서 CI 못 봄). docker-build 잡은 로컬에서 안 돌림.
+- 재현: `python3 -m venv v && v/bin/pip install -e "synology[dev]" && v/bin/pytest -q`
+
+---
+
 ## 이번 작업 (타치코마 눈 아이콘 + PWA, 2026-12-04)
 - 추가: `synology/app/static/icons/icon.svg`(요청서 SVG 그대로), PNG 6개(icon-512, icon-192, apple-touch-icon 180, favicon-32, favicon-48, icon-512-maskable), `static/manifest.webmanifest`, `static/sw.js`(캐시 없음).
 - 렌더: cairo·rsvg가 이 박스에 없어 `pip install resvg-py`로 SVG를 512로 렌더(resvg), Pillow LANCZOS로 축소. 새 그림 없음.

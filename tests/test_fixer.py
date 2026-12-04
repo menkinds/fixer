@@ -172,7 +172,10 @@ def test_no_update_feature():
     for p in tracked_files():
         if p.resolve() == me or not p.is_file() or p.suffix in (".md",):
             continue
-        text = p.read_text().lower()
+        try:
+            text = p.read_text().lower()
+        except UnicodeDecodeError:
+            continue  # binary file such as PNG
         assert not [w for w in words if w.lower() in text], p
 
 
