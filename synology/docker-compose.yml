@@ -5,15 +5,8 @@ services:
     image: fixer:latest
     restart: unless-stopped
     network_mode: host
-    environment:
-      FIXER_BIND_HOST: "127.0.0.1"
-      FIXER_PORT: "8830"
-      FIXER_DATA_DIR: "/app-data"
-      FIXER_ENABLED: "0"
-      FIXER_DISPATCH: "0"
     env_file:
-      - path: .env
-        required: false
+      - .env
     volumes:
       - ${DATA_HOST_DIR:?Set DATA_HOST_DIR in .env}:/data
       - ${APP_DATA_HOST_DIR:-./app-data}:/app-data

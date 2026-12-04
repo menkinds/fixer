@@ -128,8 +128,14 @@ def test_compose_host_network_and_paths():
     assert "build: .." not in text
     assert "${DATA_HOST_DIR:?" in text and ":/data" in text
     assert "${APP_DATA_HOST_DIR:-./app-data}:/app-data" in text
-    assert 'FIXER_PORT: "8830"' in text
-    assert 'FIXER_DATA_DIR: "/app-data"' in text
+    # old Compose: short env_file form, no environment block (it would override .env)
+    assert re.search(r"^    env_file:\n      - \.env$", text, re.M)
+    assert "environment:" not in text
+    assert "required:" not in text
+    from app.config import DEFAULTS
+    assert DEFAULTS["FIXER_PORT"] == "8830"
+    assert DEFAULTS["FIXER_DATA_DIR"] == "/app-data"
+    assert DEFAULTS["FIXER_ENABLED"] == "0" and DEFAULTS["FIXER_DISPATCH"] == "0"
 
 
 def test_compose_no_named_volume():
@@ -141,7 +147,8 @@ def test_compose_no_named_volume():
 
 
 def test_bind_host_is_localhost():
-    assert 'FIXER_BIND_HOST: "127.0.0.1"' in compose()
+    from app.config import DEFAULTS
+    assert DEFAULTS["FIXER_BIND_HOST"] == "127.0.0.1"
     assert "FIXER_BIND_HOST=127.0.0.1" in (SYN / "Dockerfile").read_text()
     for p in SYN.glob("*"):
         if p.is_file():

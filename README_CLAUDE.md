@@ -1,4 +1,11 @@
 # README_CLAUDE (/save)
+## 이번 작업 (compose 구버전 호환, 2026-12-04)
+- `synology/docker-compose.yml`: `env_file`을 짧은 형식 `- .env`로 변경(Synology Container Manager가 긴 형식 거부). `environment:` 블록 제거 → .env 값이 그대로 적용됨(FIXER_ENABLED=1 등).
+- 기본값(127.0.0.1, 8830, /app-data, 0, 0)은 `synology/app/config.py` DEFAULTS에 이미 있고 키가 없거나 빈 값이면 적용됨. 코드 변경 없음. Dockerfile·volumes 그대로.
+- `.env`는 이제 필수(없으면 compose 오류). README에 명시. `.env.example`의 기본값 있는 키에 "optional" 표기.
+- NAS에서는 docker-compose.yml을 다시 복사하고 build를 다시 해야 함.
+
+---
 
 ## 이번 작업 (패키지 폴더 이름 변경, 2026-12-04)
 - `synology/fixer/` → `synology/app/` (git mv). 기능·API·UI 변경 없음.
