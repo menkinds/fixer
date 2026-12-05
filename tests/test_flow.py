@@ -1,4 +1,5 @@
 import json
+import re
 import logging
 import threading
 import time
@@ -269,6 +270,70 @@ def test_gbrain_agents_used(client, env, gb):
 def test_gbrain_bad_body_falls_back(client, env, gb):
     Gb.reply = b'{"agents": "nope"}'
     assert [a["name"] for a in client.get("/flow.json").json()["agents"]] == ["루시", "라라", "모토코", "타치코마"]
+
+
+ERR = "GBrain 에이전트 목록을 불러오지 못해 기본 카드를 보여요."
+BUILTIN = ["루시", "라라", "모토코", "타치코마"]
+
+
+def _cards(html):
+    return re.findall(r"<h3>(.*?)</h3>", html)
+
+
+def _main(html):
+    return html.split("<main")[1].split("</main>")[0].lower()
+
+
+def test_timeout_value_is_15s():
+    assert flow.GBRAIN_TIMEOUT == 15.0
+
+
+def test_gbrain_timeout_not_cached_and_retried(client, env, gb, monkeypatch):
+    calls = []
+
+    def boom(req, timeout=None):
+        calls.append(timeout)
+        raise TimeoutError("slow")
+
+    monkeypatch.setattr(flow.urllib.request, "urlopen", boom)
+    for _ in range(2):
+        html = client.get("/").text
+        assert ERR in html and _cards(html) == BUILTIN
+    assert calls == [15.0, 15.0]
+    assert flow._cache["agents"] is None
+    assert "업데이트" not in _main(html) and "update" not in _main(html)
+
+
+def test_gbrain_bad_body_retried_with_error_line(client, env, gb):
+    Gb.reply = b"not json"
+    for _ in range(2):
+        html = client.get("/").text
+        assert ERR in html and _cards(html) == BUILTIN
+    assert len(Gb.seen) == 2
+
+
+def test_gbrain_recovers_after_failure(client, env, gb):
+    Gb.reply = b"not json"
+    assert ERR in client.get("/").text
+    Gb.reply = json.dumps({"agents": [{"name": "pantry"}]}).encode()
+    html = client.get("/").text
+    assert ERR not in html and _cards(html) == ["pantry"]
+
+
+def test_gbrain_live_list_pantry_kiwi_no_error(client, env, gb):
+    Gb.reply = json.dumps({"agents": [{"name": n, "profile_summary": "x"} for n in ("Lucy", "pantry", "kiwi")]}).encode()
+    html = client.get("/").text
+    assert _cards(html) == ["Lucy", "pantry", "kiwi"] and ERR not in html
+    client.get("/")
+    assert len(Gb.seen) == 1  # success is cached
+
+
+def test_error_line_absent_when_gbrain_not_configured(client, env, monkeypatch):
+    monkeypatch.delenv("FIXER_GBRAIN_URL", raising=False)
+    monkeypatch.delenv("FIXER_GBRAIN_AGENTS_TOKEN", raising=False)
+    flow._cache.update(key=None)
+    html = client.get("/").text
+    assert ERR not in html and _cards(html) == BUILTIN
 
 
 # ---- home HTML --------------------------------------------------------------

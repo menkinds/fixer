@@ -1,5 +1,18 @@
 # README_CLAUDE (/save)
 
+## 최신 작업 (GBrain 에이전트 카드 타임아웃 수정, 2026-12-06)
+- 한 줄: `/api/agents` 타임아웃 4초→15초, 실패(타임아웃·HTTP 오류·네트워크·파싱·빈 목록)는 캐시하지 않고 다음 홈 로드에서 재시도, 실패 시 홈에 "GBrain 에이전트 목록을 불러오지 못해 기본 카드를 보여요." 한 줄 + 내장 4카드.
+- 원인(요청서 기준): 10여 개 토큰의 프로필 요약 읽기가 4초를 넘김 → `None`을 30초 캐시 → 4카드 고정. 토큰·Cloudflare 설정은 건드리지 않음.
+- 바뀐 것: `app/flow.py`(`GBRAIN_TIMEOUT=15.0`, `_gbrain_list`가 `(목록, 실패여부)` 반환, 성공만 30초 캐시, `state()["agents_error"]`), `app/templates/home.html`(실패 때만 오류 줄, `role="status"`), `app/icons.py`(Lucide `triangle-alert` 추가), `tests/test_flow.py`(테스트 6개 추가).
+- 결정: GBrain 미설정이면 오류 줄 없음(실패가 아님). 빈 목록·이름 없는 항목도 실패로 봄. 업데이트 버튼 없음. 새 env 키 없음, `.env.example` 변경 없음.
+- 테스트: `env -u PYTHONPATH python3 -m pytest -q -n 4` → 240 passed. (xdist 없이는 매우 느림; 기존 테스트가 원래 느림.)
+- 재현: `FIXER_GBRAIN_URL`을 응답 느린 서버로 두고 홈 `/` 열기 → 오류 줄 + 4카드, 다음 로드에 다시 호출.
+- 미확인: 실제 GBrain 응답 시간(15초 안에 끝나는지), 브라우저 렌더. 홈 요청은 최악 15초 대기 가능(추정).
+- NAS 재빌드 필요. 기존 GBrain URL·토큰 변경 불필요. push/PR은 runner가 함.
+
+---
+# 이전 기록
+
 ## 이전 작업 (Lucy 작업 종료 웹훅 + 에이전트 카드 + 작업 흐름 애니메이션, 2026-12-05)
 - 기준: `main` e098794 (PR #23). NAS 재빌드 필요(앱 코드 + DB 마이그레이션: 새 테이블 3개, `IF NOT EXISTS`).
 - 새 env(모두 optional): `FIXER_LUCY_WEBHOOK_URL`(plain), `FIXER_LUCY_WEBHOOK_SECRET`(secret), `FIXER_GBRAIN_AGENTS_TOKEN`(secret). `FIXER_GBRAIN_URL`은 이제 `GET /api/agents`에 쓰임. `FIXER_GBRAIN_TOKEN`은 그대로 미사용(이 작업에서 보내지 않음). 실제 `.env`에 넣고 컨테이너 재생성은 사람이 함.

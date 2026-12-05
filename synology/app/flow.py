@@ -16,7 +16,7 @@ from .logging_setup import get_logger
 log = get_logger("fixer.flow")
 
 ACTIVE_SECONDS = 600  # a last_seen newer than this counts as active
-GBRAIN_TIMEOUT = 4.0
+GBRAIN_TIMEOUT = 15.0  # auth, then about 10 profile-summary reads
 CACHE_SECONDS = 30
 MAX_AGENTS = 24
 
@@ -29,42 +29,46 @@ FALLBACK = (
 ALIASES = {"루시": "lucy", "lucy": "lucy", "라라": "lara", "lara": "lara", "모토코": "motoko", "motoko": "motoko",
            "타치코마": "tachikoma", "tachikoma": "tachikoma"}
 NO_SAMPLE = {"motoko": "러너 연결 전", "tachikoma": "해당 없음"}
-_cache: dict = {"key": None, "at": 0.0, "agents": None}
+_cache: dict = {"key": None, "at": 0.0, "agents": None}  # holds a successful list only
+AGENTS_ERROR = "GBrain 에이전트 목록을 불러오지 못해 기본 카드를 보여요."
 
 
 def _clip(v, n: int) -> str:
     return " ".join(v.split())[:n] if isinstance(v, str) else ""
 
 
-def _gbrain_list() -> list[dict] | None:
+def _gbrain_list() -> tuple[list[dict] | None, bool]:
+    """Return (agents, failed). failed is True only when a configured call failed. A failure is never cached."""
     url = os.environ.get("FIXER_GBRAIN_URL", "").strip().rstrip("/")
     token = os.environ.get("FIXER_GBRAIN_AGENTS_TOKEN", "").strip()
     if not url or not token:
-        return None
+        return None, False
     key = (url, token)
-    if _cache["key"] == key and time.monotonic() - _cache["at"] < CACHE_SECONDS:
-        return _cache["agents"]
-    agents = None
+    if _cache["key"] == key and _cache["agents"] and time.monotonic() - _cache["at"] < CACHE_SECONDS:
+        return _cache["agents"], False
     try:
         req = urllib.request.Request(url + "/api/agents", headers={
             "Authorization": f"Bearer {token}", "Accept": "application/json", "User-Agent": "fixer-home/0.1"})
         with urllib.request.urlopen(req, timeout=GBRAIN_TIMEOUT) as resp:  # noqa: S310 - URL from .env
             data = json.loads(resp.read(1 << 20))
         items = data.get("agents") if isinstance(data, dict) else data
-        if isinstance(items, list):
-            out = []
-            for it in items[:MAX_AGENTS]:
-                name = _clip(it.get("name"), 40) if isinstance(it, dict) else ""
-                if not name:
-                    out = []
-                    break
-                out.append({"name": name, "profile_summary": _clip(it.get("profile_summary"), 200),
-                            "last_used": _clip(it.get("last_used"), 40)})
-            agents = out or None
-    except Exception as e:  # noqa: BLE001 - fall back to the built-in list
+        if not isinstance(items, list):
+            raise ValueError("agents is not a list")
+        out = []
+        for it in items[:MAX_AGENTS]:
+            name = _clip(it.get("name"), 40) if isinstance(it, dict) else ""
+            if not name:
+                raise ValueError("agent without name")
+            out.append({"name": name, "profile_summary": _clip(it.get("profile_summary"), 200),
+                        "last_used": _clip(it.get("last_used"), 40)})
+        if not out:
+            raise ValueError("empty agent list")
+    except Exception as e:  # noqa: BLE001 - fall back to the built-in list, retry on the next load
         log.warning("gbrain agents call failed: %s", type(e).__name__)
-    _cache.update(key=key, at=time.monotonic(), agents=agents)
-    return agents
+        _cache.update(key=None, at=0.0, agents=None)
+        return None, True
+    _cache.update(key=key, at=time.monotonic(), agents=out)
+    return out, False
 
 
 def _kst(ts: str | None) -> str:
@@ -117,7 +121,7 @@ def state() -> dict:
     for t in c["running"]:
         t["agent"] = db.LANE_BOT[t["lane"]]
     running_by = {t["agent"] for t in c["running"]}
-    listed = _gbrain_list()
+    listed, agents_failed = _gbrain_list()
     base = [{"key": ALIASES.get(a["name"].lower(), ALIASES.get(a["name"], "")), **a} for a in listed] if listed else [
         {"key": k, "name": n, "profile_summary": p, "last_used": ""} for k, n, p in FALLBACK]
     agents = []
@@ -142,7 +146,7 @@ def state() -> dict:
     glow |= on & {"tachikoma", "lucy", "motoko", "lara"}
     glow = {"tachi" if g == "tachikoma" else g for g in glow}
     return {
-        "agents": agents,
+        "agents": agents, "agents_error": AGENTS_ERROR if agents_failed else "",
         "running": [{k: t[k] for k in ("id", "title", "lane", "agent")} for t in c["running"]],
         "open_questions": c["open_q"], "escalated": c["esc"],
         "scheduler_tick": seen.get("tachikoma"), "scheduler_tick_text": _kst(seen.get("tachikoma")),

@@ -10,6 +10,7 @@
 </div>
 
 <h2>{{ icon('bot') }} 에이전트</h2>
+{% if st.agents_error %}<p class="muted agents-error" role="status">{{ icon('triangle-alert') }} {{ st.agents_error }}</p>{% endif %}
 <div class="gcards" id="agent-cards">
 {% for a in st.agents %}
   <article class="gcard{{ ' on' if a.active }}" data-agent="{{ a.key }}">
