@@ -3,7 +3,7 @@
 {% block main %}
 <h1>{{ icon('plus') }} {{ LANE_LABEL[lane] }} · 새 작업</h1>
 {% if error %}<p class="err">{{ error }}</p>{% endif %}
-<form method="post" action="/{{ lane }}/tasks">
+<form method="post" action="/{{ lane }}/tasks" enctype="multipart/form-data">
   <label for="title">제목</label>
   <input type="text" id="title" name="title" value="{{ form.get('title', '') }}" required>
   <label for="body">메모</label>
@@ -21,7 +21,13 @@
   <input type="number" id="timeout_min" name="timeout_min" min="10" max="120" value="{{ form.get('timeout_min', '') }}" placeholder="45">
   <label for="base">기준 브랜치 (선택)</label>
   <input type="text" id="base" name="base" value="{{ form.get('base', '') }}" placeholder="main" autocomplete="off">
+  <div class="drop" data-drop>
+    <label for="images">{{ icon('image-plus') }} 참고 이미지 (jpg, png, webp, gif · 붙여넣기·끌어놓기 가능)</label>
+    <input type="file" id="images" name="images" accept="image/jpeg,image/png,image/webp,image/gif" multiple>
+    <span class="drop-names muted"></span>
+  </div>
   <button type="submit">{{ icon('save') }} 저장</button>
 </form>
+
 <p><a href="/{{ lane }}">{{ icon('arrow-left') }} 인박스로</a></p>
 {% endblock %}

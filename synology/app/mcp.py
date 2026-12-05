@@ -3,10 +3,13 @@
 Same bearer tokens and lane rules as /api/. A tool never reads or writes a lane the token may not use.
 """
 
+import base64
+import json
+
 from fastapi import APIRouter, Depends, Request, Response
 from fastapi.responses import JSONResponse
 
-from . import db, oauth, tachikoma
+from . import attachments, db, oauth, tachikoma
 from .auth import mcp_caller
 from .logging_setup import get_logger
 
@@ -27,12 +30,18 @@ _TRIAGE = {"type": "string", "enum": ["", *db.TRIAGES]}
 _TASK_FIELDS = {"title": _S, "body": _S, "triage": _TRIAGE, "repo": _S, "prompt": _S,
                 "timeout_min": {"type": ["integer", "string"]}, "base": _S}
 
+_ATT_ITEM = {"type": "object", "properties": {"filename": _S, "data": {"type": "string", "description": "standard base64"}},
+             "required": ["filename", "data"], "additionalProperties": False}
+_ATT_IN = {"type": "array", "items": _ATT_ITEM, "description": "Image files (JPEG, PNG, WEBP, GIF) to attach."}
+
 TOOLS = [
     ("list_tasks", "List tasks. Without lane, list every lane the token may use.",
      _schema({"lane": _LANE})),
     ("get_task", "Get one task by id.", _schema({"id": _S}, ["id"])),
-    ("create_task", "Create a task.", _schema({"lane": _LANE, **_TASK_FIELDS}, ["lane", "title"])),
-    ("update_task", "Edit a task. A lane change is not allowed.", _schema({"id": _S, **_TASK_FIELDS}, ["id"])),
+    ("create_task", "Create a task.", _schema({"lane": _LANE, **_TASK_FIELDS, "attachments": _ATT_IN}, ["lane", "title"])),
+    ("update_task", "Edit a task. A lane change is not allowed.", _schema({"id": _S, **_TASK_FIELDS, "attachments": _ATT_IN,
+                                                                 "remove_attachment_ids": {"type": "array", "items": _S}}, ["id"])),
+    ("get_attachment", "Get one attached image by id. Returns image content.", _schema({"id": _S}, ["id"])),
     ("approve_plan", "Approve the plan of a task. Valid when status is prep.", _schema({"id": _S}, ["id"])),
     ("claim_task", "The bot of the lane takes an eligible task, or confirms its claim.",
      _schema({"id": _S}, ["id"])),
@@ -79,6 +88,38 @@ def _task_for(args: dict, lanes: tuple[str, ...]) -> dict:
 
 def _fields(args: dict, allowed: set[str]) -> dict:
     return {k: args[k] for k in allowed if k in args}
+
+
+def _att_items(args: dict) -> list[tuple[str, bytes]]:
+    raw = args.get("attachments")
+    if raw is None:
+        return []
+    if not isinstance(raw, list):
+        raise ToolFail(400, "attachments must be a list")
+    out = []
+    for it in raw:
+        if not isinstance(it, dict) or not isinstance(it.get("filename"), str) or "data" not in it:
+            raise ToolFail(400, "each attachment needs filename and data")
+        out.append((it["filename"], attachments.decode_b64(it["data"])))
+    return out
+
+
+def _with_attachments(task: dict) -> dict:
+    return {**task, "attachments": attachments.with_urls(task["id"])}
+
+
+def _get_attachment(args: dict, lanes: tuple[str, ...]):
+    att = attachments.get(args.get("id"))  # type: ignore[arg-type]
+    task = db.get_task(att["task_id"]) if att else None
+    if att is None or task is None:
+        raise ToolFail(404, "attachment not found")
+    _need_lane(lanes, task["lane"])
+    data = attachments.read_bytes(att)
+    if data is None:
+        raise ToolFail(404, "attachment file is missing")
+    meta = {k: att[k] for k in ("id", "filename", "mime", "size")}
+    return [{"type": "text", "text": json.dumps(meta, ensure_ascii=False)},
+            {"type": "image", "data": base64.b64encode(data).decode(), "mimeType": att["mime"]}]
 
 
 def _answer_question(args: dict, lanes: tuple[str, ...]) -> dict:
@@ -136,23 +177,51 @@ def call_tool(name: str, args: dict, lanes: tuple[str, ...]):
             return db.list_tasks(lane)
         return [t for lane in lanes for t in db.list_tasks(lane)]
     if name == "get_task":
-        return _task_for(args, lanes)
+        return _with_attachments(_task_for(args, lanes))
     if name == "create_task":
         lane = args.get("lane")
         if lane not in db.LANES:
             raise ToolFail(400, "lane must be personal or company")
         _need_lane(lanes, lane)
+        checked = attachments.validate_many(None, _att_items(args))  # reject before any row exists
         task = db.create_task(lane, args.get("title"), args.get("body"), args.get("triage"),
                               args.get("repo"), args.get("prompt"), args.get("timeout_min"), args.get("base"))
+        if checked:
+            try:
+                attachments.store(task["id"], checked)
+            except Exception:
+                attachments.discard_task(task["id"])
+                raise
         tachikoma.kick()
-        return task
+        return _with_attachments(task) if checked else task
     if name == "update_task":
         if "lane" in args:
             raise ToolFail(400, "lane cannot change")
         _task_for(args, lanes)
+        new = _att_items(args)
+        remove = args.get("remove_attachment_ids")
+        if remove is not None and (not isinstance(remove, list) or not all(isinstance(r, str) for r in remove)):
+            raise ToolFail(400, "remove_attachment_ids must be a list of ids")
+        have = {a["id"] for a in attachments.list_for_task(args["id"])}
+        remove = list(dict.fromkeys(remove or []))
+        if any(r not in have for r in remove):
+            raise ToolFail(400, "unknown attachment id for this task")
+        # Check everything first. The count limit applies after the removals.
+        checked = []
+        if new:
+            existing = len(have) - len(remove)
+            for i, (fn, data) in enumerate(new):
+                name, mime = attachments.validate(fn, data, existing, i)
+                checked.append((name, mime, data))
         task = db.update_task(args["id"], _fields(args, set(_TASK_FIELDS)))
+        for r in remove:
+            attachments.delete(args["id"], r)
+        if checked:
+            attachments.store(args["id"], checked)
         tachikoma.kick()
-        return task
+        return _with_attachments(task) if (new or remove) else task
+    if name == "get_attachment":
+        return _get_attachment(args, lanes)
     if name == "approve_plan":
         _task_for(args, lanes)
         task = db.approve_task(args["id"])
@@ -183,8 +252,6 @@ def _err(rid, code: int, message: str) -> dict:
 
 def handle(msg, lanes: tuple[str, ...], scope: str = "write") -> dict | None:
     """Handle one JSON-RPC message. Return None for a notification."""
-    import json
-
     if not isinstance(msg, dict) or msg.get("jsonrpc") != "2.0" or not isinstance(msg.get("method"), str):
         return _err(msg.get("id") if isinstance(msg, dict) else None, -32600, "invalid request")
     method, rid, params = msg["method"], msg.get("id"), msg.get("params") or {}
@@ -210,6 +277,8 @@ def handle(msg, lanes: tuple[str, ...], scope: str = "write") -> dict | None:
             if scope == "read" and name not in oauth.READ_TOOLS:
                 raise ToolFail(403, "token scope is read only")
             data = call_tool(name, args, lanes)
+            if name == "get_attachment":
+                return _ok(rid, {"content": data, "isError": False})
             text, is_error = json.dumps(data, ensure_ascii=False), False
         except ToolFail as e:
             text, is_error = json.dumps({"error": e.message, "code": e.code}), True

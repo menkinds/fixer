@@ -1,6 +1,6 @@
 # README_CLAUDE (/save)
 
-## 이번 작업 (Lucy 작업 종료 웹훅 + 에이전트 카드 + 작업 흐름 애니메이션, 2026-12-05)
+## 이전 작업 (Lucy 작업 종료 웹훅 + 에이전트 카드 + 작업 흐름 애니메이션, 2026-12-05)
 - 기준: `main` e098794 (PR #23). NAS 재빌드 필요(앱 코드 + DB 마이그레이션: 새 테이블 3개, `IF NOT EXISTS`).
 - 새 env(모두 optional): `FIXER_LUCY_WEBHOOK_URL`(plain), `FIXER_LUCY_WEBHOOK_SECRET`(secret), `FIXER_GBRAIN_AGENTS_TOKEN`(secret). `FIXER_GBRAIN_URL`은 이제 `GET /api/agents`에 쓰임. `FIXER_GBRAIN_TOKEN`은 그대로 미사용(이 작업에서 보내지 않음). 실제 `.env`에 넣고 컨테이너 재생성은 사람이 함.
 - 웹훅 `app/lucy_webhook.py`: `scheduler.apply_job`이 `_apply_job` 뒤에 호출. done/failed/timeout/cancelled/questions에서 1회 POST(한도 대기는 제외). 본문 `{event:"job_ended",task_id,title,lane,job_id,status,pr_url,summary(1500자, 비밀 치환),questions:[{id,text}]}`. `status`=적용 후 작업 상태. 둘 다 비면 꺼짐, 하나만 있으면 경고 1줄 + 꺼짐. `webhook_posts(job_id PK)`로 중복 방지(POST 전에 선점, 실패해도 재시도 안 함). 타임아웃 5초, 리다이렉트 안 따름, 예외는 타입 이름만 로그.
@@ -13,6 +13,21 @@
 - 확인: 전체 `env -u PYTHONPATH python3 -m pytest -q` 220 통과(약 4분). 옛 테스트 2개 갱신(홈에 타치코마 카드, 홈 스크립트 1개 추가).
 - 재현: `env -u PYTHONPATH python3 -m pytest -q tests/test_flow.py`.
 
+
+## 이번 작업 (작업 이미지 첨부, 2026-12-05)
+- 기준: `main` e098794 (PR #23). 새 모듈 `synology/app/attachments.py`. 새 테이블 `attachments`(schema.sql, IF NOT EXISTS, `init_db`가 옛 DB에도 만듦). NAS 재빌드 필요. 볼륨·compose·Dockerfile 변경 없음.
+- 저장: `{FIXER_DATA_DIR}/attachments/<task_id>/<첨부id><.jpg|.png|.webp|.gif>`. 원래 파일명은 DB에만. 종류는 매직 바이트로 판별, 확장자가 다르면 거부(없으면 허용). 기본 10 MiB / 작업당 10개. 바이트는 그대로 저장(리사이즈·메타 제거 없음, 새 의존성 없음; python-multipart는 이미 있었음).
+- 웹: 새 작업 폼과 상세에 파일 선택·붙여넣기·끌어놓기(바닐라 JS). 새 작업은 파일을 모두 검증한 뒤에만 `create_task`(실패하면 작업 없음, 저장 중 실패 시 `discard_task`). 상세: `POST .../attachments`(추가), `POST .../attachments/{id}/delete`, `GET .../attachments/{id}`(UI 경로, 레인·작업 소속 확인, 서명 URL 없음). 아이콘 `image`, `image-plus`, `trash-2` 추가.
+- API: `GET /api/attachments/{id}`는 별도 라우터(`api.file_router`, 전역 bearer 없음). `exp`/`sig`가 있으면 서명만 검사, 없으면 레인 bearer(Lara→회사 403). 서명 = hex(HMAC-SHA256(key, "<id>.<exp>")). 키: `FIXER_ATTACHMENT_SIGN_SECRET`, 비면 `{data}/attachment_sign.key`(없으면 무작위 생성, 0600). `logging_setup`이 `sig=` 값을 `***`로 가림.
+- MCP: `create_task`/`update_task`에 `attachments[{filename,data(base64)}]`, `update_task`에 `remove_attachment_ids`. `get_task`는 `attachments` 목록(+새 서명 `url`, 바이트 없음). 새 도구 `get_attachment`(image 콘텐츠), `oauth.READ_TOOLS`에 추가. 도구 수: 요구서 기준 9→10, 리베이스한 main(#24)에 `report_usage`가 이미 있어 실제 11(test_oauth 두 곳 11로 맞춤). update는 모두 검증한 뒤에 쓰기, 개수 한도는 삭제 후 기준.
+- Tachikoma: `build_prompt`와 `send_follow_up`이 `finalize` 뒤에 `attachments.refresh_prompt`로 `## 참고 이미지`(파일명 + 서명 URL + curl /tmp/fixer-refs/<task_id>/ + 커밋 금지 안내)를 매번 새로 붙임. 옛 섹션은 지움. 첨부가 없으면 섹션 없음. `sent_prompt`에 저장되므로 서명 URL이 DB와 웹 "보낸 지시서"에 남음(24시간 후 만료; 추정: 허용 가능).
+- env(선택, 모두 비워도 동작): `FIXER_ATTACHMENT_MAX_BYTES`, `_MAX_COUNT`, `_TTL_SECONDS`, `FIXER_ATTACHMENT_SIGN_SECRET`(비밀). 라이브 `.env`는 안 건드림. 기본값·키 파일이면 `.env` 변경 불필요.
+- 시험: 새 `tests/test_attachments.py` 14개. 전체 결과는 PR 보고 참고.
+- 결정: 기본 공개 URL은 `FIXER_PUBLIC_BASE_URL`, 비면 `https://fixer.effortlesslab.com`. 회사 작업 첨부는 저장·조회만 가능, 회사 훅은 여전히 스텁.
+- 미확인: 실제 브라우저 확인(붙여넣기/끌어놓기 JS), 실제 Lara가 curl로 받는지, CI 결과. 형제 작업 70c51833…과의 충돌은 이 브랜치에서 `lucy_webhook.py` 등을 안 건드려서 없을 것으로 추정.
+- 재현: `env -u PYTHONPATH pytest -q tests/test_attachments.py`
+
+---
 ## 이전 작업 (Lara 질문함 + Lucy 후속 작업 + 디스패치 자격 강화, 2026-12-05)
 - 기준: `main` 9e97d61 (PR #20) 위. 새 env 키 없음. NAS 재빌드 필요(앱 코드 + DB 마이그레이션).
 - 자격(`db.is_eligible`): 규칙은 이미 맞았음(approved, 또는 new+triage now). 고친 곳은 `_restore_status`: `resume_status`가 approved일 때만 approved, 아니면 triage now일 때만 new, 그 외 held(triage prep이면 prep). 실패한 전송·한도 대기 후 빈 triage/later 작업이 eligible로 돌아가던 구멍을 막음. `send_personal`도 맨 앞에서 `is_eligible`을 다시 확인. 다른 전송 경로는 없음(`claim_task`가 모든 경로에서 `is_eligible` 확인).

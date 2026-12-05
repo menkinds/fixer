@@ -143,3 +143,15 @@ CREATE TABLE IF NOT EXISTS agent_usage (
     recorded_at  TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS agent_usage_agent ON agent_usage (agent, id);
+
+-- Image attachments. Files live in {FIXER_DATA_DIR}/attachments/<task_id>/.
+CREATE TABLE IF NOT EXISTS attachments (
+    id         TEXT PRIMARY KEY,
+    task_id    TEXT NOT NULL REFERENCES tasks (id),
+    filename   TEXT NOT NULL,
+    mime       TEXT NOT NULL,
+    size       INTEGER NOT NULL,
+    sha256     TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_attachments_task ON attachments (task_id);

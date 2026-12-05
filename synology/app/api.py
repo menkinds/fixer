@@ -1,8 +1,8 @@
 """JSON API for agents. Every route needs a bearer token."""
 
-from fastapi import APIRouter, Body, Depends, HTTPException
+from fastapi import APIRouter, Body, Depends, Header, HTTPException, Response
 
-from . import db, gtasks_import, tachikoma
+from . import attachments, db, gtasks_import, tachikoma
 from .auth import agent_lanes, require_lane
 
 router = APIRouter(prefix="/api", dependencies=[Depends(agent_lanes)])
@@ -90,3 +90,28 @@ def import_snapshot(payload=Body(...), lanes: tuple[str, ...] = Depends(agent_la
         return gtasks_import.build_report(data, dry_run)
     except gtasks_import.SnapshotError as e:
         raise HTTPException(status_code=400, detail=str(e))
+
+
+# This route does not use the router-wide bearer check. It takes a lane bearer token or a signed query.
+file_router = APIRouter(prefix="/api")
+
+
+@file_router.get("/attachments/{att_id}")
+def download_attachment(att_id: str, exp: str | None = None, sig: str | None = None,
+                        authorization: str | None = Header(default=None)) -> Response:
+    att = attachments.get(att_id)
+    if exp is not None or sig is not None:
+        ok = attachments.verify(att_id, exp, sig)
+        if not ok:
+            raise HTTPException(status_code=401, detail="invalid or expired signature")
+    else:
+        lanes = agent_lanes(authorization)  # raises 401
+        task = db.get_task(att["task_id"]) if att else None
+        if task is None:
+            raise HTTPException(status_code=404, detail="attachment not found")
+        require_lane(lanes, task["lane"])
+    data = attachments.read_bytes(att) if att else None
+    if att is None or data is None:
+        raise HTTPException(status_code=404, detail="attachment not found")
+    return Response(content=data, media_type=att["mime"], headers={"Cache-Control": "private, no-store",
+                                                                  "X-Content-Type-Options": "nosniff"})

@@ -11,6 +11,7 @@ MASK = "***"
 _KV = re.compile(
     r"(?i)((?:token|secret|key|password|authorization)\w*\s*[=:]\s*)(\S+)"
 )
+_SIG = re.compile(r"(?i)([?&]sig=)[^\s&\"']+")
 _TELEGRAM = re.compile(r"\b\d{6,}:[A-Za-z0-9_-]{20,}\b")
 
 
@@ -30,6 +31,7 @@ class MaskingFilter(logging.Filter):
         for val in self._secrets():
             text = text.replace(val, MASK)
         text = _TELEGRAM.sub(MASK, text)
+        text = _SIG.sub(lambda m: m.group(1) + MASK, text)
         return _KV.sub(lambda m: m.group(1) + MASK, text)
 
     def filter(self, record: logging.LogRecord) -> bool:

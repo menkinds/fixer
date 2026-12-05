@@ -6,11 +6,11 @@ Every route has the lane in the URL. A route never reads or writes another lane.
 from datetime import timedelta, timezone
 from pathlib import Path
 
-from fastapi import APIRouter, Form, HTTPException, Request
-from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
+from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 
-from . import db, flow, flowsvg, tachikoma
+from . import attachments, db, flow, flowsvg, tachikoma
 from .config import load_settings
 from .icons import icon
 
@@ -78,6 +78,22 @@ def repo_choices(lane: str) -> list[str]:
     return list(dict.fromkeys(found))
 
 
+async def _read_uploads(files: list[UploadFile]) -> list[tuple[str, bytes]]:
+    """Read the uploads. An empty file input (no name, no bytes) is skipped. Read at most limit + 1 bytes each."""
+    out = []
+    for f in files:
+        data = await f.read(attachments.max_bytes() + 1)
+        if not f.filename and not data:
+            continue
+        out.append((f.filename or "", data))
+    return out
+
+
+def _task_page(request: Request, lane: str, task: dict, error, status_code: int = 200) -> HTMLResponse:
+    return _page(request, "task.html", status_code, lane=lane, task=task, error=error, repos=repo_choices(lane),
+                 files=attachments.list_for_task(task["id"]), max_count=attachments.max_count())
+
+
 def _page(request: Request, name: str, status_code: int = 200, **ctx) -> HTMLResponse:
     return templates.TemplateResponse(request, name, ctx, status_code=status_code)
 
@@ -125,19 +141,29 @@ def lane_page(request: Request, lane: str, p: str = ""):
 @router.get("/{lane}/new", response_class=HTMLResponse)
 def new_form(request: Request, lane: str):
     _lane(lane)
-    return _page(request, "new.html", lane=lane, error=None, form={}, repos=repo_choices(lane))
+    return _page(request, "new.html", lane=lane, error=None, form={}, repos=repo_choices(lane),
+                 max_count=attachments.max_count())
 
 
 @router.post("/{lane}/tasks")
-def create(request: Request, lane: str, title: str = Form(""), body: str = Form(""), triage: str = Form(""),
-           repo: str = Form(""), prompt: str = Form(""), timeout_min: str = Form(""), base: str = Form("")):
+async def create(request: Request, lane: str, title: str = Form(""), body: str = Form(""), triage: str = Form(""),
+                 repo: str = Form(""), prompt: str = Form(""), timeout_min: str = Form(""), base: str = Form(""),
+                 images: list[UploadFile] = File(default_factory=list)):
     _lane(lane)
+    form = {"title": title, "body": body, "triage": triage, "repo": repo, "prompt": prompt,
+            "timeout_min": timeout_min, "base": base}
     try:
+        checked = attachments.validate_many(None, await _read_uploads(images))  # no task before every file passes
         task = db.create_task(lane, title, body, triage, repo, prompt, timeout_min, base)
+        if checked:
+            try:
+                attachments.store(task["id"], checked)
+            except Exception:
+                attachments.discard_task(task["id"])
+                raise
     except db.TaskError as e:
-        form = {"title": title, "body": body, "triage": triage, "repo": repo, "prompt": prompt,
-                "timeout_min": timeout_min, "base": base}
-        return _page(request, "new.html", e.code, lane=lane, error=e.message, form=form, repos=repo_choices(lane))
+        return _page(request, "new.html", e.code, lane=lane, error=e.message, form=form, repos=repo_choices(lane),
+                     max_count=attachments.max_count())
     tachikoma.kick()
     return RedirectResponse(f"/{lane}/tasks/{task['id']}", status_code=303)
 
@@ -145,7 +171,7 @@ def create(request: Request, lane: str, title: str = Form(""), body: str = Form(
 @router.get("/{lane}/tasks/{task_id}", response_class=HTMLResponse)
 def detail(request: Request, lane: str, task_id: str):
     _lane(lane)
-    return _page(request, "task.html", lane=lane, task=_task(lane, task_id), error=None, repos=repo_choices(lane))
+    return _task_page(request, lane, _task(lane, task_id), None)
 
 
 @router.post("/{lane}/tasks/{task_id}")
@@ -160,9 +186,45 @@ def edit(request: Request, lane: str, task_id: str,
     except db.TaskError as e:
         task = {**_task(lane, task_id), "title": title, "body": body, "repo": repo, "prompt": prompt,
                 "timeout_min": timeout_min, "base": base}
-        return _page(request, "task.html", e.code, lane=lane, task=task, error=e.message, repos=repo_choices(lane))
+        return _task_page(request, lane, task, e.message, e.code)
     tachikoma.kick()
     return RedirectResponse(f"/{lane}/tasks/{task_id}", status_code=303)
+
+
+@router.post("/{lane}/tasks/{task_id}/attachments")
+async def add_attachments(request: Request, lane: str, task_id: str, images: list[UploadFile] = File(default_factory=list)):
+    _lane(lane)
+    task = _task(lane, task_id)
+    try:
+        items = await _read_uploads(images)
+        if not items:
+            raise attachments.AttachmentError("선택한 이미지가 없습니다.", 400)
+        attachments.add_many(task_id, items)
+    except db.TaskError as e:
+        return _task_page(request, lane, task, e.message, e.code)
+    return RedirectResponse(f"/{lane}/tasks/{task_id}", status_code=303)
+
+
+@router.post("/{lane}/tasks/{task_id}/attachments/{att_id}/delete")
+def delete_attachment(lane: str, task_id: str, att_id: str):
+    _lane(lane)
+    _task(lane, task_id)
+    try:
+        attachments.delete(task_id, att_id)
+    except db.TaskError:
+        raise HTTPException(status_code=404)
+    return RedirectResponse(f"/{lane}/tasks/{task_id}", status_code=303)
+
+
+@router.get("/{lane}/tasks/{task_id}/attachments/{att_id}")
+def show_attachment(lane: str, task_id: str, att_id: str):
+    _lane(lane)
+    _task(lane, task_id)
+    att = attachments.get(att_id)
+    data = attachments.read_bytes(att) if att and att["task_id"] == task_id else None
+    if att is None or data is None:
+        raise HTTPException(status_code=404)
+    return Response(content=data, media_type=att["mime"], headers={"X-Content-Type-Options": "nosniff"})
 
 
 @router.post("/{lane}/tasks/{task_id}/approve")
@@ -172,6 +234,6 @@ def approve(request: Request, lane: str, task_id: str):
     try:
         db.approve_task(task_id)
     except db.TaskError as e:
-        return _page(request, "task.html", e.code, lane=lane, task=task, error="기획서 승인은 준비 상태에서만 할 수 있습니다.", repos=repo_choices(lane))
+        return _task_page(request, lane, task, "기획서 승인은 준비 상태에서만 할 수 있습니다.", e.code)
     tachikoma.kick()
     return RedirectResponse(f"/{lane}/tasks/{task_id}", status_code=303)
