@@ -121,3 +121,25 @@ CREATE TABLE IF NOT EXISTS usage_samples (
     seven_reset INTEGER
 );
 CREATE INDEX IF NOT EXISTS usage_samples_at ON usage_samples (observed_at);
+
+-- One row per hook job end that was posted (or tried) to the Lucy webhook. Dedup by job id.
+CREATE TABLE IF NOT EXISTS webhook_posts (
+    job_id  TEXT PRIMARY KEY,
+    sent_at TEXT NOT NULL
+);
+
+-- Last time each named agent was seen (lucy, lara, motoko by token; tachikoma by scheduler tick).
+CREATE TABLE IF NOT EXISTS agent_seen (
+    agent   TEXT PRIMARY KEY,
+    seen_at TEXT NOT NULL
+);
+
+-- Usage samples that an agent reports itself (Lucy through the report_usage MCP tool).
+CREATE TABLE IF NOT EXISTS agent_usage (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    agent        TEXT NOT NULL,
+    percent_used REAL NOT NULL,
+    plan_note    TEXT,
+    recorded_at  TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS agent_usage_agent ON agent_usage (agent, id);

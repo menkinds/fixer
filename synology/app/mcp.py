@@ -46,6 +46,11 @@ TOOLS = [
      "close (store the answer, start no job), escalate (make a personal [확인] task for the owner).",
      _schema({"id": _S, "answer": _S, "action": {"type": "string", "enum": ["follow_up", "close", "escalate"]}},
              ["id", "action"])),
+    ("report_usage",
+     "Report the usage of an agent for the FIXER home page. Needs a token with both lanes (Lucy).",
+     _schema({"agent": {"type": "string", "enum": list(db.REPORT_AGENTS)},
+              "percent_used": {"type": "number", "minimum": 0, "maximum": 100}, "plan_note": _S},
+             ["percent_used"])),
 ]
 ANSWER_MAX = 5000
 
@@ -105,6 +110,22 @@ def _answer_question(args: dict, lanes: tuple[str, ...]) -> dict:
     return out
 
 
+def _report_usage(args: dict, lanes: tuple[str, ...]) -> dict:
+    if not set(db.LANES) <= set(lanes):
+        raise ToolFail(403, "report_usage needs a token with both lanes")
+    agent = args.get("agent", "lucy")
+    if agent not in db.REPORT_AGENTS:
+        raise ToolFail(400, "agent must be lucy or motoko")
+    pct = args.get("percent_used")
+    if isinstance(pct, bool) or not isinstance(pct, (int, float)) or not 0 <= pct <= 100:
+        raise ToolFail(400, "percent_used must be a number from 0 to 100")
+    note = args.get("plan_note")
+    if note is not None and not isinstance(note, str):
+        raise ToolFail(400, "plan_note must be text")
+    note = " ".join((note or "").split())[:200] or None
+    return db.record_agent_usage(agent, float(pct), note)
+
+
 def call_tool(name: str, args: dict, lanes: tuple[str, ...]):
     if name == "list_tasks":
         lane = args.get("lane")
@@ -147,6 +168,8 @@ def call_tool(name: str, args: dict, lanes: tuple[str, ...]):
         return db.list_questions(args.get("status", "open"), lanes)
     if name == "answer_question":
         return _answer_question(args, lanes)
+    if name == "report_usage":
+        return _report_usage(args, lanes)
     raise KeyError(name)
 
 

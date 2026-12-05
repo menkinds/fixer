@@ -1,0 +1,283 @@
+import json
+import logging
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, HTTPServer
+
+import pytest
+
+from app import db, flow, lucy_webhook, scheduler, tachikoma
+from app.app import create_app
+from tests.test_mcp_dispatch import (HOOK_SECRET, LARA, LUCY, MOTOKO, FakeHook, client, env, hook, make, mcp,  # noqa: F401
+                                      row)
+
+PR = "https://github.com/menkinds/fixer/pull/40"
+WH_SECRET = "fake-webhook-secret-WWW555"
+GB_TOKEN = "fake-gbrain-agents-GGG777"
+
+
+@pytest.fixture
+def wh():
+    h = FakeHook(body=b"{}")
+    yield h
+    h.close()
+
+
+@pytest.fixture
+def on(monkeypatch):
+    monkeypatch.setenv("FIXER_DISPATCH", "1")
+
+
+def webhook_on(monkeypatch, wh):
+    monkeypatch.setenv("FIXER_LUCY_WEBHOOK_URL", wh.url)
+    monkeypatch.setenv("FIXER_LUCY_WEBHOOK_SECRET", WH_SECRET)
+
+
+def end_job(client, hook, on, summary="Done. Opened PR.", **extra):
+    tid = make(client)
+    tachikoma.run_pass()
+    hook.jobs["job-1"] = (200, {"status": "done", "pr_url": PR, "summary": summary, **extra})
+    scheduler.poll_once()
+    return tid
+
+
+# ---- webhook ---------------------------------------------------------------
+
+def test_webhook_off_makes_no_call(client, env, hook, wh, on):
+    end_job(client, hook, on)
+    assert wh.calls == []
+
+
+def test_webhook_off_with_questions(client, env, hook, wh, on, monkeypatch):
+    monkeypatch.setenv("FIXER_LUCY_WEBHOOK_URL", wh.url)  # secret missing: off
+    end_job(client, hook, on, summary="x\n\n## 질문\n1. Which one?")
+    assert wh.calls == []
+
+
+def test_webhook_one_value_warns_once_no_secret(client, env, hook, wh, on, monkeypatch, caplog):
+    monkeypatch.setenv("FIXER_LUCY_WEBHOOK_SECRET", WH_SECRET)
+    with caplog.at_level(logging.DEBUG):
+        end_job(client, hook, on)
+    warns = [r for r in caplog.records if "webhook is off" in r.getMessage()]
+    assert len(warns) == 1 and WH_SECRET not in caplog.text and wh.calls == []
+
+
+def test_webhook_done_with_pr_posts_once(client, env, hook, wh, on, monkeypatch):
+    webhook_on(monkeypatch, wh)
+    tid = end_job(client, hook, on)
+    assert len(wh.calls) == 1
+    c = wh.calls[0]
+    assert c["auth"] == f"Bearer {WH_SECRET}"
+    b = c["body"]
+    assert b["event"] == "job_ended" and b["status"] == "done" and b["pr_url"] == PR
+    assert b["task_id"] == tid and b["lane"] == "personal" and b["job_id"] == "job-1" and b["title"] == "Fix it"
+    assert b["questions"] == [] and b["summary"] == "Done. Opened PR."
+    assert set(b) == {"event", "task_id", "title", "lane", "job_id", "status", "pr_url", "summary", "questions"}
+    # a second apply for the same job id sends nothing
+    task = db.get_task(tid)
+    scheduler.apply_job({**task, "job_id": "job-1"}, hook.jobs["job-1"][1], scheduler.load_settings())
+    assert len(wh.calls) == 1
+
+
+def test_webhook_two_questions(client, env, hook, wh, on, monkeypatch):
+    webhook_on(monkeypatch, wh)
+    tid = end_job(client, hook, on, summary="Stopped.\n\n## 질문\n1. First?\n2. Second?")
+    assert len(wh.calls) == 1
+    b = wh.calls[0]["body"]
+    assert b["status"] == "needs_answer"
+    assert [q["text"] for q in b["questions"]] == ["First?", "Second?"]
+    stored = {q["id"] for q in db.list_questions("open")}
+    assert {q["id"] for q in b["questions"]} == stored and row(env, tid)["status"] == "needs_answer"
+
+
+def test_webhook_summary_capped_and_scrubbed(client, env, hook, wh, on, monkeypatch):
+    webhook_on(monkeypatch, wh)
+    end_job(client, hook, on, summary=("a" * 1600) + HOOK_SECRET)
+    s = wh.calls[0]["body"]["summary"]
+    assert len(s) == 1500 and HOOK_SECRET not in s
+
+
+def test_webhook_500_still_saves_and_hides_secret(client, env, hook, on, monkeypatch, caplog):
+    bad = FakeHook(status=500, body=b"{}")
+    try:
+        webhook_on(monkeypatch, bad)
+        with caplog.at_level(logging.DEBUG):
+            tid = end_job(client, hook, on, summary="x\n\n## 질문\n1. Q one?\n2. Q two?")
+        assert len(bad.calls) == 1
+        assert row(env, tid)["status"] == "needs_answer" and len(db.list_questions("open")) == 2
+        assert WH_SECRET not in caplog.text and bad.url not in caplog.text
+    finally:
+        bad.close()
+
+
+def test_webhook_timeout_still_saves(client, env, hook, on, monkeypatch, caplog):
+    class Slow(BaseHTTPRequestHandler):
+        def do_POST(self):
+            time.sleep(1.5)
+
+        def log_message(self, *a):
+            pass
+
+    srv = HTTPServer(("127.0.0.1", 0), Slow)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        monkeypatch.setenv("FIXER_LUCY_WEBHOOK_URL", f"http://127.0.0.1:{srv.server_port}/w")
+        monkeypatch.setenv("FIXER_LUCY_WEBHOOK_SECRET", WH_SECRET)
+        monkeypatch.setattr(lucy_webhook, "TIMEOUT", 0.3)
+        with caplog.at_level(logging.DEBUG):
+            tid = end_job(client, hook, on, summary="x\n\n## 질문\n1. Q?")
+        assert row(env, tid)["status"] == "needs_answer" and len(db.list_questions("open")) == 1
+        assert WH_SECRET not in caplog.text
+    finally:
+        srv.shutdown()
+        srv.server_close()
+
+
+# ---- flow.json, cards, last_seen --------------------------------------------
+
+def test_flow_json_open_and_shape(client, env):
+    r = client.get("/flow.json")
+    assert r.status_code == 200
+    d = r.json()
+    assert [a["name"] for a in d["agents"]] == ["루시", "라라", "모토코", "타치코마"]
+    assert {"running", "open_questions", "escalated", "scheduler_tick", "glow"} <= set(d)
+    by = {a["key"]: a for a in d["agents"]}
+    assert by["motoko"]["usage"]["text"] == "러너 연결 전"
+    for tok in (LUCY, LARA, MOTOKO, HOOK_SECRET):
+        assert tok not in r.text
+    assert "prompt" not in r.text
+
+
+def test_flow_running_has_no_prompt(client, env, hook, on):
+    tid = make(client, prompt="SECRET-PROMPT-BODY")
+    tachikoma.run_pass()
+    d = client.get("/flow.json").json()
+    assert [set(t) for t in d["running"]] == [{"id", "title", "lane", "agent"}]
+    assert d["running"][0]["agent"] == "lara" and "lara" in d["glow"] and "hook" in d["glow"]
+    assert "SECRET-PROMPT-BODY" not in json.dumps(d) and tid
+
+
+def test_open_questions_and_confirm_glow(client, env, hook, on):
+    end_job(client, hook, on, summary="x\n\n## 질문\n1. Q?")
+    d = client.get("/flow.json").json()
+    assert d["open_questions"] == 1 and "inbox" in d["glow"]
+    qid = db.list_questions("open")[0]["id"]
+    assert mcp(client, LUCY, "answer_question", id=qid, action="escalate")[0] == 200
+    d = client.get("/flow.json").json()
+    assert d["escalated"] == 1 and {"confirm", "you"} <= set(d["glow"]) and d["open_questions"] == 0
+
+
+@pytest.mark.parametrize("token,agent", [(LUCY, "lucy"), (LARA, "lara"), (MOTOKO, "motoko")])
+def test_last_seen_api_and_mcp(client, env, token, agent):
+    assert agent not in db.agents_seen()
+    assert client.get("/api/tasks", params={"lane": "personal" if agent != "motoko" else "company"},
+                      headers={"Authorization": f"Bearer {token}"}).status_code == 200
+    assert agent in db.agents_seen()
+    c = db.connect()
+    c.execute("DELETE FROM agent_seen")
+    c.commit()
+    c.close()
+    assert mcp(client, token, "list_tasks")[0] == 200
+    assert agent in db.agents_seen()
+    cards = {a["key"]: a for a in client.get("/flow.json").json()["agents"]}
+    assert cards[agent]["active"] is True and cards[agent]["last_seen"]
+
+
+def test_bad_token_not_seen(client, env):
+    client.get("/api/tasks", params={"lane": "personal"}, headers={"Authorization": "Bearer nope"})
+    assert db.agents_seen() == {}
+
+
+def test_tick_marks_tachikoma(client, env, hook):
+    assert "tachikoma" not in db.agents_seen()
+    scheduler.tick()
+    assert "tachikoma" in db.agents_seen()
+    d = client.get("/flow.json").json()
+    assert d["scheduler_tick"] and "tachi" in d["glow"]
+
+
+# ---- report_usage -----------------------------------------------------------
+
+def test_report_usage_lucy_and_card(client, env):
+    code, out = mcp(client, LUCY, "report_usage", agent="lucy", percent_used=42.5, plan_note="Max plan")
+    assert code == 200 and out["percent_used"] == 42.5 and out["recorded_at"]
+    lucy = {a["key"]: a for a in client.get("/flow.json").json()["agents"]}["lucy"]["usage"]
+    assert lucy["percent"] == 42.5 and lucy["note"] == "Max plan" and lucy["recorded_at"] == out["recorded_at"]
+    assert "42.5%" in client.get("/").text
+
+
+def test_report_usage_rejects_lane_tokens_and_bad_values(client, env):
+    assert mcp(client, LARA, "report_usage", percent_used=10)[0] == 403
+    assert mcp(client, MOTOKO, "report_usage", percent_used=10)[0] == 403
+    assert db.latest_agent_usage("lucy") is None
+    assert mcp(client, LUCY, "report_usage", percent_used=101)[0] == 400
+    assert mcp(client, LUCY, "report_usage", percent_used="x")[0] == 400
+    assert mcp(client, LUCY, "report_usage", agent="lara", percent_used=5)[0] == 400
+
+
+def test_lara_usage_card(client, env):
+    from app import usage
+    usage.record({"five_util": 0.37, "five_reset": 1796187000, "seven_util": 0.1, "seven_reset": None}, "j")
+    lara = {a["key"]: a for a in client.get("/flow.json").json()["agents"]}["lara"]["usage"]
+    assert lara["percent"] == 37 and "KST" in lara["reset"]
+    empty = {a["key"]: a for a in client.get("/flow.json").json()["agents"]}["lucy"]["usage"]
+    assert empty["percent"] is None and empty["text"] == "기록 없음"
+
+
+# ---- GBrain agent list ------------------------------------------------------
+
+class Gb(BaseHTTPRequestHandler):
+    seen: list = []
+    reply = b""
+
+    def do_GET(self):
+        Gb.seen.append((self.path, self.headers.get("Authorization")))
+        self.send_response(200)
+        self.end_headers()
+        self.wfile.write(Gb.reply)
+
+    def log_message(self, *a):
+        pass
+
+
+@pytest.fixture
+def gb(monkeypatch):
+    Gb.seen = []
+    flow._cache.update(key=None)
+    srv = HTTPServer(("127.0.0.1", 0), Gb)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    monkeypatch.setenv("FIXER_GBRAIN_URL", f"http://127.0.0.1:{srv.server_port}")
+    monkeypatch.setenv("FIXER_GBRAIN_AGENTS_TOKEN", GB_TOKEN)
+    monkeypatch.setenv("FIXER_GBRAIN_TOKEN", "must-not-be-sent")
+    yield
+    srv.shutdown()
+    srv.server_close()
+    flow._cache.update(key=None)
+
+
+def test_gbrain_agents_used(client, env, gb):
+    Gb.reply = json.dumps({"agents": [{"name": "Lucy", "profile_summary": "리뷰어", "last_used": "2026-12-05T01:00:00+00:00"},
+                                      {"name": "Zed", "profile_summary": "extra"}]}).encode()
+    d = client.get("/flow.json").json()
+    assert Gb.seen == [("/api/agents", f"Bearer {GB_TOKEN}")]
+    assert [a["name"] for a in d["agents"]] == ["Lucy", "Zed"]
+    assert d["agents"][0]["key"] == "lucy" and d["agents"][0]["last_used_text"].endswith("KST")
+    assert d["agents"][0]["profile_summary"] == "리뷰어" and d["agents"][1]["last_used_text"] == ""
+    assert "must-not-be-sent" not in json.dumps(Gb.seen)
+
+
+def test_gbrain_bad_body_falls_back(client, env, gb):
+    Gb.reply = b'{"agents": "nope"}'
+    assert [a["name"] for a in client.get("/flow.json").json()["agents"]] == ["루시", "라라", "모토코", "타치코마"]
+
+
+# ---- home HTML --------------------------------------------------------------
+
+def test_home_html_structure(client, env):
+    html = client.get("/").text
+    assert html.index('class="gcards"') < html.index("<svg class=\"flowsvg wide\"")
+    for name in ("루시", "라라", "모토코", "타치코마", "러너 연결 전"):
+        assert name in html
+    assert 'data-lucide="bot"' in html and 'data-lucide="signpost"' in html
+    assert "#4ff0b0" in html and "prefers-reduced-motion" in html and "radial-gradient" in html
+    assert "href=\"/personal\"" in html and "href=\"/company\"" in html

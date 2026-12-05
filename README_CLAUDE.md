@@ -1,6 +1,19 @@
 # README_CLAUDE (/save)
 
-## 이번 작업 (Lara 질문함 + Lucy 후속 작업 + 디스패치 자격 강화, 2026-12-05)
+## 이번 작업 (Lucy 작업 종료 웹훅 + 에이전트 카드 + 작업 흐름 애니메이션, 2026-12-05)
+- 기준: `main` e098794 (PR #23). NAS 재빌드 필요(앱 코드 + DB 마이그레이션: 새 테이블 3개, `IF NOT EXISTS`).
+- 새 env(모두 optional): `FIXER_LUCY_WEBHOOK_URL`(plain), `FIXER_LUCY_WEBHOOK_SECRET`(secret), `FIXER_GBRAIN_AGENTS_TOKEN`(secret). `FIXER_GBRAIN_URL`은 이제 `GET /api/agents`에 쓰임. `FIXER_GBRAIN_TOKEN`은 그대로 미사용(이 작업에서 보내지 않음). 실제 `.env`에 넣고 컨테이너 재생성은 사람이 함.
+- 웹훅 `app/lucy_webhook.py`: `scheduler.apply_job`이 `_apply_job` 뒤에 호출. done/failed/timeout/cancelled/questions에서 1회 POST(한도 대기는 제외). 본문 `{event:"job_ended",task_id,title,lane,job_id,status,pr_url,summary(1500자, 비밀 치환),questions:[{id,text}]}`. `status`=적용 후 작업 상태. 둘 다 비면 꺼짐, 하나만 있으면 경고 1줄 + 꺼짐. `webhook_posts(job_id PK)`로 중복 방지(POST 전에 선점, 실패해도 재시도 안 함). 타임아웃 5초, 리다이렉트 안 따름, 예외는 타입 이름만 로그.
+- 홈 카드: `app/flow.py`. GBrain 목록(짧은 타임아웃, 30초 캐시) 또는 내장 목록(루시, 라라, 모토코, 타치코마). 활성 = 실행 중 작업(라라=personal, 모토코=company) 또는 `agent_seen` 10분 이내. `auth.agent_lanes`가 세 토큰 성공 호출마다 `agent_seen` 갱신(OAuth 토큰은 이름 없음). `scheduler.tick` 시작 시 타치코마 갱신. 마지막 접속 = GBrain `last_used`(별도 표시).
+- 사용량: 라라 = `usage.latest()` 5시간 창. 루시 = 새 MCP `report_usage(agent,percent_used,plan_note)`(두 레인 토큰만, 라라·모토코 403, `READ_TOOLS`에 없음) → `agent_usage` 테이블. 모토코 샘플 없으면 `러너 연결 전`. 같은 스키마(percent, reset, note, recorded_at, text).
+- 흐름: `app/flowsvg.py`가 넓은/좁은 두 SVG 생성(글래스 패널, 곡선, SMIL 점, 민트 signpost). `GET /flow.json`(UI 라우터, 토큰 없음, `/{lane}`보다 앞)을 15초마다 폴링해 글로우·카드 갱신. 글로우: 실행 중 → 라라+hook, 열린 질문 → 질문함, `escalated`/`[확인]` → 확인+너, 최근 tick → 타치코마. `prefers-reduced-motion`이면 점 숨김, 펄스 없음.
+- 바뀐 파일: `app/{lucy_webhook,flow,flowsvg}.py`(새), `app/{scheduler,auth,mcp,db,ui,config,icons}.py`, `app/schema.sql`, `app/templates/{base,home}.html`, `.env.example`, `tests/test_flow.py`(새), `tests/test_oauth.py`(도구 수 9→10).
+- 미확인: 실제 브라우저 렌더(스크린샷 못 봄). 곡선·좌표는 눈으로 확인 안 됨. 실제 GBrain `/api/agents` 응답 모양(추정: 목록 또는 `{agents:[{name,profile_summary,last_used}]}`).
+- 다음 단계: 브라우저에서 SVG 배치 확인, Lucy가 `report_usage`를 주기적으로 호출하게 설정, 웹훅 수신 쪽 구현.
+- 확인: 전체 `env -u PYTHONPATH python3 -m pytest -q` 220 통과(약 4분). 옛 테스트 2개 갱신(홈에 타치코마 카드, 홈 스크립트 1개 추가).
+- 재현: `env -u PYTHONPATH python3 -m pytest -q tests/test_flow.py`.
+
+## 이전 작업 (Lara 질문함 + Lucy 후속 작업 + 디스패치 자격 강화, 2026-12-05)
 - 기준: `main` 9e97d61 (PR #20) 위. 새 env 키 없음. NAS 재빌드 필요(앱 코드 + DB 마이그레이션).
 - 자격(`db.is_eligible`): 규칙은 이미 맞았음(approved, 또는 new+triage now). 고친 곳은 `_restore_status`: `resume_status`가 approved일 때만 approved, 아니면 triage now일 때만 new, 그 외 held(triage prep이면 prep). 실패한 전송·한도 대기 후 빈 triage/later 작업이 eligible로 돌아가던 구멍을 막음. `send_personal`도 맨 앞에서 `is_eligible`을 다시 확인. 다른 전송 경로는 없음(`claim_task`가 모든 경로에서 `is_eligible` 확인).
 - `## 질문`: `spec_template.md` 끝에 고정 섹션 + Standard rules에 "막힌 결정은 추측하지 말고 질문 후 멈춤, 없으면 `none`". `spec_prompt.ensure_questions_section`/`finalize`(= save 보장 후 질문 보장)를 `build_spec`, `tachikoma.build_prompt`, 후속 프롬프트에 적용. 원본 `prompt` 필드는 안 바꿈.

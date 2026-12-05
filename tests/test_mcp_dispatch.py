@@ -388,7 +388,8 @@ def test_ui_brand_is_fixer(client):
     for path in ("/", "/personal"):
         html = client.get(path).text
         assert "FIXER</title>" in html and 'class="brand">FIXER<' in html
-        assert "타치코마" not in html
+        if path != "/":  # the home page shows the 타치코마 agent card
+            assert "타치코마" not in html
 
 
 def test_ui_repo_on_held_task_not_sent(client, env, hook, monkeypatch):

@@ -7,10 +7,10 @@ from datetime import timedelta, timezone
 from pathlib import Path
 
 from fastapi import APIRouter, Form, HTTPException, Request
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 
-from . import db, tachikoma
+from . import db, flow, flowsvg, tachikoma
 from .config import load_settings
 from .icons import icon
 
@@ -84,7 +84,14 @@ def _page(request: Request, name: str, status_code: int = 200, **ctx) -> HTMLRes
 
 @router.get("/", response_class=HTMLResponse)
 def home(request: Request):
-    return _page(request, "home.html", lane=None)
+    st = flow.state()
+    return _page(request, "home.html", lane=None, st=st, flow_svg=flowsvg.render(st))
+
+
+@router.get("/flow.json")
+def flow_json():
+    """Poll target of the home page. No bearer token. No secret, prompt, or answer text."""
+    return JSONResponse(flow.state(), headers={"Cache-Control": "no-store"})
 
 
 def _usage_view() -> dict | None:

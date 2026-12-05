@@ -178,8 +178,8 @@ def test_ui_html_features(client):
         assert 'name="viewport"' in page
         assert "data-lucide=" in page
     assert re.search(r'<svg data-lucide="[a-z0-9-]+"', html)
-    # Only the service worker register script is allowed (PWA).
-    assert html.count("<script") == len(pages)
+    # The service worker register script (PWA) on every page, plus the /flow.json poll script on the home page.
+    assert html.count("<script") == len(pages) + 1
     assert html.replace('navigator.serviceWorker.register("/sw.js")', "").count("register(") == 0
 
 
