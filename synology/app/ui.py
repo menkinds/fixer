@@ -37,7 +37,7 @@ STATUS_LABEL = {
 }
 TRIAGE_CHOICES = [("", "미정"), ("now", "바로"), ("later", "나중"), ("prep", "준비 필요")]
 # Sections of the list page. Statuses not named here go to "기타".
-SECTIONS = [("new", "인박스"), ("held", "보류"), ("prep", "준비"), ("approved", "승인됨")]
+SECTIONS = [("new", "인박스"), ("held", "보류"), ("prep", "준비"), ("approved", "승인됨"), ("archived", "보관")]
 
 templates.env.globals.update(
     TRIAGE_LABEL=dict(TRIAGE_CHOICES), LANE_LABEL=LANE_LABEL, LANE_ICON=LANE_ICON, STATUS_LABEL=STATUS_LABEL, TRIAGE_CHOICES=TRIAGE_CHOICES

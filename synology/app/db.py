@@ -25,6 +25,7 @@ NEW_COLUMNS = (
     ("dispatched_at", "TEXT"), ("dispatch_note", "TEXT"), ("retry_count", "INTEGER NOT NULL DEFAULT 0"),
     ("claimed_by", "TEXT"), ("pr_url", "TEXT"), ("result_note", "TEXT"),
     ("next_attempt_at", "TEXT"), ("resume_status", "TEXT"),
+    ("due", "TEXT"),
 )
 MAX_SENDS = 3
 LANE_BOT = {"personal": "lara", "company": "motoko"}
@@ -106,7 +107,7 @@ def backoff_seconds(count: int) -> int:
 def _row(r: sqlite3.Row) -> dict:
     keys = ("id", "lane", "title", "body", "status", "triage", "created_at", "updated_at", "repo", "prompt",
             "job_id", "dispatch_status", "dispatched_at", "dispatch_note", "retry_count", "claimed_by",
-            "pr_url", "result_note", "next_attempt_at", "resume_status")
+            "pr_url", "result_note", "next_attempt_at", "resume_status", "source_key", "due")
     return {k: r[k] for k in keys}
 
 

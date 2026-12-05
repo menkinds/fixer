@@ -2,7 +2,7 @@
 
 from fastapi import APIRouter, Body, Depends, HTTPException
 
-from . import db, tachikoma
+from . import db, gtasks_import, tachikoma
 from .auth import agent_lanes, require_lane
 
 router = APIRouter(prefix="/api", dependencies=[Depends(agent_lanes)])
@@ -75,3 +75,17 @@ def approve(task_id: str, lanes: tuple[str, ...] = Depends(agent_lanes)) -> dict
         return task
     except db.TaskError as e:
         raise _fail(e)
+
+
+@router.post("/import")
+def import_snapshot(payload=Body(...), lanes: tuple[str, ...] = Depends(agent_lanes)) -> dict:
+    """Copy a Google Tasks snapshot. Only a token that may use both lanes. No dispatch."""
+    for lane in db.LANES:
+        require_lane(lanes, lane)
+    dry_run, data = False, payload
+    if isinstance(payload, dict) and "data" in payload and "lists" not in payload and "items" not in payload:
+        dry_run, data = payload.get("dry_run") is True, payload["data"]
+    try:
+        return gtasks_import.build_report(data, dry_run)
+    except gtasks_import.SnapshotError as e:
+        raise HTTPException(status_code=400, detail=str(e))

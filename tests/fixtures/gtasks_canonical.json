@@ -1,0 +1,10 @@
+{"source": "google-tasks", "lists": [
+ {"id": "L1", "title": " MenKinds/Fixer ", "tasks": [
+  {"id": "t-open", "title": "Fake open task", "notes": "Fake notes", "status": "needsAction", "due": "2026-03-01T00:00:00.000Z", "updated": "2026-02-01T10:00:00.000Z", "deleted": false},
+  {"id": "t-done", "title": "Fake done task", "notes": "  ", "status": "completed", "due": "bad-date"},
+  {"id": "t-gone", "title": "Fake deleted task", "status": "needsAction", "deleted": true},
+  {"id": "t-child", "title": "Fake child task", "parent": "t-open", "notes": "x"},
+  {"id": "", "title": "No id"}
+ ]},
+ {"id": "L2", "title": "Something Else", "tasks": [{"id": "x1", "title": "Fake other"}, {"id": "x2", "title": "Fake other 2"}]}
+]}

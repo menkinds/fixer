@@ -1,0 +1,6 @@
+{"kind": "tasks#taskLists", "items": [
+ {"kind": "tasks#taskList", "id": "L3", "title": "halo", "etag": "x", "items": [
+  {"kind": "tasks#task", "id": "h-1", "title": "Fake halo task", "notes": "Halo notes", "status": "completed", "unknown": 1},
+  {"kind": "tasks#task", "id": "h-2", "title": "Fake halo open", "status": "needsAction"}
+ ]}
+]}
