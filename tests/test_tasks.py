@@ -257,3 +257,16 @@ def test_ui_repo_suggestions_same_lane(client, monkeypatch):
         assert f'<option value="{repo}">' in page
     assert page.count('<option value="menkinds/fixer">') == 1
     assert "acme/secret" not in page and "bad" not in page.split("repo-list")[1]
+
+
+def test_lane_priority_tabs(client):
+    from app import db
+    db.create_task("personal", "나우작업", None, "now")
+    db.create_task("personal", "미정작업")
+    all_ = client.get("/personal").text
+    assert "나우작업" in all_ and "미정작업" in all_ and 'class="tabs"' in all_
+    now = client.get("/personal?p=now").text
+    assert "나우작업" in now and "미정작업" not in now
+    none = client.get("/personal?p=none").text
+    assert "미정작업" in none and "나우작업" not in none
+    assert "나우작업" in client.get("/personal?p=bogus").text

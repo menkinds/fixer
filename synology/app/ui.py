@@ -39,6 +39,10 @@ TRIAGE_CHOICES = [("", "미정"), ("now", "바로"), ("later", "나중"), ("prep
 # Sections of the list page. Statuses not named here go to "기타".
 SECTIONS = [("new", "인박스"), ("held", "보류"), ("prep", "준비"), ("approved", "승인됨"), ("archived", "보관")]
 
+PRIORITY_TABS = [("", "전체"), ("now", "바로"), ("later", "나중"), ("prep", "준비 필요"), ("none", "미정")]
+PRIORITY_TABS_KEYS = {k for k, _ in PRIORITY_TABS}
+
+templates.env.globals.update(PRIORITY_TABS=PRIORITY_TABS)
 templates.env.globals.update(
     TRIAGE_LABEL=dict(TRIAGE_CHOICES), LANE_LABEL=LANE_LABEL, LANE_ICON=LANE_ICON, STATUS_LABEL=STATUS_LABEL, TRIAGE_CHOICES=TRIAGE_CHOICES
 )
@@ -89,13 +93,18 @@ def _usage_view() -> dict | None:
 
 
 @router.get("/{lane}", response_class=HTMLResponse)
-def lane_page(request: Request, lane: str):
+def lane_page(request: Request, lane: str, p: str = ""):
     _lane(lane)
     tasks = db.list_tasks(lane)
+    # Priority tab = triage value. "" is all, "none" is tasks without triage.
+    if p not in PRIORITY_TABS_KEYS:
+        p = ""
+    if p:
+        tasks = [t for t in tasks if (t["triage"] or "none") == p]
     named = {s for s, _ in SECTIONS}
     groups = [(label, [t for t in tasks if t["status"] == s]) for s, label in SECTIONS]
     groups.append(("기타", [t for t in tasks if t["status"] not in named]))
-    return _page(request, "lane.html", lane=lane, groups=groups, usage=_usage_view() if lane == "personal" else None)
+    return _page(request, "lane.html", lane=lane, groups=groups, tab=p, usage=_usage_view() if lane == "personal" else None)
 
 
 @router.get("/{lane}/new", response_class=HTMLResponse)
