@@ -27,6 +27,22 @@
   <input type="text" id="base" name="base" value="{{ task.base or '' }}" placeholder="main" autocomplete="off">
   <button type="submit">{{ icon('save') }} 저장</button>
 </form>
+<h2>{{ icon('image') }} 참고 이미지</h2>
+{% if files %}<ul class="thumbs">
+{% for a in files %}<li>
+  <a href="/{{ lane }}/tasks/{{ task.id }}/attachments/{{ a.id }}" target="_blank"><img src="/{{ lane }}/tasks/{{ task.id }}/attachments/{{ a.id }}" alt="{{ a.filename }}" loading="lazy"></a>
+  <span class="fname">{{ a.filename }}</span>
+  <form method="post" action="/{{ lane }}/tasks/{{ task.id }}/attachments/{{ a.id }}/delete"><button type="submit" class="del" aria-label="삭제">{{ icon('trash-2') }} 삭제</button></form>
+</li>{% endfor %}
+</ul>{% else %}<p class="muted">없음</p>{% endif %}
+<form method="post" action="/{{ lane }}/tasks/{{ task.id }}/attachments" enctype="multipart/form-data">
+  <div class="drop" data-drop>
+    <label for="images">{{ icon('image-plus') }} 참고 이미지 (jpg, png, webp, gif · 붙여넣기·끌어놓기 가능)</label>
+    <input type="file" id="images" name="images" accept="image/jpeg,image/png,image/webp,image/gif" multiple>
+    <span class="drop-names muted"></span>
+  </div>
+  <button type="submit">{{ icon('image-plus') }} 이미지 추가</button>
+</form>
 {% if task.sent_prompt %}
 <label for="sent_prompt">{{ icon('send') }} 보낸 지시서</label>
 <textarea id="sent_prompt" rows="10" readonly>{{ task.sent_prompt }}</textarea>

@@ -37,6 +37,8 @@ input[type=text],textarea,select{width:100%;padding:11px 12px;font:inherit;color
 input:focus,textarea:focus,select:focus{border-color:var(--brand);box-shadow:0 0 0 3px #2f7df633}
 textarea{min-height:150px}
 button,.btn{font:inherit;font-weight:600;display:inline-flex;gap:8px;align-items:center;padding:11px 18px;border:0;border-radius:12px;background:var(--brand);color:#fff;text-decoration:none;cursor:pointer;margin-top:14px;box-shadow:var(--shadow);transition:background .15s}
+.drop{border:2px dashed var(--line);border-radius:12px;padding:12px;margin-top:14px}.drop.over{border-color:var(--brand)}.drop input{margin-top:8px}.drop-names{display:block;margin-top:6px}
+.thumbs{list-style:none;padding:0;display:flex;flex-wrap:wrap;gap:12px}.thumbs li{width:150px}.thumbs img{width:150px;height:110px;object-fit:cover;border-radius:10px;border:1px solid var(--line)}.thumbs .fname{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:.85em}.thumbs button.del{margin-top:6px;padding:6px 10px;background:var(--surface);color:var(--text);border:1px solid var(--line);box-shadow:none}
 button:hover,.btn:hover{background:var(--brand-d)}
 button.ok{background:var(--ok)}
 .homebtns{display:grid;gap:12px;grid-template-columns:1fr 1fr}
@@ -105,6 +107,27 @@ main.wide{max-width:1040px}
 <main class="{% block mainclass %}{% endblock %}">{% block main %}{% endblock %}</main>
 <script>
 if (navigator.serviceWorker && window.isSecureContext) navigator.serviceWorker.register("/sw.js").catch(() => {});
+(function () {
+  var box = document.querySelector('[data-drop]');
+  if (!box) return;
+  var input = box.querySelector('input[type=file]');
+  var names = box.querySelector('.drop-names');
+  function show() { names.textContent = Array.prototype.map.call(input.files, function (f) { return f.name; }).join(', '); }
+  function add(files) {
+    var dt = new DataTransfer();
+    Array.prototype.forEach.call(input.files, function (f) { dt.items.add(f); });
+    Array.prototype.forEach.call(files, function (f) { if (/^image\//.test(f.type)) dt.items.add(f); });
+    input.files = dt.files; show();
+  }
+  input.addEventListener('change', show);
+  box.addEventListener('dragover', function (e) { e.preventDefault(); box.classList.add('over'); });
+  box.addEventListener('dragleave', function () { box.classList.remove('over'); });
+  box.addEventListener('drop', function (e) { e.preventDefault(); box.classList.remove('over'); add(e.dataTransfer.files); });
+  document.addEventListener('paste', function (e) {
+    var files = e.clipboardData ? e.clipboardData.files : [];
+    if (files.length) add(files);
+  });
+})();
 </script>
 </body>
 </html>

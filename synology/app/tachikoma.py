@@ -11,7 +11,7 @@ import re
 import threading
 import urllib.request
 
-from . import db, spec_prompt, telegram
+from . import attachments, db, spec_prompt, telegram
 from .config import SECRET_KEYS, load_settings
 from .logging_setup import get_logger
 
@@ -40,7 +40,8 @@ def _scrub(text: str) -> str:
 def build_prompt(task: dict) -> str:
     """Final spec for one send: the task prompt or a filled template, always with the Save section."""
     text = spec_prompt.build_spec(task, task.get("base") or spec_prompt.DEFAULT_BASE)
-    return spec_prompt.finalize(_scrub(text))
+    # Sign the image URLs at every send. Add the section after the scrub (a signed URL holds no env secret).
+    return attachments.refresh_prompt(spec_prompt.finalize(_scrub(text)), task["id"])
 
 
 def _post_hook_data(url: str, secret: str, payload: dict) -> dict:
@@ -169,7 +170,7 @@ def send_follow_up(question_id: str, answer: str) -> dict:
         branch = task["job_branch"]
         prompt = spec_prompt.build_follow_up(task, past + [{"text": current["text"], "answer": answer}],  # type: ignore[index]
                                              branch)
-        prompt = _scrub(prompt)
+        prompt = attachments.refresh_prompt(_scrub(prompt), task_id)
         db.set_sent_prompt(task_id, prompt)
         payload = {"repo": task["repo"], "prompt": prompt, "create_pr": True, "thread": task_id,
                    "timeout_min": task["timeout_min"] or load_settings().hook_timeout_min,
