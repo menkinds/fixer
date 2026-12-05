@@ -14,7 +14,7 @@ import urllib.error
 import urllib.request
 from urllib.parse import urlsplit
 
-from . import db, questions, tachikoma, telegram, usage
+from . import db, lucy_webhook, questions, tachikoma, telegram, usage
 from .config import Settings, load_settings
 from .logging_setup import get_logger
 
@@ -113,6 +113,20 @@ def job_text(data: dict) -> str:
 
 def apply_job(task: dict, data: dict, settings: Settings) -> str:
     """Map one hook job to a task change. Return a short word for logs and tests."""
+    result = _apply_job(task, data, settings)
+    if result in ("questions", "done", "failed", "retry") and _text(data, "status") in (
+            "done", "failed", "timeout", "cancelled"):
+        try:
+            after = db.get_task(task["id"])
+            if after is not None:
+                lucy_webhook.notify(after, task["job_id"], _text(data, "summary"))
+        except Exception as e:  # noqa: BLE001 - the webhook must not stop the scheduler
+            log.warning("lucy webhook step failed: %s", type(e).__name__)
+    return result
+
+
+def _apply_job(task: dict, data: dict, settings: Settings) -> str:
+    """Map one hook job to a task change. Return a short word for logs and tests."""
     tid, jid = task["id"], task["job_id"]
     status = _text(data, "status")
     pr_url = data.get("pr_url") if isinstance(data.get("pr_url"), str) else None
@@ -198,6 +212,10 @@ def observe_idle() -> None:
 def tick() -> None:
     """One scheduler tick: poll, then re-dispatch when FIXER_DISPATCH=1."""
     with _tick_lock:
+        try:
+            db.touch_agent("tachikoma")
+        except Exception as e:  # noqa: BLE001 - presence is best effort
+            log.warning("tick mark failed: %s", type(e).__name__)
         poll_once()
         if not _observed:
             observe_idle()

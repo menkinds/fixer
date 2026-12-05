@@ -694,3 +694,59 @@ def answered_questions(task_id: str) -> list[dict]:
     finally:
         conn.close()
     return [{k: r[k] for k in _QUESTION_KEYS} for r in rows]
+
+
+# --- webhook dedup, agent presence, agent usage ---
+AGENTS = ("lucy", "lara", "motoko", "tachikoma")
+REPORT_AGENTS = ("lucy", "motoko")
+
+
+def claim_webhook(job_id: str) -> bool:
+    """Return True once per job id. A second call for the same job returns False."""
+    with immediate() as conn:
+        cur = conn.execute("INSERT OR IGNORE INTO webhook_posts (job_id, sent_at) VALUES (?, ?)", (job_id, _now()))
+        return cur.rowcount == 1
+
+
+def job_questions(task_id: str, job_id: str | None) -> list[dict]:
+    """Open questions that one job stored. Return id and text only."""
+    conn = connect()
+    try:
+        rows = conn.execute(
+            "SELECT id, text FROM questions WHERE task_id = ? AND job_id IS ? AND status = 'open'"
+            " ORDER BY created_at, rowid", (task_id, job_id or None)).fetchall()
+    finally:
+        conn.close()
+    return [{"id": r["id"], "text": r["text"]} for r in rows]
+
+
+def touch_agent(agent: str) -> None:
+    with immediate() as conn:
+        conn.execute("INSERT INTO agent_seen (agent, seen_at) VALUES (?, ?)"
+                     " ON CONFLICT(agent) DO UPDATE SET seen_at = excluded.seen_at", (agent, _now()))
+
+
+def agents_seen() -> dict[str, str]:
+    conn = connect()
+    try:
+        return {r["agent"]: r["seen_at"] for r in conn.execute("SELECT agent, seen_at FROM agent_seen")}
+    finally:
+        conn.close()
+
+
+def record_agent_usage(agent: str, percent_used: float, plan_note: str | None) -> dict:
+    now = _now()
+    with immediate() as conn:
+        conn.execute("INSERT INTO agent_usage (agent, percent_used, plan_note, recorded_at) VALUES (?, ?, ?, ?)",
+                     (agent, percent_used, plan_note, now))
+    return {"agent": agent, "percent_used": percent_used, "plan_note": plan_note, "recorded_at": now}
+
+
+def latest_agent_usage(agent: str) -> dict | None:
+    conn = connect()
+    try:
+        r = conn.execute("SELECT agent, percent_used, plan_note, recorded_at FROM agent_usage"
+                         " WHERE agent = ? ORDER BY id DESC LIMIT 1", (agent,)).fetchone()
+    finally:
+        conn.close()
+    return dict(r) if r else None

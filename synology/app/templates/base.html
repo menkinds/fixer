@@ -43,6 +43,47 @@ button.ok{background:var(--ok)}
 .homebtns a{flex-direction:column;font-size:1.1rem;justify-content:center;padding:28px 8px;border-radius:16px}
 .homebtns .icon{width:28px;height:28px}
 main>p>a{color:var(--brand);text-decoration:none;display:inline-flex;gap:6px;align-items:center}
+
+main.wide{max-width:1040px}
+.fx{--gl:rgba(120,110,230,.16);position:relative;border-radius:28px;padding:22px 18px 26px;margin:4px 0 18px;color:#eef0ff;
+ background:radial-gradient(120% 120% at 100% 0%,#9b1fa8 0%,#4a1b86 28%,#1a1850 58%,#070a1c 100%);border:1px solid rgba(255,255,255,.08);overflow:hidden}
+.fx h1,.fx h2{color:#f4f2ff;text-transform:none;letter-spacing:0}
+.fx h2{font-size:1rem;margin:26px 0 10px}
+.fx .muted{color:#c3c6e6}
+.gcards{display:grid;gap:16px;grid-template-columns:repeat(auto-fill,minmax(230px,1fr))}
+.gcard{background:linear-gradient(145deg,rgba(52,50,130,.5),rgba(40,26,92,.38));border:1px solid rgba(255,255,255,.18);border-radius:24px;padding:18px 18px 16px;box-shadow:0 8px 28px rgba(5,5,30,.35),inset 0 1px 0 rgba(255,255,255,.08);backdrop-filter:blur(6px)}
+.gcard.on{border-color:rgba(255,255,255,.5);box-shadow:0 0 22px rgba(170,140,255,.55),inset 0 0 18px rgba(255,255,255,.08)}
+.gcard .gh{display:flex;gap:10px;align-items:center}
+.gcard h3{margin:0;font-size:1.1rem;color:#fff;flex:1}
+.gic{display:inline-flex;width:40px;height:40px;border-radius:12px;align-items:center;justify-content:center;color:#fff;background:radial-gradient(circle,rgba(255,255,255,.24),rgba(255,255,255,.04))}
+.gic.disp{color:#4ff0b0}
+.gcard .prof{margin:.5em 0 .7em;font-size:.88rem;color:#d4d7f2;min-height:1.3em}
+.gcard dl{margin:0;display:grid;gap:7px}
+.gcard dt{font-size:.74rem;color:#b9bde6;letter-spacing:.02em}
+.gcard dd{margin:0;font-size:.92rem;color:#fff}
+.pill{display:inline-flex;gap:6px;align-items:center;font-size:.78rem;border-radius:99px;padding:2px 10px;border:1px solid rgba(255,255,255,.25);color:#d9dcf7}
+.pill.on{color:#0b2a1f;background:#4ff0b0;border-color:#4ff0b0}
+.flowwrap{display:flex;justify-content:center}
+.flowsvg{width:100%;height:auto;display:block}
+.flowsvg.narrow{display:none;max-width:460px}
+.flowsvg .panel{stroke:rgba(255,255,255,.22);stroke-width:1}
+.flowsvg .ptitle{fill:#bfc3ee;font-size:12px}
+.flowsvg .edge{fill:none;stroke:rgba(255,255,255,.3);stroke-width:1}
+.flowsvg .dot{fill:#fff;opacity:.85}
+.flowsvg .port{fill:rgba(255,255,255,.6)}
+.flowsvg .sq{stroke:rgba(255,255,255,.25);stroke-width:1}
+.flowsvg .nlabel{fill:#eceeff;font-size:13px}
+.flowsvg .node.dispatch .sq{stroke:#4ff0b0;stroke-opacity:.7}
+.flowsvg .node.on .sq{stroke:rgba(255,255,255,.85);stroke-width:1.6}
+.flowsvg .node.on{filter:drop-shadow(0 0 8px rgba(190,160,255,.95))}
+.flowsvg .node.dispatch.on{filter:drop-shadow(0 0 10px rgba(79,240,176,.95));animation:fxpulse 1.8s ease-in-out infinite}
+.flowsvg .sub line{stroke:rgba(255,255,255,.3)}
+.flowsvg .sub circle{fill:rgba(255,255,255,.1);stroke:rgba(255,255,255,.3)}
+.flowsvg .sub text{fill:#e8eaff;font-size:10px}
+.flowsvg .sub.off{display:none}
+@keyframes fxpulse{50%{opacity:.7}}
+@media(max-width:860px){.flowsvg.wide{display:none}.flowsvg.narrow{display:block}}
+@media(prefers-reduced-motion:reduce){.flowsvg .dot,.flowsvg .dots{display:none}.flowsvg .node.dispatch.on{animation:none}.gcard,.card{transition:none}}
 </style>
 <link rel="manifest" href="/static/manifest.webmanifest" crossorigin="use-credentials">
 <link rel="icon" type="image/png" sizes="192x192" href="/static/icons/icon-192.png">
@@ -61,7 +102,7 @@ main>p>a{color:var(--brand);text-decoration:none;display:inline-flex;gap:6px;ali
   <a href="/company" class="{{ 'on' if lane == 'company' }}">{{ icon('building-2') }} 회사</a>
   <a href="/questions" class="{{ 'on' if active == 'questions' }}">{{ icon('circle-help') }} 질문함</a>
 </header>
-<main>{% block main %}{% endblock %}</main>
+<main class="{% block mainclass %}{% endblock %}">{% block main %}{% endblock %}</main>
 <script>
 if (navigator.serviceWorker && window.isSecureContext) navigator.serviceWorker.register("/sw.js").catch(() => {});
 </script>

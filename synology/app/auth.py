@@ -5,9 +5,11 @@ import os
 
 from fastapi import Header, HTTPException, Request
 
+from . import db
 from .db import LANES
 
 # token env name -> lanes the token may use
+AGENT_NAME = {"FIXER_LUCY_TOKEN": "lucy", "FIXER_LARA_TOKEN": "lara", "FIXER_MOTOKO_TOKEN": "motoko"}
 AGENT_LANES: dict[str, tuple[str, ...]] = {
     "FIXER_LUCY_TOKEN": LANES,
     "FIXER_LARA_TOKEN": ("personal",),
@@ -20,14 +22,19 @@ def agent_lanes(authorization: str | None = Header(default=None)) -> tuple[str, 
     scheme, _, token = (authorization or "").partition(" ")
     token = token.strip()
     found: tuple[str, ...] | None = None
+    who: str | None = None
     if scheme.lower() == "bearer" and token:
         for env_name, lanes in AGENT_LANES.items():
             expected = os.environ.get(env_name, "")
             # Check every token. Never stop early. Empty env value never matches.
             if expected and hmac.compare_digest(token.encode(), expected.encode()):
-                found = lanes
+                found, who = lanes, AGENT_NAME[env_name]
     if found is None:
         raise HTTPException(status_code=401, detail="invalid token", headers={"WWW-Authenticate": "Bearer"})
+    try:
+        db.touch_agent(who)  # type: ignore[arg-type]
+    except Exception:  # noqa: BLE001 - presence is best effort
+        pass
     return found
 
 
