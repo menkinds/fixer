@@ -1,5 +1,19 @@
 # README_CLAUDE (/save)
 
+## 이번 작업 (Tachikoma 작업 지시서 + /save 보장, 2026-12-05)
+- 한 일: `spec_template.md`(루시 템플릿 + Standard rules + Save 섹션)와 `spec_prompt.py` 추가. `tachikoma.build_prompt`가 매 전송(한도 대기 후 재전송 포함)마다 사용. `prompt`가 있으면 그대로(LLM 없음), 없으면 템플릿 채움(title=목표, body=Context/요구/체크, repo·base), 그 뒤 `ensure_save_section`(멱등: 제목 또는 `/save`+`README_CLAUDE.md`가 있으면 추가 안 함). 원본 `prompt` 필드는 안 바꿈.
+- 선택 LLM 확장: `FIXER_SPEC_LLM_URL`(비면 꺼짐). 채운 템플릿에만 적용. 실패(타임아웃/500/잘못된 JSON/빈 응답)면 채운 템플릿으로 전송, 로그엔 예외 타입만. KEY는 SECRET_KEYS. MODEL 비면 `model` 필드 생략.
+- DB: `timeout_min`, `base`, `sent_prompt` 컬럼(`NEW_COLUMNS`로 시작 시 추가). `sent_prompt`는 POST 직전에 저장(전체 길이), 재전송 때 재사용. title/body/repo/prompt/base를 고치면 비움(결정: 오래된 지시서 방지).
+- 훅 페이로드: `timeout_min`(작업값 또는 `FIXER_HOOK_TIMEOUT_MIN`, 기본 45, 10~120 검증), `base`(기본 main). `mode: write`는 안 넣음. `create_pr`, `thread`, 인증, UA 그대로.
+- API/MCP/웹폼에 `prompt`, `timeout_min`, `base` 노출. 작업 상세에 읽기 전용 `보낸 지시서`(Lucide `send` 아이콘 추가). 업데이트 버튼 없음.
+- 결과 경로(`apply_job`→`apply_poll`→`_write_result`)는 이미 `pr_url`, `result_note`(500자), `status`를 저장함. 틈 없음, 테스트만 추가. 길이 제한은 앱에 없음(30KB 시험 통과).
+- 테스트: 새 `tests/test_spec_prompt.py` 31개. 전체: `env -u PYTHONPATH pytest -q` → 172 passed(이전 141). 기존 `test_prompt_field_wins`는 `/save` 덧붙임에 맞게 고침.
+- 소유자 할 일: NAS 재빌드 필요(앱 코드 변경). `.env` 변경은 선택(`FIXER_HOOK_TIMEOUT_MIN`, `FIXER_SPEC_LLM_*`). 실제 전송은 여전히 `FIXER_DISPATCH=1`과 `FIXER_HOOK_SECRET` 필요.
+- 미확인: GitHub Actions(pytest, docker-build) 결과(이 박스에서 못 봄), 실제 FreeLLMAPI 응답 형식(가짜 서버로만 시험), 실제 훅이 `base`/`timeout_min`을 받는지(요구서 기준 추정).
+- 재현: `python3 -m venv v && v/bin/pip install -e "synology[dev]" && env -u PYTHONPATH v/bin/pytest -q tests/test_spec_prompt.py`
+
+---
+
 ## 이번 작업 (Lara 훅 구독 사용량 감시 + 텔레그램 임계값 알림, 2026-12-05)
 - 한 일: 기존 훅 job JSON의 `quota` 객체(`scheduler.fetch_job`이 이미 읽음)에서 사용량을 읽어 SQLite에 저장하고, 임계값을 넘으면 `telegram.send(text, alert_key)`로 알린다. **새 자격증명 없음**, 새 훅 엔드포인트 없음, 훅 POST 페이로드 변경 없음. Grok·Motoko 사용량은 이 작업에 **없음**(Grok Bot 사용량은 나중에 Lucy가 기록).
 - 새 모듈 `synology/app/usage.py`: `parse`(utilization = 사용 비율 0~1, 퍼센트 = ×100), `record`(10분 내 같은 값이면 건너뜀, 60일 지난 행 삭제), `baseline`(24시간 이상 지난 같은 창 샘플 중 utilization>0의 중앙값, 4개 미만이면 없음), `decide`, `observe`(절대 raise 안 함), `view`, `report_lines`. HTTP 없음.

@@ -24,7 +24,8 @@ def _schema(props: dict, required: list[str] | None = None) -> dict:
 _S = {"type": "string"}
 _LANE = {"type": "string", "enum": list(db.LANES)}
 _TRIAGE = {"type": "string", "enum": ["", *db.TRIAGES]}
-_TASK_FIELDS = {"title": _S, "body": _S, "triage": _TRIAGE, "repo": _S, "prompt": _S}
+_TASK_FIELDS = {"title": _S, "body": _S, "triage": _TRIAGE, "repo": _S, "prompt": _S,
+                "timeout_min": {"type": ["integer", "string"]}, "base": _S}
 
 TOOLS = [
     ("list_tasks", "List tasks. Without lane, list every lane the token may use.",
@@ -84,7 +85,7 @@ def call_tool(name: str, args: dict, lanes: tuple[str, ...]):
             raise ToolFail(400, "lane must be personal or company")
         _need_lane(lanes, lane)
         task = db.create_task(lane, args.get("title"), args.get("body"), args.get("triage"),
-                              args.get("repo"), args.get("prompt"))
+                              args.get("repo"), args.get("prompt"), args.get("timeout_min"), args.get("base"))
         tachikoma.kick()
         return task
     if name == "update_task":

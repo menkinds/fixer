@@ -69,6 +69,20 @@ Task fields `repo` (`owner/name`) and `prompt` (work spec) are also in the HTTP 
 
 A Cloudflare Access bypass for `/mcp` is not part of this repository.
 
+## Work specs for Lara
+
+A personal task can carry a work spec in the `prompt` field. Set it in the web form (작업 지시서), in MCP `create_task` or `update_task`, or in `POST /api/tasks` and `PATCH /api/tasks/{id}`. A 30 KB spec is fine (no length cap in the app).
+
+Tachikoma builds the text it sends on every send, also after a usage-limit wait:
+
+- **Spec present.** Tachikoma sends the `prompt` as written. It does not call an LLM.
+- **Spec missing.** Tachikoma fills `synology/app/spec_template.md` (Lucy's job template) from the task. `title` is the goal. `body` goes into Context, and its list lines go into Requirements and checks. `repo` and `base` go into Context. An empty `body` leaves honest placeholders. The standard rules block lives in that same file. Edit the file to change the rules. No code change is needed.
+- **`/save` guarantee.** Before every POST, `ensure_save_section` checks for the Save section (`## Save before you finish (required, every job)`, or both `/save` and `README_CLAUDE.md`). If it is missing, Tachikoma appends the section once. The `prompt` field is not changed.
+- **`sent_prompt`.** The final text is stored in full in `sent_prompt` and shown read-only on the task page (보낸 지시서). A re-dispatch reuses it and does not call the LLM again. Editing title, body, repo, prompt, or base clears it.
+- **Optional `timeout_min` and `base`.** `timeout_min` is a whole number from 10 to 120. Empty uses `FIXER_HOOK_TIMEOUT_MIN` (default 45). `base` is a branch name (`A-Za-z0-9._/-`). Empty uses `main`. Both go into the hook payload.
+- **Optional LLM expansion.** Set `FIXER_SPEC_LLM_URL` to an OpenAI-compatible endpoint. A URL that ends in `/chat/completions` is used as given. Otherwise `/v1/chat/completions` is appended. Only a filled template is expanded, never a task `prompt`. `FIXER_SPEC_LLM_KEY` (optional) is sent as a Bearer token. `FIXER_SPEC_LLM_MODEL` (optional) is sent as `model`. When it is empty, the `model` field is left out. The timeout is 40 seconds. On any error the plain filled template is sent, and only the error type is logged.
+- **Result.** When the hook job ends, `get_task` returns `status` (`done` or `failed`), `pr_url`, `result_note` (hook summary or error, up to 500 characters), and `sent_prompt`.
+
 ## Tachikoma dispatcher
 
 Tachikoma runs inside the app process. It checks tasks every 15 seconds and after a create, edit, or approve.

@@ -25,10 +25,11 @@ NEW_COLUMNS = (
     ("dispatched_at", "TEXT"), ("dispatch_note", "TEXT"), ("retry_count", "INTEGER NOT NULL DEFAULT 0"),
     ("claimed_by", "TEXT"), ("pr_url", "TEXT"), ("result_note", "TEXT"),
     ("next_attempt_at", "TEXT"), ("resume_status", "TEXT"),
-    ("due", "TEXT"),
+    ("due", "TEXT"), ("timeout_min", "INTEGER"), ("base", "TEXT"), ("sent_prompt", "TEXT"),
 )
 MAX_SENDS = 3
 LANE_BOT = {"personal": "lara", "company": "motoko"}
+_BASE = re.compile(r"^[A-Za-z0-9._/-]+$")
 _REPO = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 
 _SCHEMA = Path(__file__).with_name("schema.sql")
@@ -107,7 +108,8 @@ def backoff_seconds(count: int) -> int:
 def _row(r: sqlite3.Row) -> dict:
     keys = ("id", "lane", "title", "body", "status", "triage", "created_at", "updated_at", "repo", "prompt",
             "job_id", "dispatch_status", "dispatched_at", "dispatch_note", "retry_count", "claimed_by",
-            "pr_url", "result_note", "next_attempt_at", "resume_status", "source_key", "due")
+            "pr_url", "result_note", "next_attempt_at", "resume_status", "source_key", "due",
+            "timeout_min", "base", "sent_prompt")
     return {k: r[k] for k in keys}
 
 
@@ -149,25 +151,56 @@ def norm_prompt(value) -> str | None:
     return value
 
 
+def norm_timeout(value) -> int | None:
+    """Hook time limit in minutes, 10 to 120. Empty means: use the env default."""
+    if value is None or (isinstance(value, str) and not value.strip()):
+        return None
+    if isinstance(value, bool) or not isinstance(value, (int, str)):
+        raise TaskError("timeout_min must be a whole number from 10 to 120", 400)
+    try:
+        minutes = int(value)
+    except ValueError:
+        raise TaskError("timeout_min must be a whole number from 10 to 120", 400)
+    if not 10 <= minutes <= 120:
+        raise TaskError("timeout_min must be a whole number from 10 to 120", 400)
+    return minutes
+
+
+def norm_base(value) -> str | None:
+    """Base branch name. Empty means: use main."""
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        raise TaskError("base must be text", 400)
+    value = value.strip()
+    if not value:
+        return None
+    if not _BASE.match(value):
+        raise TaskError("base must be a branch name (letters, digits, . _ / -)", 400)
+    return value
+
+
 def _status_after_triage(status: str, triage: str | None) -> str:
     if triage is None or status not in TRIAGE_OPEN:
         return status
     return {"later": "held", "prep": "prep", "now": "new"}[triage]
 
 
-def create_task(lane: str, title, body=None, triage=None, repo=None, prompt=None) -> dict:
+def create_task(lane: str, title, body=None, triage=None, repo=None, prompt=None, timeout_min=None,
+                base=None) -> dict:
     if lane not in LANES:
         raise TaskError("lane must be personal or company", 400)
     title, body, triage = norm_title(title), norm_body(body), norm_triage(triage)
     repo, prompt = norm_repo(repo), norm_prompt(prompt)
+    timeout_min, base = norm_timeout(timeout_min), norm_base(base)
     now = _now()
     task_id = uuid.uuid4().hex
     status = _status_after_triage("new", triage)
     with connect() as conn:
         conn.execute(
-            "INSERT INTO tasks (id, lane, title, body, status, triage, created_at, updated_at, repo, prompt)"
-            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            (task_id, lane, title, body or None, status, triage, now, now, repo, prompt),
+            "INSERT INTO tasks (id, lane, title, body, status, triage, created_at, updated_at, repo, prompt,"
+            " timeout_min, base) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (task_id, lane, title, body or None, status, triage, now, now, repo, prompt, timeout_min, base),
         )
     return get_task(task_id)  # type: ignore[return-value]
 
@@ -212,11 +245,20 @@ def update_task(task_id: str, fields: dict) -> dict:
         repo = norm_repo(fields["repo"])
     if "prompt" in fields:
         prompt = norm_prompt(fields["prompt"])
+    timeout_min, base = task["timeout_min"], task["base"]
+    if "timeout_min" in fields:
+        timeout_min = norm_timeout(fields["timeout_min"])
+    if "base" in fields:
+        base = norm_base(fields["base"])
+    # A changed spec input makes an old sent_prompt stale: drop it so the next send builds a new one.
+    stale = (title, body, repo, prompt, base) != (task["title"], task["body"], task["repo"], task["prompt"],
+                                                  task["base"])
     with connect() as conn:
         conn.execute(
             "UPDATE tasks SET title = ?, body = ?, triage = ?, status = ?, repo = ?, prompt = ?,"
+            " timeout_min = ?, base = ?, sent_prompt = CASE WHEN ? THEN NULL ELSE sent_prompt END,"
             " updated_at = ? WHERE id = ?",
-            (title, body, triage, status, repo, prompt, _now(), task_id),
+            (title, body, triage, status, repo, prompt, timeout_min, base, stale, _now(), task_id),
         )
     return get_task(task_id)  # type: ignore[return-value]
 
@@ -313,6 +355,12 @@ def claim_task(task_id: str, bot: str, sending: bool = False) -> dict:
                 "UPDATE tasks SET status = 'running', claimed_by = ?, updated_at = ? WHERE id = ?",
                 (bot, now, task_id))
     return get_task(task_id)  # type: ignore[return-value]
+
+
+def set_sent_prompt(task_id: str, text: str) -> None:
+    """Store the full prompt that goes to the hook. The `prompt` field stays as the owner wrote it."""
+    with connect() as conn:
+        conn.execute("UPDATE tasks SET sent_prompt = ? WHERE id = ?", (text, task_id))
 
 
 def mark_sent(task_id: str, job_id: str | None) -> None:

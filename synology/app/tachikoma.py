@@ -11,7 +11,7 @@ import re
 import threading
 import urllib.request
 
-from . import db, telegram
+from . import db, spec_prompt, telegram
 from .config import SECRET_KEYS, load_settings
 from .logging_setup import get_logger
 
@@ -38,12 +38,9 @@ def _scrub(text: str) -> str:
 
 
 def build_prompt(task: dict) -> str:
-    if task["prompt"] and task["prompt"].strip():
-        return _scrub(task["prompt"])
-    text = task["title"]
-    if task["body"]:
-        text += "\n\n" + task["body"]
-    return _scrub(text)
+    """Final spec for one send: the task prompt or a filled template, always with the Save section."""
+    text = spec_prompt.build_spec(task, task.get("base") or spec_prompt.DEFAULT_BASE)
+    return spec_prompt.ensure_save_section(_scrub(text))
 
 
 def _post_hook(url: str, secret: str, payload: dict) -> str | None:
@@ -116,7 +113,18 @@ def send_personal(task: dict) -> bool:
     except db.TaskError as e:
         log.info("task %s not sent: %s", task_id, e.message)
         return False
-    payload = {"repo": claimed["repo"], "prompt": build_prompt(claimed), "create_pr": True, "thread": task_id}
+    try:
+        prompt = build_prompt(claimed)
+        db.set_sent_prompt(task_id, prompt)
+    except Exception as e:  # noqa: BLE001 - a spec error must not reach the tick loop
+        after = db.release_failed_send(task_id, prev, _failure_note(e))
+        log.warning("task %s spec build failed (%s)", task_id, type(e).__name__)
+        if after["status"] == "escalated":
+            telegram.alert_escalated(after)
+        return False
+    payload = {"repo": claimed["repo"], "prompt": prompt, "create_pr": True, "thread": task_id,
+               "timeout_min": claimed["timeout_min"] or load_settings().hook_timeout_min,
+               "base": claimed["base"] or spec_prompt.DEFAULT_BASE}
     try:
         job_id = _post_hook(url, secret, payload)
     except Exception as e:  # noqa: BLE001 - any failure frees the slot
