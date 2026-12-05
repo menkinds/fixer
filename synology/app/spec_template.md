@@ -13,7 +13,7 @@ Follow these rules in every job.
 - Keep application code under `synology/app/`.
 - Use Lucide icons in the web UI.
 - Do not add an in-app update button for NAS web apps.
-- Do not use `chmod` or `chown`.
+- Do not change file permission bits. Do not run shell commands that change file permissions or file owners.
 
 ## Requirements
 {{REQUIREMENTS}}

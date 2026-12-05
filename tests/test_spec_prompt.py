@@ -101,7 +101,7 @@ def test_no_prompt_fills_template(client, env, hook, on):
     sent = hook.calls[0]["body"]["prompt"]
     assert sent != "Add dark mode" and "Add dark mode" in sent
     for part in ("menkinds/fixer", "develop", "Owner wants it.", "Add a toggle", "Toggle works",
-                 "## Standard rules", "Use Lucide icons", "Do not use `chmod` or `chown`", "Add tests and run them"):
+                 "## Standard rules", "Use Lucide icons", "Do not change file permission bits", "Add tests and run them"):
         assert part in sent
     assert count_save(sent) == 1 and "{{" not in sent
     assert row(env, tid)["sent_prompt"] == sent

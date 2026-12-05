@@ -1,5 +1,14 @@
 # README_CLAUDE (/save)
 
+## 이번 작업 (CI 오탐 수정: 금지 명령어 문자열 검사, 2026-12-05)
+- 원인: `test_no_forbidden_perm_commands`가 추적 파일 전체에서 금지 토큰 두 개를 글자 그대로 찾음. `spec_template.md`와 `tests/test_spec_prompt.py`의 금지 문구가 걸림(오탐, 실제 실행 코드 없음).
+- 한 일: 두 파일의 문구를 "파일 권한 비트를 바꾸지 말 것 / 권한·소유자 변경 셸 명령을 쓰지 말 것"으로 바꿈. 토큰 없음. `test_no_prompt_fills_template`은 새 문구 `Do not change file permission bits`를 계속 확인함. `test_no_forbidden_perm_commands`는 안 건드림.
+- 전체 트리 검색: `tests/test_fixer.py`의 분리 문자열 외 히트 없음.
+- 전체 시험: `env -u PYTHONPATH python3 -m pytest -q` → 172 passed (CI와 같은 수).
+- 남은 일: PR #20은 열어 둠. 다른 에이전트가 CI 확인 후 병합.
+- 참고: 이 파일이 200줄을 넘음(오래된 기록). 정리는 사람이 정할 일.
+
+---
 ## 이번 작업 (Tachikoma 작업 지시서 + /save 보장, 2026-12-05)
 - 한 일: `spec_template.md`(루시 템플릿 + Standard rules + Save 섹션)와 `spec_prompt.py` 추가. `tachikoma.build_prompt`가 매 전송(한도 대기 후 재전송 포함)마다 사용. `prompt`가 있으면 그대로(LLM 없음), 없으면 템플릿 채움(title=목표, body=Context/요구/체크, repo·base), 그 뒤 `ensure_save_section`(멱등: 제목 또는 `/save`+`README_CLAUDE.md`가 있으면 추가 안 함). 원본 `prompt` 필드는 안 바꿈.
 - 선택 LLM 확장: `FIXER_SPEC_LLM_URL`(비면 꺼짐). 채운 템플릿에만 적용. 실패(타임아웃/500/잘못된 JSON/빈 응답)면 채운 템플릿으로 전송, 로그엔 예외 타입만. KEY는 SECRET_KEYS. MODEL 비면 `model` 필드 생략.
