@@ -13,7 +13,7 @@ from .config import DEFAULTS, load_settings
 LANES = ("personal", "company")
 STATUSES = (
     "new", "held", "prep", "approved", "queued", "running",
-    "done", "failed", "escalated", "closed", "archived",
+    "done", "failed", "escalated", "closed", "archived", "needs_answer",
 )
 TRIAGES = ("now", "later", "prep")
 # A task in these statuses may still change status because of triage.
@@ -26,6 +26,7 @@ NEW_COLUMNS = (
     ("claimed_by", "TEXT"), ("pr_url", "TEXT"), ("result_note", "TEXT"),
     ("next_attempt_at", "TEXT"), ("resume_status", "TEXT"),
     ("due", "TEXT"), ("timeout_min", "INTEGER"), ("base", "TEXT"), ("sent_prompt", "TEXT"),
+    ("job_branch", "TEXT"), ("job_result", "TEXT"),
 )
 MAX_SENDS = 3
 LANE_BOT = {"personal": "lara", "company": "motoko"}
@@ -62,9 +63,42 @@ def init_db() -> None:
             if name not in have:
                 conn.execute(f"ALTER TABLE tasks ADD COLUMN {name} {decl}")
         conn.commit()
+        _rebuild_tasks_if_old(conn)
     finally:
         conn.close()
     _ready.add(str(path))
+
+
+def _rebuild_tasks_if_old(conn: sqlite3.Connection) -> None:
+    """An old tasks table has a status CHECK without `needs_answer`. Rebuild it and keep every row.
+
+    SQLite cannot change a CHECK in place. This is the documented copy, drop, rename sequence.
+    """
+    row = conn.execute("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'tasks'").fetchone()
+    if row is None or "needs_answer" in (row[0] or ""):
+        return
+    m = re.search(r"CREATE TABLE IF NOT EXISTS tasks \(.*?\n\);", _SCHEMA.read_text(encoding="utf-8"), re.S)
+    if m is None:
+        raise RuntimeError("tasks schema not found")
+    ddl = m.group(0).replace("IF NOT EXISTS tasks", "tasks_new", 1)
+    new_cols = [r[1] for r in conn.execute("PRAGMA table_info(tasks)")]
+    conn.isolation_level = None
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        conn.execute("DROP TABLE IF EXISTS tasks_new")
+        conn.execute(ddl)
+        want = {r[1] for r in conn.execute("PRAGMA table_info(tasks_new)")}
+        cols = ", ".join(c for c in new_cols if c in want)
+        conn.execute(f"INSERT INTO tasks_new ({cols}) SELECT {cols} FROM tasks")
+        conn.execute("DROP TABLE tasks")
+        conn.execute("ALTER TABLE tasks_new RENAME TO tasks")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_tasks_lane_status ON tasks (lane, status)")
+        conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_tasks_source_key ON tasks (source_key)"
+                     " WHERE source_key IS NOT NULL")
+        conn.execute("COMMIT")
+    except BaseException:
+        conn.execute("ROLLBACK")
+        raise
 
 
 def connect() -> sqlite3.Connection:
@@ -109,7 +143,7 @@ def _row(r: sqlite3.Row) -> dict:
     keys = ("id", "lane", "title", "body", "status", "triage", "created_at", "updated_at", "repo", "prompt",
             "job_id", "dispatch_status", "dispatched_at", "dispatch_note", "retry_count", "claimed_by",
             "pr_url", "result_note", "next_attempt_at", "resume_status", "source_key", "due",
-            "timeout_min", "base", "sent_prompt")
+            "timeout_min", "base", "sent_prompt", "job_branch", "job_result")
     return {k: r[k] for k in keys}
 
 
@@ -371,10 +405,24 @@ def mark_sent(task_id: str, job_id: str | None) -> None:
 
 
 def _restore_status(task: dict) -> str:
-    """Status before the send. Old rows have no resume_status, so guess from triage."""
-    if task["resume_status"] in ("new", "approved"):
-        return task["resume_status"]
-    return "new" if task["triage"] == "now" else "approved"
+    """Status after a failed send or a usage-limit wait. Never make an ineligible task eligible.
+
+    `approved` only when the task was approved before the send. `new` only when triage is now.
+    Otherwise a non-eligible status (`prep` for triage prep, else `held`).
+    """
+    prev = task["resume_status"]
+    if prev == "approved":
+        return "approved"
+    if prev == "needs_answer":
+        return "needs_answer"
+    if task["triage"] == "now":
+        return "new"
+    return "prep" if task["triage"] == "prep" else "held"
+
+
+def _open_count(conn, task_id: str) -> int:
+    return conn.execute("SELECT COUNT(*) FROM questions WHERE task_id = ? AND status = 'open'",
+                        (task_id,)).fetchone()[0]
 
 
 def _release(conn, task_id: str, note: str) -> None:
@@ -385,6 +433,8 @@ def _release(conn, task_id: str, note: str) -> None:
         status, next_at = "escalated", None
     else:
         status, next_at = _restore_status(task), ts_after(backoff_seconds(count))
+        if status == "needs_answer" and not _open_count(conn, task_id):
+            status = "failed"  # a follow-up job failed and no open question is left to answer
     conn.execute(
         "UPDATE tasks SET status = ?, claimed_by = NULL, dispatch_status = 'failed', dispatch_note = ?,"
         " retry_count = ?, next_attempt_at = ?, updated_at = ? WHERE id = ?",
@@ -404,7 +454,7 @@ def list_pollable(lane: str = "personal") -> list[dict]:
     conn = connect()
     try:
         rows = conn.execute(
-            "SELECT * FROM tasks WHERE lane = ? AND status NOT IN ('done', 'closed', 'archived')"
+            "SELECT * FROM tasks WHERE lane = ? AND status NOT IN ('done', 'closed', 'archived', 'needs_answer')"
             " AND ((job_id IS NOT NULL AND job_id != '' AND (dispatch_status = 'sent' OR status = 'running'))"
             " OR (dispatch_status = 'sending' AND (job_id IS NULL OR job_id = '')))"
             " ORDER BY created_at, rowid", (lane,)).fetchall()
@@ -414,18 +464,19 @@ def list_pollable(lane: str = "personal") -> list[dict]:
 
 
 def apply_poll(task_id: str, job_id: str | None, action: str, *, pr_url=None, note=None, next_at=None,
-               stale_before: str | None = None) -> dict | None:
+               stale_before: str | None = None, branch: str | None = None, job_result: str | None = None,
+               questions: list[str] | None = None) -> dict | None:
     """Write one poll result. Return the task, or None when the task changed and nothing was written.
 
     The check and the write share one transaction, so two ticks cannot apply one result twice.
-    action: done | failed (end, no retry) | limit | retry (generic failure) | stale_send.
+    action: done | failed (end, no retry) | questions (end with open questions) | limit | retry | stale_send.
     """
     with immediate() as conn:
         r = conn.execute("SELECT * FROM tasks WHERE id = ?", (task_id,)).fetchone()
         if r is None:
             return None
         task = _row(r)
-        if task["status"] in ("done", "closed", "archived", "escalated", "failed"):
+        if task["status"] in ("done", "closed", "archived", "escalated", "failed", "needs_answer"):
             return None
         if action == "stale_send":
             if not (task["dispatch_status"] == "sending" and not task["job_id"]
@@ -434,14 +485,25 @@ def apply_poll(task_id: str, job_id: str | None, action: str, *, pr_url=None, no
         elif (task["job_id"] or None) != (job_id or None) or not (
                 task["dispatch_status"] == "sent" or task["status"] == "running"):
             return None
-        if action in ("done", "failed"):
-            _write_result(conn, task_id, action, None, pr_url, note)
-            conn.execute("UPDATE tasks SET next_attempt_at = NULL WHERE id = ?", (task_id,))
+        if action in ("done", "failed", "questions"):
+            for text in questions or []:
+                conn.execute(
+                    "INSERT INTO questions (id, task_id, job_id, pr_url, text, created_at, status)"
+                    " VALUES (?, ?, ?, ?, ?, ?, 'open')",
+                    (uuid.uuid4().hex, task_id, job_id or None, pr_url or task["pr_url"], text, _now()))
+            waiting = action == "questions" or _open_count(conn, task_id) > 0
+            _write_result(conn, task_id, "needs_answer" if waiting else action, None, pr_url, note)
+            conn.execute(
+                "UPDATE tasks SET next_attempt_at = NULL, job_branch = COALESCE(?, job_branch),"
+                " job_result = COALESCE(?, job_result), claimed_by = CASE WHEN ? THEN NULL ELSE claimed_by END"
+                " WHERE id = ?", (branch, job_result or ("done" if action == "done" else "failed"), waiting, task_id))
         elif action == "limit":
             conn.execute(
                 "UPDATE tasks SET status = ?, claimed_by = NULL, dispatch_status = 'waiting_limit',"
                 " dispatch_note = ?, next_attempt_at = ?, updated_at = ? WHERE id = ?",
-                (_restore_status(task), (note or "usage limit")[:500], next_at, _now(), task_id))
+                (_restore_status(task) if not (task["resume_status"] == "needs_answer"
+                                               and not _open_count(conn, task_id)) else "failed",
+                 (note or "usage limit")[:500], next_at, _now(), task_id))
         else:  # retry, stale_send
             _release(conn, task_id, note or "hook job failed")
     return get_task(task_id)
@@ -489,3 +551,146 @@ def latest_personal_job_id() -> str | None:
     finally:
         conn.close()
     return r["job_id"] if r else None
+
+
+# ---- questions ------------------------------------------------------------
+
+QUESTION_STATUSES = ("open", "answered", "escalated")
+_QUESTION_KEYS = ("id", "task_id", "job_id", "pr_url", "text", "created_at", "status", "answer", "answered_at",
+                  "follow_up_job_id")
+
+
+def _question(r: sqlite3.Row) -> dict:
+    out = {k: r[k] for k in _QUESTION_KEYS}
+    out.update(task_title=r["task_title"], lane=r["lane"], repo=r["repo"], task_status=r["task_status"])
+    return out
+
+
+_Q_SELECT = ("SELECT q.*, t.title AS task_title, t.lane AS lane, t.repo AS repo, t.status AS task_status"
+             " FROM questions q JOIN tasks t ON t.id = q.task_id")
+
+
+def list_questions(status: str | None = "open", lanes: tuple[str, ...] = LANES) -> list[dict]:
+    """Questions of the given status (None = any), newest first, only for tasks in `lanes`."""
+    if status is not None and status not in QUESTION_STATUSES:
+        raise TaskError("status must be open, answered, or escalated", 400)
+    conn = connect()
+    try:
+        rows = conn.execute(
+            _Q_SELECT + " WHERE (? IS NULL OR q.status = ?) ORDER BY q.created_at DESC, q.rowid DESC",
+            (status, status)).fetchall()
+    finally:
+        conn.close()
+    return [_question(r) for r in rows if r["lane"] in lanes]
+
+
+def get_question(question_id: str) -> dict | None:
+    conn = connect()
+    try:
+        r = conn.execute(_Q_SELECT + " WHERE q.id = ?", (question_id,)).fetchone()
+    finally:
+        conn.close()
+    return _question(r) if r else None
+
+
+def _settle(conn, task_id: str) -> None:
+    """After a question closes: when none is open, give the task an honest end status."""
+    r = conn.execute("SELECT status, job_result FROM tasks WHERE id = ?", (task_id,)).fetchone()
+    if r is None or r["status"] != "needs_answer" or _open_count(conn, task_id):
+        return
+    end = "done" if r["job_result"] == "done" else "failed"
+    conn.execute("UPDATE tasks SET status = ?, updated_at = ? WHERE id = ?", (end, _now(), task_id))
+
+
+def _open_question(conn, question_id: str) -> sqlite3.Row:
+    q = conn.execute("SELECT * FROM questions WHERE id = ?", (question_id,)).fetchone()
+    if q is None:
+        raise TaskError("question not found", 404)
+    if q["status"] != "open":
+        raise TaskError("question is not open", 409)
+    return q
+
+
+def close_question(question_id: str, answer: str | None) -> None:
+    with immediate() as conn:
+        q = _open_question(conn, question_id)
+        conn.execute("UPDATE questions SET status = 'answered', answer = ?, answered_at = ? WHERE id = ?",
+                     (answer, _now(), question_id))
+        _settle(conn, q["task_id"])
+
+
+def escalate_question(question_id: str, answer: str | None) -> dict:
+    """Mark the question escalated and make one personal `[확인]` task. The new task is held, never sent."""
+    with immediate() as conn:
+        q = _open_question(conn, question_id)
+        t = conn.execute("SELECT * FROM tasks WHERE id = ?", (q["task_id"],)).fetchone()
+        short = " ".join(q["text"].split())
+        short = short[:60] + ("…" if len(short) > 60 else "")
+        lines = [f"질문: {q['text']}"]
+        if answer:
+            lines.append(f"Lucy 답변: {answer}")
+        lines.append(f"원본 작업 id: {t['id']} ({t['title']})")
+        if q["pr_url"] or t["pr_url"]:
+            lines.append(f"PR: {q['pr_url'] or t['pr_url']}")
+        now, new_id = _now(), uuid.uuid4().hex
+        conn.execute(
+            "INSERT INTO tasks (id, lane, title, body, status, triage, created_at, updated_at, repo)"
+            " VALUES (?, 'personal', ?, ?, 'held', 'later', ?, ?, ?)",
+            (new_id, f"[확인] {short}", "\n".join(lines), now, now, t["repo"]))
+        conn.execute("UPDATE questions SET status = 'escalated', answer = ?, answered_at = ? WHERE id = ?",
+                     (answer, now, question_id))
+        _settle(conn, t["id"])
+    return get_task(new_id)  # type: ignore[return-value]
+
+
+def reserve_follow_up(question_id: str) -> tuple[dict, dict]:
+    """Take the running slot for a follow-up job. Return (question, task). The question stays open."""
+    with immediate() as conn:
+        q = _open_question(conn, question_id)
+        r = conn.execute("SELECT * FROM tasks WHERE id = ?", (q["task_id"],)).fetchone()
+        task = _row(r)
+        if task["status"] != "needs_answer":
+            raise TaskError("task is not waiting for an answer", 409)
+        if task["lane"] != "personal":
+            raise TaskError("follow-up is only for the personal lane", 409)
+        if not task["repo"]:
+            raise TaskError("task has no repo", 409)
+        busy = conn.execute("SELECT COUNT(*) FROM tasks WHERE lane = ? AND status = 'running' AND id != ?",
+                            (task["lane"], task["id"])).fetchone()[0]
+        if busy >= load_settings().max_concurrent:
+            raise TaskError("bot already has a running task", 409)
+        now = _now()
+        conn.execute(
+            "UPDATE tasks SET status = 'running', claimed_by = 'lara', dispatch_status = 'sending',"
+            " dispatched_at = ?, updated_at = ?, resume_status = 'needs_answer', job_id = NULL,"
+            " next_attempt_at = NULL WHERE id = ?", (now, now, task["id"]))
+    return dict(q), get_task(task["id"])  # type: ignore[return-value]
+
+
+def abort_follow_up(task_id: str, note: str) -> None:
+    """The follow-up POST failed. Free the slot. The question stays open. No retry count."""
+    with immediate() as conn:
+        conn.execute(
+            "UPDATE tasks SET status = 'needs_answer', claimed_by = NULL, dispatch_status = 'failed',"
+            " dispatch_note = ?, updated_at = ? WHERE id = ? AND status = 'running'",
+            (note[:500], _now(), task_id))
+
+
+def finish_follow_up(question_id: str, answer: str, job_id: str | None, branch: str | None = None) -> None:
+    with immediate() as conn:
+        q = conn.execute("SELECT task_id FROM questions WHERE id = ?", (question_id,)).fetchone()
+        conn.execute(
+            "UPDATE questions SET status = 'answered', answer = ?, answered_at = ?, follow_up_job_id = ?"
+            " WHERE id = ?", (answer, _now(), job_id, question_id))
+        if branch:
+            conn.execute("UPDATE tasks SET job_branch = ? WHERE id = ?", (branch, q["task_id"]))
+
+
+def answered_questions(task_id: str) -> list[dict]:
+    conn = connect()
+    try:
+        rows = conn.execute("SELECT * FROM questions WHERE task_id = ? AND status = 'answered'"
+                            " AND answer IS NOT NULL ORDER BY created_at, rowid", (task_id,)).fetchall()
+    finally:
+        conn.close()
+    return [{k: r[k] for k in _QUESTION_KEYS} for r in rows]

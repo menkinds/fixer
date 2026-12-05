@@ -40,11 +40,11 @@ def _scrub(text: str) -> str:
 def build_prompt(task: dict) -> str:
     """Final spec for one send: the task prompt or a filled template, always with the Save section."""
     text = spec_prompt.build_spec(task, task.get("base") or spec_prompt.DEFAULT_BASE)
-    return spec_prompt.ensure_save_section(_scrub(text))
+    return spec_prompt.finalize(_scrub(text))
 
 
-def _post_hook(url: str, secret: str, payload: dict) -> str | None:
-    """POST the job. Return the job id (or None). Raise on any failure."""
+def _post_hook_data(url: str, secret: str, payload: dict) -> dict:
+    """POST the job. Return the JSON reply (empty dict when it is not JSON). Raise on any failure."""
     req = urllib.request.Request(
         url,
         data=json.dumps(payload).encode(),
@@ -60,12 +60,20 @@ def _post_hook(url: str, secret: str, payload: dict) -> str | None:
     try:
         data = json.loads(raw) if raw else {}
     except ValueError:
-        return None
-    if isinstance(data, dict):
-        for key in ("job_id", "jobId", "id"):
-            if isinstance(data.get(key), (str, int)) and str(data[key]):
-                return str(data[key])
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _job_id_of(data: dict) -> str | None:
+    for key in ("job_id", "jobId", "id"):
+        if isinstance(data.get(key), (str, int)) and str(data[key]):
+            return str(data[key])
     return None
+
+
+def _post_hook(url: str, secret: str, payload: dict) -> str | None:
+    """POST the job. Return the job id (or None). Raise on any failure."""
+    return _job_id_of(_post_hook_data(url, secret, payload))
 
 
 _CODE_RE = re.compile(r"error code:?\s*(\d{3,5})", re.I)
@@ -98,6 +106,9 @@ def _failure_note(e: Exception) -> str:
 def send_personal(task: dict) -> bool:
     """Send one personal task to Lara. Never sends twice. Return True when a job was sent."""
     task_id = task["id"]
+    if not db.is_eligible(task):
+        log.info("task %s not sent: not eligible", task_id)
+        return False
     if not task["repo"]:
         db.set_dispatch(task_id, "blocked", "repo is missing")
         log.warning("task %s blocked: repo is missing", task_id)
@@ -137,6 +148,43 @@ def send_personal(task: dict) -> bool:
     db.mark_sent(task_id, job_id)
     log.info("task %s sent to lara job_id=%s", task_id, job_id or "none")
     return True
+
+
+def send_follow_up(question_id: str, answer: str) -> dict:
+    """Answer one question and start a follow-up hook job on the same task and branch.
+
+    A direct send for Lucy. It does not need FIXER_DISPATCH. It makes no new task and no new pull request.
+    Raise db.TaskError when the send cannot start. The question stays open then.
+    """
+    secret = os.environ.get("FIXER_HOOK_SECRET", "")
+    if not secret:
+        raise db.TaskError("hook is not configured (FIXER_HOOK_SECRET is empty)", 503)
+    url = os.environ.get("FIXER_HOOK_URL", "") or DEFAULT_HOOK_URL
+    _, task = db.reserve_follow_up(question_id)
+    task_id = task["id"]
+    try:
+        # This question counts as answered in the prompt. Older answered questions come first.
+        past = db.answered_questions(task_id)
+        current = db.get_question(question_id)
+        branch = task["job_branch"]
+        prompt = spec_prompt.build_follow_up(task, past + [{"text": current["text"], "answer": answer}],  # type: ignore[index]
+                                             branch)
+        prompt = _scrub(prompt)
+        db.set_sent_prompt(task_id, prompt)
+        payload = {"repo": task["repo"], "prompt": prompt, "create_pr": True, "thread": task_id,
+                   "timeout_min": task["timeout_min"] or load_settings().hook_timeout_min,
+                   "base": branch or task["base"] or spec_prompt.DEFAULT_BASE}
+        data = _post_hook_data(url, secret, payload)
+    except Exception as e:  # noqa: BLE001 - any failure frees the slot and keeps the question open
+        db.abort_follow_up(task_id, _failure_note(e))
+        log.warning("task %s follow-up failed (%s)", task_id, type(e).__name__)
+        raise db.TaskError("follow-up send failed; the question is still open", 502)
+    job_id = _job_id_of(data)
+    new_branch = data.get("branch") if isinstance(data.get("branch"), str) and db._BASE.match(data["branch"]) else None
+    db.mark_sent(task_id, job_id)
+    db.finish_follow_up(question_id, answer, job_id, new_branch)
+    log.info("task %s follow-up sent job_id=%s", task_id, job_id or "none")
+    return db.get_task(task_id)  # type: ignore[return-value]
 
 
 def send_company(task: dict) -> None:

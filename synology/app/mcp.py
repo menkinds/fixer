@@ -39,7 +39,15 @@ TOOLS = [
     ("report_result", "Set a task to done or failed.",
      _schema({"id": _S, "result": {"type": "string", "enum": ["done", "failed"]},
               "job_id": _S, "pr_url": _S, "note": _S}, ["id", "result"])),
+    ("list_questions", "List questions that Lara asked under `## 질문`. Default status is open.",
+     _schema({"status": {"type": "string", "enum": list(db.QUESTION_STATUSES)}})),
+    ("answer_question",
+     "Answer one open question. action: follow_up (start a hook job on the same branch and PR), "
+     "close (store the answer, start no job), escalate (make a personal [확인] task for the owner).",
+     _schema({"id": _S, "answer": _S, "action": {"type": "string", "enum": ["follow_up", "close", "escalate"]}},
+             ["id", "action"])),
 ]
+ANSWER_MAX = 5000
 
 
 class ToolFail(Exception):
@@ -66,6 +74,35 @@ def _task_for(args: dict, lanes: tuple[str, ...]) -> dict:
 
 def _fields(args: dict, allowed: set[str]) -> dict:
     return {k: args[k] for k in allowed if k in args}
+
+
+def _answer_question(args: dict, lanes: tuple[str, ...]) -> dict:
+    qid, action, answer = args.get("id"), args.get("action"), args.get("answer")
+    if not isinstance(qid, str):
+        raise ToolFail(400, "id is required")
+    if action not in ("follow_up", "close", "escalate"):
+        raise ToolFail(400, "action must be follow_up, close, or escalate")
+    if answer is not None and not isinstance(answer, str):
+        raise ToolFail(400, "answer must be text")
+    answer = (answer or "").strip() or None
+    if answer and len(answer) > ANSWER_MAX:
+        raise ToolFail(400, f"answer is too long (max {ANSWER_MAX})")
+    if action == "follow_up" and not answer:
+        raise ToolFail(400, "answer is required for follow_up")
+    q = db.get_question(qid)
+    if q is None:
+        raise ToolFail(404, "question not found")
+    _need_lane(lanes, q["lane"])
+    out: dict = {}
+    if action == "follow_up":
+        out["task"] = tachikoma.send_follow_up(qid, answer)  # type: ignore[arg-type]
+    elif action == "close":
+        db.close_question(qid, answer)
+    else:
+        out["escalation_task"] = db.escalate_question(qid, answer)
+    out["question"] = db.get_question(qid)
+    out.setdefault("task", db.get_task(q["task_id"]))
+    return out
 
 
 def call_tool(name: str, args: dict, lanes: tuple[str, ...]):
@@ -106,6 +143,10 @@ def call_tool(name: str, args: dict, lanes: tuple[str, ...]):
     if name == "report_result":
         task = _task_for(args, lanes)
         return db.report_result(task["id"], args.get("result"), args.get("job_id"), args.get("pr_url"), args.get("note"))
+    if name == "list_questions":
+        return db.list_questions(args.get("status", "open"), lanes)
+    if name == "answer_question":
+        return _answer_question(args, lanes)
     raise KeyError(name)
 
 

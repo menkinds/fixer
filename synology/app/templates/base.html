@@ -28,7 +28,7 @@ h2{font-size:.82rem;margin:1.8em 0 .5em;color:var(--muted);text-transform:upperc
 .badge .icon{width:13px;height:13px}
 .badge.s-running,.badge.s-approved{color:var(--brand);border-color:var(--brand)}
 .badge.s-done{color:var(--ok);border-color:var(--ok)}
-.badge.s-failed,.badge.s-escalated{color:#d64545;border-color:#d64545}
+.badge.s-failed,.badge.s-escalated,.badge.s-needs_answer{color:#d64545;border-color:#d64545}
 .muted{color:var(--muted)}
 .usage{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:8px 12px;font-size:.85rem}
 .err{background:#fde8e8;color:#8a1f1f;padding:10px 14px;border-radius:12px}
@@ -59,6 +59,7 @@ main>p>a{color:var(--brand);text-decoration:none;display:inline-flex;gap:6px;ali
   <a href="/">홈</a>
   <a href="/personal" class="{{ 'on' if lane == 'personal' }}">{{ icon('user') }} 개인</a>
   <a href="/company" class="{{ 'on' if lane == 'company' }}">{{ icon('building-2') }} 회사</a>
+  <a href="/questions" class="{{ 'on' if active == 'questions' }}">{{ icon('circle-help') }} 질문함</a>
 </header>
 <main>{% block main %}{% endblock %}</main>
 <script>

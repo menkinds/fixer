@@ -13,6 +13,7 @@ Follow these rules in every job.
 - Keep application code under `synology/app/`.
 - Use Lucide icons in the web UI.
 - Do not add an in-app update button for NAS web apps.
+- Do not guess a blocking decision. Write the question under `## 질문` and stop. If there is no question, write only `none` in that section.
 - Do not change file permission bits. Do not run shell commands that change file permissions or file owners.
 
 ## Requirements
@@ -49,3 +50,6 @@ ASD-STE100 Simplified Technical English. Include the check results above.
 ## .env.example rule
 - If you create or edit `.env.example`, put a one-line description comment directly above every key.
 - Mark an optional key with the word `optional` in that comment.
+
+## 질문
+If a decision blocks the work, write each question here and stop. Do not guess. If there is no question, write `none`.
