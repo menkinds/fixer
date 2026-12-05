@@ -14,7 +14,7 @@ import urllib.error
 import urllib.request
 from urllib.parse import urlsplit
 
-from . import db, tachikoma
+from . import db, tachikoma, telegram
 from .config import Settings, load_settings
 from .logging_setup import get_logger
 
@@ -96,6 +96,11 @@ def _short(text: str, n: int = 500) -> str:
     return tachikoma._scrub(" ".join(text.split()))[:n]
 
 
+def _alert_if_escalated(task: dict | None) -> None:
+    if task and task["status"] == "escalated":
+        telegram.alert_escalated(task)
+
+
 def apply_job(task: dict, data: dict, settings: Settings) -> str:
     """Map one hook job to a task change. Return a short word for logs and tests."""
     tid, jid = task["id"], task["job_id"]
@@ -113,7 +118,7 @@ def apply_job(task: dict, data: dict, settings: Settings) -> str:
             db.apply_poll(tid, jid, "limit", note=error or summary,
                           next_at=limit_reset_at(data, settings.limit_fallback_seconds))
             return "limit"
-        db.apply_poll(tid, jid, "retry", note=error or summary or "hook job failed")
+        _alert_if_escalated(db.apply_poll(tid, jid, "retry", note=error or summary or "hook job failed"))
         return "retry"
     return "wait"  # queued, running, or an unknown value: leave the task alone
 
@@ -127,7 +132,9 @@ def poll_once() -> int:
         try:
             if not jid:  # a send that never finished (crash mid-send)
                 stale = db.ts_after(-STALE_SEND_SECONDS)
-                if db.apply_poll(tid, None, "stale_send", note="send did not finish", stale_before=stale):
+                after = db.apply_poll(tid, None, "stale_send", note="send did not finish", stale_before=stale)
+                if after:
+                    _alert_if_escalated(after)
                     changed += 1
                 continue
             code, data = fetch_job(jid)
@@ -139,7 +146,9 @@ def poll_once() -> int:
             _not_found[key] = _not_found.get(key, 0) + 1
             if _not_found[key] >= NOT_FOUND_LIMIT:
                 _not_found.pop(key, None)
-                if db.apply_poll(tid, jid, "retry", note="hook job not found"):
+                after = db.apply_poll(tid, jid, "retry", note="hook job not found")
+                if after:
+                    _alert_if_escalated(after)
                     changed += 1
             continue
         _not_found.pop(key, None)

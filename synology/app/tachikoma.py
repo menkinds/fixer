@@ -11,7 +11,7 @@ import re
 import threading
 import urllib.request
 
-from . import db
+from . import db, telegram
 from .config import SECRET_KEYS, load_settings
 from .logging_setup import get_logger
 
@@ -123,6 +123,8 @@ def send_personal(task: dict) -> bool:
         after = db.release_failed_send(task_id, prev, _failure_note(e))
         log.warning("task %s send failed (%s); retry_count=%s status=%s", task_id, type(e).__name__,
                     after["retry_count"], after["status"])
+        if after["status"] == "escalated":
+            telegram.alert_escalated(after)
         return False
     db.mark_sent(task_id, job_id)
     log.info("task %s sent to lara job_id=%s", task_id, job_id or "none")
