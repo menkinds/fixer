@@ -9,7 +9,7 @@
 {% for t in items %}
 <div class="card"><a href="/{{ lane }}/tasks/{{ t.id }}">
   {{ t.title }}
-  <span class="badge">{{ STATUS_LABEL[t.status] }}</span>
+  <span class="badge s-{{ t.status }}">{{ STATUS_LABEL[t.status] }}</span>
   {% if t.repo %}<span class="badge">{{ t.repo }}</span>{% endif %}
   {% if t.dispatch_status == 'waiting_limit' %}<span class="badge">{{ icon('clock') }} 한도 대기{% if t.next_attempt_at %} · {{ t.next_attempt_at|kst }}{% endif %}</span>{% endif %}
   {% if t.triage %}<span class="badge">{{ TRIAGE_LABEL[t.triage] }}</span>{% endif %}
