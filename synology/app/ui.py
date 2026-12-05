@@ -10,6 +10,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 
 from . import db, tachikoma
+from .config import load_settings
 from .icons import icon
 
 templates = Jinja2Templates(directory=str(Path(__file__).with_name("templates")))
@@ -46,6 +47,20 @@ def _task(lane: str, task_id: str) -> dict:
     return task
 
 
+def repo_choices(lane: str) -> list[str]:
+    """Known repositories for the form: FIXER_REPOS plus repos on tasks of this lane only."""
+    found: list[str] = []
+    for item in load_settings().values["FIXER_REPOS"].split(","):
+        try:
+            repo = db.norm_repo(item.strip())
+        except db.TaskError:
+            continue
+        if repo:
+            found.append(repo)
+    found += [t["repo"] for t in db.list_tasks(lane) if t["repo"]]
+    return list(dict.fromkeys(found))
+
+
 def _page(request: Request, name: str, status_code: int = 200, **ctx) -> HTMLResponse:
     return templates.TemplateResponse(request, name, ctx, status_code=status_code)
 
@@ -68,17 +83,18 @@ def lane_page(request: Request, lane: str):
 @router.get("/{lane}/new", response_class=HTMLResponse)
 def new_form(request: Request, lane: str):
     _lane(lane)
-    return _page(request, "new.html", lane=lane, error=None, form={})
+    return _page(request, "new.html", lane=lane, error=None, form={}, repos=repo_choices(lane))
 
 
 @router.post("/{lane}/tasks")
-def create(request: Request, lane: str, title: str = Form(""), body: str = Form(""), triage: str = Form("")):
+def create(request: Request, lane: str, title: str = Form(""), body: str = Form(""), triage: str = Form(""),
+           repo: str = Form("")):
     _lane(lane)
     try:
-        task = db.create_task(lane, title, body, triage)
+        task = db.create_task(lane, title, body, triage, repo)
     except db.TaskError as e:
-        form = {"title": title, "body": body, "triage": triage}
-        return _page(request, "new.html", e.code, lane=lane, error=e.message, form=form)
+        form = {"title": title, "body": body, "triage": triage, "repo": repo}
+        return _page(request, "new.html", e.code, lane=lane, error=e.message, form=form, repos=repo_choices(lane))
     tachikoma.kick()
     return RedirectResponse(f"/{lane}/tasks/{task['id']}", status_code=303)
 
@@ -86,19 +102,19 @@ def create(request: Request, lane: str, title: str = Form(""), body: str = Form(
 @router.get("/{lane}/tasks/{task_id}", response_class=HTMLResponse)
 def detail(request: Request, lane: str, task_id: str):
     _lane(lane)
-    return _page(request, "task.html", lane=lane, task=_task(lane, task_id), error=None)
+    return _page(request, "task.html", lane=lane, task=_task(lane, task_id), error=None, repos=repo_choices(lane))
 
 
 @router.post("/{lane}/tasks/{task_id}")
 def edit(request: Request, lane: str, task_id: str,
-         title: str = Form(""), body: str = Form(""), triage: str = Form("")):
+         title: str = Form(""), body: str = Form(""), triage: str = Form(""), repo: str = Form("")):
     _lane(lane)
     _task(lane, task_id)
     try:
-        db.update_task(task_id, {"title": title, "body": body, "triage": triage})
+        db.update_task(task_id, {"title": title, "body": body, "triage": triage, "repo": repo})
     except db.TaskError as e:
-        task = {**_task(lane, task_id), "title": title, "body": body}
-        return _page(request, "task.html", e.code, lane=lane, task=task, error=e.message)
+        task = {**_task(lane, task_id), "title": title, "body": body, "repo": repo}
+        return _page(request, "task.html", e.code, lane=lane, task=task, error=e.message, repos=repo_choices(lane))
     tachikoma.kick()
     return RedirectResponse(f"/{lane}/tasks/{task_id}", status_code=303)
 
@@ -110,6 +126,6 @@ def approve(request: Request, lane: str, task_id: str):
     try:
         db.approve_task(task_id)
     except db.TaskError as e:
-        return _page(request, "task.html", e.code, lane=lane, task=task, error="기획서 승인은 준비 상태에서만 할 수 있습니다.")
+        return _page(request, "task.html", e.code, lane=lane, task=task, error="기획서 승인은 준비 상태에서만 할 수 있습니다.", repos=repo_choices(lane))
     tachikoma.kick()
     return RedirectResponse(f"/{lane}/tasks/{task_id}", status_code=303)
