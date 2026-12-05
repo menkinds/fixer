@@ -12,6 +12,9 @@
   <select id="triage" name="triage">
     {% for v, l in TRIAGE_CHOICES %}<option value="{{ v }}" {{ 'selected' if form.get('triage', '') == v }}>{{ l }}</option>{% endfor %}
   </select>
+  <label for="repo">저장소 (선택)</label>
+  <input type="text" id="repo" name="repo" list="repo-list" value="{{ form.get('repo', '') }}" placeholder="owner/name" autocomplete="off">
+  <datalist id="repo-list">{% for r in repos %}<option value="{{ r }}">{% endfor %}</datalist>
   <button type="submit">{{ icon('save') }} 저장</button>
 </form>
 <p><a href="/{{ lane }}">{{ icon('arrow-left') }} 인박스로</a></p>

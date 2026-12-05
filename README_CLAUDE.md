@@ -1,5 +1,20 @@
 # README_CLAUDE (/save)
 
+## 이번 작업 (웹 폼 저장소 필드, 2026-12-05)
+- 추가: 생성·수정 폼에 선택 필드 `저장소`(name=repo, `<datalist>` 콤보박스: 목록 선택 + owner/name 직접 입력).
+- 제안 목록(`ui.repo_choices(lane)`): `FIXER_REPOS`(쉼표 목록, `db.norm_repo`로 걸러냄) + 같은 lane 작업의 repo. 중복 제거. 다른 lane repo는 안 나옴. GitHub API 호출 없음.
+- 검증은 `db.norm_repo` 재사용(새 정규식 없음). 잘못된 값 → 400 + `repo must look like owner/name`, 폼 다시 표시(입력값 유지). 수정 폼은 항상 `repo`를 보내서 빈 값 = NULL로 지움.
+- 표시: lane 카드와 상세 페이지에 repo 배지. 상세는 "저장소: 없음"도 표시.
+- `config.py` PLAIN_KEYS에 `FIXER_REPOS` 추가. `.env.example`에 optional 주석 + 빈 값으로 추가.
+- 변경 파일: `synology/app/ui.py`, `config.py`, `templates/{new,task,lane}.html`, `.env.example`, `tests/test_tasks.py`, `tests/test_mcp_dispatch.py`, 이 파일.
+- 디스패치 변경 없음: `tachikoma.py`, `db.is_eligible`, kick 호출, 훅 페이로드 그대로. 현재 규칙: 적격(approved, 또는 new+now, job_id 없음, sent 아님, retry<3)이면 kick/15초 틱에 전송. DISPATCH=0은 shadow만. DISPATCH=1 + personal + repo 없음 → blocked("repo is missing"). later/prep 작업은 repo가 있어도 적격 아님. company는 stub.
+- 테스트: `python3 -m pytest -q` → 84 passed. 새 테스트 6개(필드 존재, 생성/표시/지우기, 빈값·누락 → null, 400, 제안 목록 lane 분리, held 작업은 안 보내짐).
+- 미확인: GitHub Actions CI 결과(이 박스에서 못 봄), 브라우저 렌더 확인(chromium 없음), docker-build 로컬 미실행. 라이브 앱·라이브 task는 건드리지 않음.
+- 다음: 머지 후 NAS 재빌드 필요(앱 코드 변경). `.env`에 `FIXER_REPOS`는 선택.
+- 재현: `python3 -m pytest -q tests/test_tasks.py tests/test_mcp_dispatch.py`
+
+---
+
 ## 이번 작업 (CI 빨강 수정: Pillow dev 의존성, 2026-12-05)
 - 원인: PR #12의 `tests/test_pwa.py`가 PIL을 import. `synology[dev]`에 Pillow 없음 → `ModuleNotFoundError: No module named 'PIL'`.
 - 변경: `synology/pyproject.toml` dev에 `pillow>=10` 추가. 런타임 `dependencies`는 그대로(`synology/app/`에서 PIL import 검색 결과 0건).

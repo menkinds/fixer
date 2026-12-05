@@ -9,6 +9,7 @@
 <div class="card"><a href="/{{ lane }}/tasks/{{ t.id }}">
   {{ t.title }}
   <span class="badge">{{ STATUS_LABEL[t.status] }}</span>
+  {% if t.repo %}<span class="badge">{{ t.repo }}</span>{% endif %}
   {% if t.triage %}<span class="badge">{{ TRIAGE_LABEL[t.triage] }}</span>{% endif %}
 </a></div>
 {% else %}<p class="muted">비어 있음</p>{% endfor %}

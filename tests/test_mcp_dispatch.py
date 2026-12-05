@@ -364,3 +364,14 @@ def test_ui_brand_is_fixer(client):
         html = client.get(path).text
         assert "FIXER</title>" in html and 'class="brand">FIXER<' in html
         assert "타치코마" not in html
+
+
+def test_ui_repo_on_held_task_not_sent(client, env, hook, monkeypatch):
+    monkeypatch.setenv("FIXER_DISPATCH", "1")
+    r = client.post("/personal/tasks", data={"title": "t", "triage": "later"}, follow_redirects=False)
+    r2 = client.post(r.headers["location"], data={"title": "t", "triage": "later", "repo": "menkinds/fixer"})
+    assert r2.status_code == 200
+    tid = r.headers["location"].rsplit("/", 1)[1]
+    tachikoma.run_pass()
+    assert hook.calls == []
+    assert row(env, tid)["status"] == "held" and row(env, tid)["repo"] == "menkinds/fixer"

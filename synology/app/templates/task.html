@@ -3,6 +3,7 @@
 {% block main %}
 <h1>{{ LANE_LABEL[lane] }} · 작업</h1>
 <p>상태: <span class="badge">{{ STATUS_LABEL[task.status] }}</span></p>
+<p>저장소: {% if task.repo %}<span class="badge">{{ task.repo }}</span>{% else %}<span class="muted">없음</span>{% endif %}</p>
 {% if error %}<p class="err">{{ error }}</p>{% endif %}
 <form method="post" action="/{{ lane }}/tasks/{{ task.id }}">
   <label for="title">제목</label>
@@ -13,6 +14,9 @@
   <select id="triage" name="triage">
     {% for v, l in TRIAGE_CHOICES %}<option value="{{ v }}" {{ 'selected' if (task.triage or '') == v }}>{{ l }}</option>{% endfor %}
   </select>
+  <label for="repo">저장소 (선택)</label>
+  <input type="text" id="repo" name="repo" list="repo-list" value="{{ task.repo or '' }}" placeholder="owner/name" autocomplete="off">
+  <datalist id="repo-list">{% for r in repos %}<option value="{{ r }}">{% endfor %}</datalist>
   <button type="submit">{{ icon('save') }} 저장</button>
 </form>
 {% if task.status == 'prep' %}

@@ -36,6 +36,7 @@ PLAIN_KEYS: tuple[str, ...] = (
     "FIXER_TELEGRAM_CHAT_ID",
     "FIXER_PUBLIC_BASE_URL",
     "FIXER_OAUTH_REDIRECT_HOSTS",
+    "FIXER_REPOS",
 )
 
 ALL_KEYS: tuple[str, ...] = tuple(DEFAULTS) + PLAIN_KEYS + SECRET_KEYS

@@ -205,3 +205,55 @@ def test_import_does_not_write(tmp_path):
                        env={**os.environ, "FIXER_DATA_DIR": str(d)}, capture_output=True, text=True)
     assert r.returncode == 0, r.stderr
     assert not d.exists()
+
+
+def _tid(r):
+    return r.headers["location"].rsplit("/", 1)[1]
+
+
+def _api(client, tid):
+    return client.get(f"/api/tasks/{tid}", headers=h(LUCY)).json()
+
+
+def test_ui_repo_field_present(client):
+    r = client.post("/personal/tasks", data={"title": "x"}, follow_redirects=False)
+    for page in (client.get("/personal/new").text, client.get(r.headers["location"]).text):
+        assert "저장소" in page and 'name="repo"' in page
+
+
+def test_ui_repo_create_show_clear(client):
+    r = client.post("/personal/tasks", data={"title": "a", "repo": "menkinds/fixer"}, follow_redirects=False)
+    tid = _tid(r)
+    assert _api(client, tid)["repo"] == "menkinds/fixer"
+    assert "menkinds/fixer" in client.get(r.headers["location"]).text
+    assert "menkinds/fixer" in client.get("/personal").text
+    client.post(r.headers["location"], data={"title": "a", "repo": ""})
+    assert _api(client, tid)["repo"] is None
+    assert "menkinds/fixer" not in client.get(r.headers["location"]).text
+    assert "menkinds/fixer" not in client.get("/personal").text
+
+
+def test_ui_repo_empty_or_missing_is_null(client):
+    a = client.post("/personal/tasks", data={"title": "a", "repo": ""}, follow_redirects=False)
+    b = client.post("/personal/tasks", data={"title": "b"}, follow_redirects=False)
+    assert _api(client, _tid(a))["repo"] is None and _api(client, _tid(b))["repo"] is None
+
+
+def test_ui_repo_bad_value_400(client):
+    r = client.post("/personal/tasks", data={"title": "a", "repo": "not-a-repo"}, follow_redirects=False)
+    assert r.status_code == 400 and "repo must look like owner/name" in r.text
+    ok = client.post("/personal/tasks", data={"title": "a", "repo": "menkinds/fixer"}, follow_redirects=False)
+    r = client.post(ok.headers["location"], data={"title": "a", "repo": "not-a-repo"})
+    assert r.status_code == 400 and "repo must look like owner/name" in r.text
+    assert _api(client, _tid(ok))["repo"] == "menkinds/fixer"
+
+
+def test_ui_repo_suggestions_same_lane(client, monkeypatch):
+    monkeypatch.setenv("FIXER_REPOS", "menkinds/fixer, menkinds/studios, bad, ,menkinds/fixer")
+    client.post("/personal/tasks", data={"title": "p", "repo": "menkinds/parts"})
+    client.post("/company/tasks", data={"title": "c", "repo": "acme/secret"})
+    page = client.get("/personal/new").text
+    for repo in ("menkinds/fixer", "menkinds/studios", "menkinds/parts"):
+        assert f'<option value="{repo}">' in page
+    assert page.count('<option value="menkinds/fixer">') == 1
+    assert "acme/secret" not in page and "bad" not in page.split("repo-list")[1]
