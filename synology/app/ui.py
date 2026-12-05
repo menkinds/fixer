@@ -115,12 +115,13 @@ def new_form(request: Request, lane: str):
 
 @router.post("/{lane}/tasks")
 def create(request: Request, lane: str, title: str = Form(""), body: str = Form(""), triage: str = Form(""),
-           repo: str = Form("")):
+           repo: str = Form(""), prompt: str = Form(""), timeout_min: str = Form(""), base: str = Form("")):
     _lane(lane)
     try:
-        task = db.create_task(lane, title, body, triage, repo)
+        task = db.create_task(lane, title, body, triage, repo, prompt, timeout_min, base)
     except db.TaskError as e:
-        form = {"title": title, "body": body, "triage": triage, "repo": repo}
+        form = {"title": title, "body": body, "triage": triage, "repo": repo, "prompt": prompt,
+                "timeout_min": timeout_min, "base": base}
         return _page(request, "new.html", e.code, lane=lane, error=e.message, form=form, repos=repo_choices(lane))
     tachikoma.kick()
     return RedirectResponse(f"/{lane}/tasks/{task['id']}", status_code=303)
@@ -134,13 +135,16 @@ def detail(request: Request, lane: str, task_id: str):
 
 @router.post("/{lane}/tasks/{task_id}")
 def edit(request: Request, lane: str, task_id: str,
-         title: str = Form(""), body: str = Form(""), triage: str = Form(""), repo: str = Form("")):
+         title: str = Form(""), body: str = Form(""), triage: str = Form(""), repo: str = Form(""),
+         prompt: str = Form(""), timeout_min: str = Form(""), base: str = Form("")):
     _lane(lane)
     _task(lane, task_id)
     try:
-        db.update_task(task_id, {"title": title, "body": body, "triage": triage, "repo": repo})
+        db.update_task(task_id, {"title": title, "body": body, "triage": triage, "repo": repo, "prompt": prompt,
+                                 "timeout_min": timeout_min, "base": base})
     except db.TaskError as e:
-        task = {**_task(lane, task_id), "title": title, "body": body, "repo": repo}
+        task = {**_task(lane, task_id), "title": title, "body": body, "repo": repo, "prompt": prompt,
+                "timeout_min": timeout_min, "base": base}
         return _page(request, "task.html", e.code, lane=lane, task=task, error=e.message, repos=repo_choices(lane))
     tachikoma.kick()
     return RedirectResponse(f"/{lane}/tasks/{task_id}", status_code=303)

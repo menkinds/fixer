@@ -19,5 +19,5 @@ build-backend = "setuptools.build_meta"
 packages = ["app"]
 
 [tool.setuptools.package-data]
-app = ["schema.sql", "templates/*.html", "static/*", "static/icons/*"]
+app = ["schema.sql", "spec_template.md", "templates/*.html", "static/*", "static/icons/*"]
 

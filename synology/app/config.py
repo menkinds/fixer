@@ -16,6 +16,7 @@ DEFAULTS: dict[str, str] = {
     "FIXER_LIMIT_FALLBACK_SECONDS": "18000",
     "FIXER_RETRY_BACKOFF_SECONDS": "60,300,900",
     "FIXER_MAX_CONCURRENT": "1",
+    "FIXER_HOOK_TIMEOUT_MIN": "45",
 }
 
 SECRET_KEYS: tuple[str, ...] = (
@@ -30,6 +31,7 @@ SECRET_KEYS: tuple[str, ...] = (
     "FIXER_TELEGRAM_BOT_TOKEN",
     "FIXER_TELEGRAM_CHAT_ID",
     "FIXER_OAUTH_ALLOWED_EMAILS",
+    "FIXER_SPEC_LLM_KEY",
 )
 
 PLAIN_KEYS: tuple[str, ...] = (
@@ -41,6 +43,8 @@ PLAIN_KEYS: tuple[str, ...] = (
     "FIXER_PUBLIC_BASE_URL",
     "FIXER_OAUTH_REDIRECT_HOSTS",
     "FIXER_REPOS",
+    "FIXER_SPEC_LLM_URL",
+    "FIXER_SPEC_LLM_MODEL",
 )
 
 ALL_KEYS: tuple[str, ...] = tuple(DEFAULTS) + PLAIN_KEYS + SECRET_KEYS
@@ -63,6 +67,7 @@ class Settings:
     limit_fallback_seconds: int
     retry_backoff: tuple[int, ...]
     max_concurrent: int
+    hook_timeout_min: int
     values: dict[str, str]  # raw values; never print this
 
 
@@ -97,6 +102,8 @@ def validate(env: Mapping[str, str] | None = None) -> list[str]:
         bad.append("FIXER_LIMIT_FALLBACK_SECONDS")
     if not _in_range(_get(env, "FIXER_MAX_CONCURRENT"), 1, 5):
         bad.append("FIXER_MAX_CONCURRENT")
+    if not _in_range(_get(env, "FIXER_HOOK_TIMEOUT_MIN"), 10, 120):
+        bad.append("FIXER_HOOK_TIMEOUT_MIN")
     if _backoff(_get(env, "FIXER_RETRY_BACKOFF_SECONDS")) is None:
         bad.append("FIXER_RETRY_BACKOFF_SECONDS")
     return bad
@@ -136,5 +143,6 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
         limit_fallback_seconds=int(values["FIXER_LIMIT_FALLBACK_SECONDS"]),
         retry_backoff=_backoff(values["FIXER_RETRY_BACKOFF_SECONDS"]) or (60,),
         max_concurrent=int(values["FIXER_MAX_CONCURRENT"]),
+        hook_timeout_min=int(values["FIXER_HOOK_TIMEOUT_MIN"]),
         values=values,
     )

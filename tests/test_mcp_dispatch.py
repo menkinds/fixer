@@ -234,7 +234,9 @@ def test_prompt_field_wins(client, hook, monkeypatch):
     monkeypatch.setenv("FIXER_DISPATCH", "1")
     make(client, prompt="Do exactly this")
     tachikoma.run_pass()
-    assert hook.calls[0]["body"]["prompt"] == "Do exactly this"
+    sent = hook.calls[0]["body"]["prompt"]
+    assert sent.startswith("Do exactly this")  # spec kept as written; the /save section is appended
+    assert sent.count("## Save before you finish (required, every job)") == 1
 
 
 def test_approved_task_is_sent_and_prep_is_not(client, env, hook, monkeypatch):

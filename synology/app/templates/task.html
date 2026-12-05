@@ -19,8 +19,18 @@
   <label for="repo">저장소 (선택)</label>
   <input type="text" id="repo" name="repo" list="repo-list" value="{{ task.repo or '' }}" placeholder="owner/name" autocomplete="off">
   <datalist id="repo-list">{% for r in repos %}<option value="{{ r }}">{% endfor %}</datalist>
+  <label for="prompt">작업 지시서 (선택)</label>
+  <textarea id="prompt" name="prompt" rows="10">{{ task.prompt or '' }}</textarea>
+  <label for="timeout_min">제한 시간(분, 10~120, 선택)</label>
+  <input type="number" id="timeout_min" name="timeout_min" min="10" max="120" value="{{ task.timeout_min or '' }}" placeholder="45">
+  <label for="base">기준 브랜치 (선택)</label>
+  <input type="text" id="base" name="base" value="{{ task.base or '' }}" placeholder="main" autocomplete="off">
   <button type="submit">{{ icon('save') }} 저장</button>
 </form>
+{% if task.sent_prompt %}
+<label for="sent_prompt">{{ icon('send') }} 보낸 지시서</label>
+<textarea id="sent_prompt" rows="10" readonly>{{ task.sent_prompt }}</textarea>
+{% endif %}
 {% if task.status == 'prep' %}
 <form method="post" action="/{{ lane }}/tasks/{{ task.id }}/approve">
   <button type="submit" class="ok">{{ icon('circle-check') }} 기획서 승인</button>
