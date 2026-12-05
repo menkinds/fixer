@@ -14,7 +14,7 @@ import urllib.error
 import urllib.request
 from urllib.parse import urlsplit
 
-from . import db, tachikoma, telegram
+from . import db, tachikoma, telegram, usage
 from .config import Settings, load_settings
 from .logging_setup import get_logger
 
@@ -23,6 +23,7 @@ log = get_logger("fixer.scheduler")
 STALE_SEND_SECONDS = 60
 NOT_FOUND_LIMIT = 3
 _not_found: dict[tuple[str, str], int] = {}  # (task id, job id) -> consecutive 404 count
+_observed = False  # set by poll_once when a job GET gave a quota object
 _tick_lock = threading.Lock()
 _stop = threading.Event()
 _thread: threading.Thread | None = None
@@ -125,8 +126,10 @@ def apply_job(task: dict, data: dict, settings: Settings) -> str:
 
 def poll_once() -> int:
     """Poll the hook for every personal task that waits. Return how many tasks changed."""
+    global _observed
     settings = load_settings()
     changed = 0
+    _observed = False
     for task in db.list_pollable("personal"):
         tid, jid = task["id"], task["job_id"]
         try:
@@ -154,15 +157,32 @@ def poll_once() -> int:
         _not_found.pop(key, None)
         if code != 200 or data is None:
             continue  # 5xx or an odd reply: unchanged
+        if usage.observe(jid, data, settings):
+            _observed = True
         if apply_job(task, data, settings) != "wait":
             changed += 1
     return changed
+
+
+def observe_idle() -> None:
+    """No job was read this tick: read quota from the newest personal job id. Change no task."""
+    try:
+        jid = db.latest_personal_job_id()
+        if not jid:
+            return
+        code, data = fetch_job(jid)
+        if code == 200 and data is not None:
+            usage.observe(jid, data, load_settings())
+    except Exception as e:  # noqa: BLE001 - usage is best effort
+        log.warning("usage read failed: %s", type(e).__name__)
 
 
 def tick() -> None:
     """One scheduler tick: poll, then re-dispatch when FIXER_DISPATCH=1."""
     with _tick_lock:
         poll_once()
+        if not _observed:
+            observe_idle()
         if load_settings().dispatch:
             tachikoma.run_pass()
 

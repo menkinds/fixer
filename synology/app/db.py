@@ -429,3 +429,15 @@ def report_result(task_id: str, result: str, job_id=None, pr_url=None, note=None
             raise TaskError("task is already finished", 409)
         _write_result(conn, task_id, result, job_id, pr_url, note)
     return get_task(task_id)  # type: ignore[return-value]
+
+
+def latest_personal_job_id() -> str | None:
+    """Job id of the most recently updated personal task that has one (any status)."""
+    conn = connect()
+    try:
+        r = conn.execute(
+            "SELECT job_id FROM tasks WHERE lane = 'personal' AND job_id IS NOT NULL AND job_id != ''"
+            " ORDER BY updated_at DESC, rowid DESC LIMIT 1").fetchone()
+    finally:
+        conn.close()
+    return r["job_id"] if r else None

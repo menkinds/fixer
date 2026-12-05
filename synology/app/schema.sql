@@ -89,3 +89,14 @@ CREATE TABLE IF NOT EXISTS telegram_alerts (
     day       TEXT NOT NULL,
     sent_at   TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS usage_samples (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    observed_at TEXT NOT NULL,
+    job_id      TEXT,
+    five_util   REAL,
+    five_reset  INTEGER,
+    seven_util  REAL,
+    seven_reset INTEGER
+);
+CREATE INDEX IF NOT EXISTS usage_samples_at ON usage_samples (observed_at);

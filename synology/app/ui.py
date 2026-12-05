@@ -82,6 +82,12 @@ def home(request: Request):
     return _page(request, "home.html", lane=None)
 
 
+def _usage_view() -> dict | None:
+    from . import usage
+
+    return usage.view(usage.latest())
+
+
 @router.get("/{lane}", response_class=HTMLResponse)
 def lane_page(request: Request, lane: str):
     _lane(lane)
@@ -89,7 +95,7 @@ def lane_page(request: Request, lane: str):
     named = {s for s, _ in SECTIONS}
     groups = [(label, [t for t in tasks if t["status"] == s]) for s, label in SECTIONS]
     groups.append(("기타", [t for t in tasks if t["status"] not in named]))
-    return _page(request, "lane.html", lane=lane, groups=groups)
+    return _page(request, "lane.html", lane=lane, groups=groups, usage=_usage_view() if lane == "personal" else None)
 
 
 @router.get("/{lane}/new", response_class=HTMLResponse)
