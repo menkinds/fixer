@@ -1,5 +1,21 @@
 # README_CLAUDE (/save)
 
+## 이번 작업 (텔레그램 발신 알림 채널, 2026-12-05)
+- 한 일: 텔레그램 **발신 전용** 채널 추가. 웹훅 없음, 롱폴링 없음, HTTP 라우트 없음. Cloudflare Access/DNS 변경 없음(필요 없음). Dockerfile/docker-compose 변경 없음(이미지 재빌드 불필요).
+- 새 모듈 `synology/app/telegram.py`: `send(text, alert_key=None, *, api_base=None)` → `disabled|sent|duplicate|failed`, 절대 raise 안 함. `alert_escalated(task)` → 키 `escalated:{task_id}`. 표준 라이브러리 `urllib`만 사용. 테스트용 `telegram.API_BASE`(모듈 변수)와 `api_base` 인자. 새 env 키 없음.
+- 켜짐 조건: `FIXER_TELEGRAM_BOT_TOKEN`과 `FIXER_TELEGRAM_CHAT_ID`가 둘 다 trim 후 비어 있지 않을 때만. 아니면 네트워크 연결 0.
+- 중복 방지: 새 테이블 `telegram_alerts(alert_key PK, day, sent_at)` (schema.sql, `CREATE IF NOT EXISTS`라 옛 DB도 init_db에서 생성). 날짜는 Asia/Seoul. 전송 성공 뒤에만 기록(실패하면 같은 날 재시도 가능).
+- 호출 위치: `tachikoma.send_personal`(release_failed_send 뒤 escalated일 때), `scheduler.apply_job`/`poll_once`(retry, 404 한도, stale_send 뒤 escalated일 때). db.py는 텔레그램을 모름.
+- 비밀: `FIXER_TELEGRAM_CHAT_ID`를 PLAIN_KEYS에서 SECRET_KEYS로 옮김 → logging_setup과 `tachikoma._scrub`이 가림. 실패 시 로그에는 예외 타입만. 메시지는 레인·제목(80자)·task id·scrub한 노트(120자)만.
+- `.env.example`: 텔레그램 두 키의 주석만 바꿈(`optional` 포함, "unused in code" 삭제). 값은 비어 있음.
+- 테스트: 새 `tests/test_telegram.py`(꺼짐 4종, POST 본문, 같은 키 하루 1회/다음 날 재전송, 서울 자정 경계, 3회 실패 → 정확히 1 POST, 꺼짐이면 0 POST, 폴링 경로, 가짜 500 → escalated 유지 + 로그에 토큰/chat id 없음, 라우트 없음). `env -u PYTHONPATH pytest -q` (새 venv, `pip install -e "synology[dev]"`) → 129 passed.
+- 이 작업에 **없는 것**: 사용량·토큰 임계값 알림(`FIXER_USAGE_ALERT_PCT`, `FIXER_USAGE_ALERT_RATIO`는 여전히 미사용). 다음 작업이 `telegram.send(text, alert_key)`를 재사용한다.
+- 소유자 할 일: 텔레그램 봇을 만들고 `FIXER_TELEGRAM_BOT_TOKEN`, `FIXER_TELEGRAM_CHAT_ID`를 라이브 NAS `.env`에만 넣는다(채팅·git에 넣지 말 것). 그 뒤 컨테이너를 재생성한다(예: `bot-update-fixer`).
+- 미확인: GitHub Actions(pytest, docker-build) 결과(이 박스에서 못 봄), 실제 텔레그램 API 호출(가짜 서버로만 시험), 같은 날 두 프로세스가 동시에 보내는 경쟁(추정: 에스컬레이션은 한 번만 일어나므로 영향 작음).
+- 재현: `python3 -m venv v && v/bin/pip install -e "synology[dev]" && env -u PYTHONPATH v/bin/pytest -q tests/test_telegram.py`
+
+---
+
 ## 이번 작업 (구글 태스크 가져오기, 복사 전용, 2026-12-05)
 - 이 작업은 구글 태스크를 지우거나 고치지 않는다. FIXER로 복사만 한다. 삭제는 나중의 별도 작업(가져오기 보고서 확인 + 소유자 2차 OK 후).
 - 라이브 가져오기는 머지·배포 뒤에 Lucy가 `POST /api/import`로 실행한다. 이 작업은 가짜 fixture로만 시험했다. 구글 토큰, NAS `.env` 키, docker-compose/Dockerfile 변경은 없다(재빌드 불필요, 앱 코드는 `bot-update-fixer`로 배포).

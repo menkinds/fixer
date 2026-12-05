@@ -83,3 +83,9 @@ CREATE TABLE IF NOT EXISTS oauth_tokens (
     last_used_at TEXT,
     revoked_at   TEXT
 );
+
+CREATE TABLE IF NOT EXISTS telegram_alerts (
+    alert_key TEXT PRIMARY KEY,
+    day       TEXT NOT NULL,
+    sent_at   TEXT NOT NULL
+);
