@@ -1,5 +1,11 @@
 # README_CLAUDE (/save)
 
+## 이번 작업 (main 병합 충돌 해결, PR #21 이후, 2026-12-05)
+- 충돌 파일: `README_CLAUDE.md`만(내용 충돌). `synology/app/templates/task.html`은 자동 병합됨: #21 배지 클래스 `s-{{ task.status }}`와 #20 필드(`prompt`, `timeout_min`, `base`, 읽기 전용 `sent_prompt`) 둘 다 있음. `base.html`·`lane.html`은 main(#21) 그대로.
+- 해결: `origin/main`을 병합 커밋으로 합침(force push 없음). README는 양쪽 항목 모두 유지.
+- 전체 시험 결과: `env -u PYTHONPATH python3 -m pytest -q` → 172 passed (이전 head와 같은 수). `test_no_forbidden_perm_commands` 통과. push·CI 결과는 미확인(runner가 push).
+
+---
 ## 이번 작업 (CI 오탐 수정: 금지 명령어 문자열 검사, 2026-12-05)
 - 원인: `test_no_forbidden_perm_commands`가 추적 파일 전체에서 금지 토큰 두 개를 글자 그대로 찾음. `spec_template.md`와 `tests/test_spec_prompt.py`의 금지 문구가 걸림(오탐, 실제 실행 코드 없음).
 - 한 일: 두 파일의 문구를 "파일 권한 비트를 바꾸지 말 것 / 권한·소유자 변경 셸 명령을 쓰지 말 것"으로 바꿈. 토큰 없음. `test_no_prompt_fills_template`은 새 문구 `Do not change file permission bits`를 계속 확인함. `test_no_forbidden_perm_commands`는 안 건드림.
@@ -23,7 +29,16 @@
 
 ---
 
-## 이번 작업 (Lara 훅 구독 사용량 감시 + 텔레그램 임계값 알림, 2026-12-05)
+## 이번 작업 (Fixer UI 디자인 정리, 2026-12-05)
+- 한 일: 웹 UI를 다듬음. 디자인 시안 파일은 저장소에 없어서(요청에 첨부 없음) 직접 정함: CSS 변수 기반 라이트/다크(`prefers-color-scheme`), 고정 헤더 + 알약형 내비, 둥근 카드(hover), 상태 배지 색(`s-running/approved/done/failed/escalated`), 포커스 링, 홈 큰 버튼(아이콘 위). 아이콘은 기존 Lucide 인라인 SVG(`icons.py`) 그대로, 새 아이콘 없음.
+- 앱 안 "업데이트" 버튼 없음. 코드는 `synology/app/` 안에서만 변경. 동작·라우트·DB 변경 없음.
+- 바뀐 파일: `templates/base.html`(CSS 전체 교체), `templates/lane.html`·`task.html`(상태 배지 클래스).
+- 미확인: 실제 브라우저 화면 확인은 못 함(헤드리스). 시안이 따로 있으면 알려 주세요.
+
+## 이전 작업 (Lara 훅 구독 사용량 감시 + 텔레그램 임계값 알림, 2026-12-05)
+
+---
+## 이전 작업 (Lara 훅 구독 사용량 감시 + 텔레그램 임계값 알림, 2026-12-05)
 - 한 일: 기존 훅 job JSON의 `quota` 객체(`scheduler.fetch_job`이 이미 읽음)에서 사용량을 읽어 SQLite에 저장하고, 임계값을 넘으면 `telegram.send(text, alert_key)`로 알린다. **새 자격증명 없음**, 새 훅 엔드포인트 없음, 훅 POST 페이로드 변경 없음. Grok·Motoko 사용량은 이 작업에 **없음**(Grok Bot 사용량은 나중에 Lucy가 기록).
 - 새 모듈 `synology/app/usage.py`: `parse`(utilization = 사용 비율 0~1, 퍼센트 = ×100), `record`(10분 내 같은 값이면 건너뜀, 60일 지난 행 삭제), `baseline`(24시간 이상 지난 같은 창 샘플 중 utilization>0의 중앙값, 4개 미만이면 없음), `decide`, `observe`(절대 raise 안 함), `view`, `report_lines`. HTTP 없음.
 - 테이블 `usage_samples`(schema.sql, `CREATE IF NOT EXISTS`): 시각, job_id, five/seven util·resets_at. 비밀·프롬프트·메일 저장 안 함.
