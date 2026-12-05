@@ -98,24 +98,24 @@ def _failure_note(e: Exception) -> str:
     return _scrub(note)
 
 
-def send_personal(task: dict) -> None:
-    """Send one personal task to Lara. Never sends twice."""
+def send_personal(task: dict) -> bool:
+    """Send one personal task to Lara. Never sends twice. Return True when a job was sent."""
     task_id = task["id"]
     if not task["repo"]:
         db.set_dispatch(task_id, "blocked", "repo is missing")
         log.warning("task %s blocked: repo is missing", task_id)
-        return
+        return False
     secret = os.environ.get("FIXER_HOOK_SECRET", "")
     if not secret:
         log.warning("hook not called: FIXER_HOOK_SECRET is empty")
-        return
+        return False
     url = os.environ.get("FIXER_HOOK_URL", "") or DEFAULT_HOOK_URL
     prev = task["status"]
     try:
         claimed = db.claim_task(task_id, "lara", sending=True)
     except db.TaskError as e:
         log.info("task %s not sent: %s", task_id, e.message)
-        return
+        return False
     payload = {"repo": claimed["repo"], "prompt": build_prompt(claimed), "create_pr": True, "thread": task_id}
     try:
         job_id = _post_hook(url, secret, payload)
@@ -123,9 +123,10 @@ def send_personal(task: dict) -> None:
         after = db.release_failed_send(task_id, prev, _failure_note(e))
         log.warning("task %s send failed (%s); retry_count=%s status=%s", task_id, type(e).__name__,
                     after["retry_count"], after["status"])
-        return
+        return False
     db.mark_sent(task_id, job_id)
     log.info("task %s sent to lara job_id=%s", task_id, job_id or "none")
+    return True
 
 
 def send_company(task: dict) -> None:
@@ -139,20 +140,29 @@ def send_company(task: dict) -> None:
 
 def run_pass() -> int:
     """One pass over eligible tasks. Return how many tasks it touched."""
-    dispatch = load_settings().dispatch
+    settings = load_settings()
+    dispatch = settings.dispatch
     touched = 0
     with _pass_lock:
         for lane, sender in (("personal", send_personal), ("company", send_company)):
+            # Send at most (max_concurrent - running) tasks per pass in one lane.
+            free = settings.max_concurrent - sum(1 for t in db.list_tasks(lane) if t["status"] == "running")
             for task in db.list_eligible(lane):  # each list reads one lane only
                 if not dispatch:
-                    if task["dispatch_status"] != "shadow":
+                    if task["dispatch_status"] not in ("shadow", "waiting_limit"):
                         db.set_dispatch(task["id"], "shadow", "FIXER_DISPATCH=0: would send")
                         log.info("shadow: task %s would be sent (FIXER_DISPATCH=0)", task["id"])
                         touched += 1
                     continue
-                if task["dispatch_status"] == "stubbed" and lane == "company":
+                if lane == "company":
+                    if task["dispatch_status"] != "stubbed":
+                        sender(task)
+                        touched += 1
                     continue
-                sender(task)
+                if task["repo"] and free <= 0:
+                    continue
+                if sender(task):
+                    free -= 1
                 touched += 1
     return touched
 

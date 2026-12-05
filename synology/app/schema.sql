@@ -20,7 +20,9 @@ CREATE TABLE IF NOT EXISTS tasks (
     retry_count     INTEGER NOT NULL DEFAULT 0,
     claimed_by      TEXT,
     pr_url          TEXT,
-    result_note     TEXT
+    result_note     TEXT,
+    next_attempt_at TEXT,
+    resume_status   TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_tasks_lane_status ON tasks (lane, status);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_tasks_source_key ON tasks (source_key) WHERE source_key IS NOT NULL;
