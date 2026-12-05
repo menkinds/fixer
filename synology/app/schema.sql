@@ -6,7 +6,7 @@ CREATE TABLE IF NOT EXISTS tasks (
     body       TEXT,
     status     TEXT NOT NULL DEFAULT 'new' CHECK (status IN (
         'new', 'held', 'prep', 'approved', 'queued', 'running',
-        'done', 'failed', 'escalated', 'closed', 'archived')),
+        'done', 'failed', 'escalated', 'closed', 'archived', 'needs_answer')),
     triage     TEXT CHECK (triage IS NULL OR triage IN ('now', 'later', 'prep')),
     source_key TEXT,
     created_at TEXT NOT NULL,
@@ -23,7 +23,12 @@ CREATE TABLE IF NOT EXISTS tasks (
     result_note     TEXT,
     next_attempt_at TEXT,
     resume_status   TEXT,
-    due             TEXT
+    due             TEXT,
+    timeout_min     INTEGER,
+    base            TEXT,
+    sent_prompt     TEXT,
+    job_branch      TEXT,
+    job_result      TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_tasks_lane_status ON tasks (lane, status);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_tasks_source_key ON tasks (source_key) WHERE source_key IS NOT NULL;
@@ -47,6 +52,22 @@ CREATE TABLE IF NOT EXISTS opinions (
     body       TEXT NOT NULL,
     created_at TEXT NOT NULL
 );
+
+-- Questions that Lara wrote under `## 질문` when a hook job ended. Lucy answers them through MCP.
+CREATE TABLE IF NOT EXISTS questions (
+    id               TEXT PRIMARY KEY,
+    task_id          TEXT NOT NULL REFERENCES tasks (id),
+    job_id           TEXT,
+    pr_url           TEXT,
+    text             TEXT NOT NULL,
+    created_at       TEXT NOT NULL,
+    status           TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'answered', 'escalated')),
+    answer           TEXT,
+    answered_at      TEXT,
+    follow_up_job_id TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_questions_status ON questions (status, created_at);
+CREATE INDEX IF NOT EXISTS idx_questions_task ON questions (task_id);
 
 -- OAuth connector. Tokens, codes, and requests are stored as SHA-256 hashes or random ids. No raw token.
 CREATE TABLE IF NOT EXISTS oauth_clients (

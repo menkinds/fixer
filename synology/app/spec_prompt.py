@@ -18,6 +18,7 @@ log = get_logger("fixer.spec")
 
 TEMPLATE = Path(__file__).with_name("spec_template.md")
 SAVE_HEADING = "## Save before you finish (required, every job)"
+QUESTIONS_HEADING = "## 질문"
 DEFAULT_BASE = "main"
 LLM_TIMEOUT = 40.0
 _LLM_SYSTEM = (
@@ -52,6 +53,64 @@ def ensure_save_section(text: str) -> str:
     if has_save_section(text):
         return text
     return text.rstrip() + "\n\n" + save_section() + "\n"
+
+
+_QUESTIONS_RE = re.compile(r"^[ \t]*##[ \t]*질문[ \t]*$", re.M)
+
+
+def questions_section() -> str:
+    """The `## 질문` section, cut from the template (heading up to the next `## ` heading or the end)."""
+    text = _template()
+    start = text.index("\n" + QUESTIONS_HEADING) + 1
+    nxt = text.find("\n## ", start + len(QUESTIONS_HEADING))
+    return text[start:nxt if nxt != -1 else len(text)].strip()
+
+
+def has_questions_section(text: str) -> bool:
+    return _QUESTIONS_RE.search(text) is not None
+
+
+def ensure_questions_section(text: str) -> str:
+    """Append the `## 질문` section once. Return the text unchanged when it already has one."""
+    if has_questions_section(text):
+        return text
+    return text.rstrip() + "\n\n" + questions_section() + "\n"
+
+
+def finalize(text: str) -> str:
+    """Every outgoing spec: the Save section first, then the question section."""
+    return ensure_questions_section(ensure_save_section(text))
+
+
+def standard_rules() -> str:
+    text = _template()
+    start = text.index("## Standard rules")
+    return text[start:text.index("\n## ", start + 5)].strip()
+
+
+def build_follow_up(task: dict, answered: list[dict], branch: str | None) -> str:
+    """Prompt for a follow-up job on the same branch and pull request. `answered` holds question/answer pairs."""
+    repo, pr = task.get("repo") or "not set", task.get("pr_url") or "not recorded"
+    where = (f"Branch: `{branch}`." if branch else
+             "The branch name is unknown. Find the branch of the pull request above and work on that branch.")
+    qa = []
+    for i, q in enumerate(answered, 1):
+        qa.append(f"### Question {i}\n{q['text']}\n\nAnswer:\n{q['answer']}")
+    out = [
+        f"# Follow-up: {task['title'].strip()} ({repo})",
+        "Write this report in ASD-STE100 Simplified Technical English. Short sentences. Active voice.",
+        "## Context",
+        f"This is a follow-up job for the same FIXER task. Repository: `{repo}`. Pull request: {pr}. {where}",
+        "An earlier job asked questions and stopped. The owner side answered them below.",
+        "## Answers\n" + ("\n\n".join(qa) or "No answers recorded."),
+        "## Requirements\n"
+        "1. Continue the work on the same branch and the same pull request.\n"
+        "2. Do not open a second pull request. Do not start a new branch.\n"
+        "3. Use the answers above. Finish the work that the questions blocked.\n"
+        "4. Add tests and run them.",
+        standard_rules(),
+    ]
+    return finalize("\n\n".join(out))
 
 
 _CHECK = re.compile(r"^\s*[-*]\s*\[[ xX]\]\s*(.+)$")
@@ -122,8 +181,8 @@ def llm_expand(filled: str) -> str | None:
 def build_spec(task: dict, base: str = DEFAULT_BASE) -> str:
     """Return the final spec for one send (not scrubbed). Reuses `sent_prompt` when it exists."""
     if task.get("sent_prompt"):
-        return ensure_save_section(task["sent_prompt"])
+        return finalize(task["sent_prompt"])
     if task.get("prompt") and task["prompt"].strip():
-        return ensure_save_section(task["prompt"])
+        return finalize(task["prompt"])
     filled = fill_template(task, base)
-    return ensure_save_section(llm_expand(filled) or filled)
+    return finalize(llm_expand(filled) or filled)

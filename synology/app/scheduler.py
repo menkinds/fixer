@@ -14,7 +14,7 @@ import urllib.error
 import urllib.request
 from urllib.parse import urlsplit
 
-from . import db, tachikoma, telegram, usage
+from . import db, questions, tachikoma, telegram, usage
 from .config import Settings, load_settings
 from .logging_setup import get_logger
 
@@ -102,20 +102,38 @@ def _alert_if_escalated(task: dict | None) -> None:
         telegram.alert_escalated(task)
 
 
+_PARSE_KEYS = ("summary", "error", "result", "report", "output", "message")
+
+
+def job_text(data: dict) -> str:
+    """Join the text fields of a job object (no secret). Used to find the `## 질문` section."""
+    parts = [v for k in _PARSE_KEYS if isinstance(v := data.get(k), str) and v.strip()]
+    return tachikoma._scrub("\n\n".join(parts))
+
+
 def apply_job(task: dict, data: dict, settings: Settings) -> str:
     """Map one hook job to a task change. Return a short word for logs and tests."""
     tid, jid = task["id"], task["job_id"]
     status = _text(data, "status")
     pr_url = data.get("pr_url") if isinstance(data.get("pr_url"), str) else None
     error, summary = _short(_text(data, "error")), _short(_text(data, "summary"))
+    branch = data.get("branch") if isinstance(data.get("branch"), str) and db._BASE.match(data["branch"]) else None
+    ended = status in ("done", "failed", "timeout", "cancelled")
+    limit = status == "failed" and is_usage_limit(data)
+    if ended and not limit:
+        found = questions.parse_questions(job_text(data))  # parse the full text, before the 500-character cut
+        if found:
+            db.apply_poll(tid, jid, "questions", pr_url=pr_url, note=summary or error or None, branch=branch,
+                          job_result="done" if status == "done" else "failed", questions=found)
+            return "questions"
     if status == "done":
-        db.apply_poll(tid, jid, "done", pr_url=pr_url, note=summary or None)
+        db.apply_poll(tid, jid, "done", pr_url=pr_url, note=summary or None, branch=branch)
         return "done"
     if status in ("timeout", "cancelled"):
-        db.apply_poll(tid, jid, "failed", pr_url=pr_url, note=error or f"hook job {status}")
+        db.apply_poll(tid, jid, "failed", pr_url=pr_url, note=error or f"hook job {status}", branch=branch)
         return "failed"
     if status == "failed":
-        if is_usage_limit(data):
+        if limit:
             db.apply_poll(tid, jid, "limit", note=error or summary,
                           next_at=limit_reset_at(data, settings.limit_fallback_seconds))
             return "limit"

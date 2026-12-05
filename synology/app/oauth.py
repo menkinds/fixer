@@ -28,7 +28,7 @@ log = get_logger("fixer.oauth")
 router = APIRouter()
 
 SCOPES = ("read", "write")
-READ_TOOLS = ("list_tasks", "get_task")
+READ_TOOLS = ("list_tasks", "get_task", "list_questions")
 TOKEN_DAYS = 90
 REQUEST_MINUTES = 10
 CODE_MINUTES = 10

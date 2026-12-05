@@ -33,11 +33,12 @@ LANE_ICON = {"personal": "user", "company": "building-2"}
 STATUS_LABEL = {
     "new": "인박스", "held": "보류", "prep": "준비", "approved": "승인됨", "queued": "대기",
     "running": "실행 중", "done": "완료", "failed": "실패", "escalated": "상위 전달",
-    "closed": "종료", "archived": "보관",
+    "closed": "종료", "archived": "보관", "needs_answer": "답변 대기",
 }
 TRIAGE_CHOICES = [("", "미정"), ("now", "바로"), ("later", "나중"), ("prep", "준비 필요")]
 # Sections of the list page. Statuses not named here go to "기타".
-SECTIONS = [("new", "인박스"), ("held", "보류"), ("prep", "준비"), ("approved", "승인됨"), ("archived", "보관")]
+SECTIONS = [("new", "인박스"), ("held", "보류"), ("prep", "준비"), ("approved", "승인됨"),
+            ("needs_answer", "답변 대기"), ("archived", "보관")]
 
 PRIORITY_TABS = [("", "전체"), ("now", "바로"), ("later", "나중"), ("prep", "준비 필요"), ("none", "미정")]
 PRIORITY_TABS_KEYS = {k for k, _ in PRIORITY_TABS}
@@ -90,6 +91,13 @@ def _usage_view() -> dict | None:
     from . import usage
 
     return usage.view(usage.latest())
+
+
+@router.get("/questions", response_class=HTMLResponse)
+def questions_page(request: Request):
+    """Open questions from Lara, newest first. Read only. Lucy answers through MCP."""
+    return _page(request, "questions.html", lane=None, active="questions",
+                 questions=db.list_questions("open"))
 
 
 @router.get("/{lane}", response_class=HTMLResponse)
