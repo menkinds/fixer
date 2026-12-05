@@ -1,5 +1,20 @@
 # README_CLAUDE (/save)
 
+## 이번 작업 (Lara 훅 구독 사용량 감시 + 텔레그램 임계값 알림, 2026-12-05)
+- 한 일: 기존 훅 job JSON의 `quota` 객체(`scheduler.fetch_job`이 이미 읽음)에서 사용량을 읽어 SQLite에 저장하고, 임계값을 넘으면 `telegram.send(text, alert_key)`로 알린다. **새 자격증명 없음**, 새 훅 엔드포인트 없음, 훅 POST 페이로드 변경 없음. Grok·Motoko 사용량은 이 작업에 **없음**(Grok Bot 사용량은 나중에 Lucy가 기록).
+- 새 모듈 `synology/app/usage.py`: `parse`(utilization = 사용 비율 0~1, 퍼센트 = ×100), `record`(10분 내 같은 값이면 건너뜀, 60일 지난 행 삭제), `baseline`(24시간 이상 지난 같은 창 샘플 중 utilization>0의 중앙값, 4개 미만이면 없음), `decide`, `observe`(절대 raise 안 함), `view`, `report_lines`. HTTP 없음.
+- 테이블 `usage_samples`(schema.sql, `CREATE IF NOT EXISTS`): 시각, job_id, five/seven util·resets_at. 비밀·프롬프트·메일 저장 안 함.
+- 알림 키: `usage:seven_day:pct`(주간 사용률 ≥ `FIXER_USAGE_ALERT_PCT`, 첫 샘플부터 동작), `usage:seven_day:ratio`, `usage:five_hour:ratio`(현재 ≥ `FIXER_USAGE_ALERT_RATIO` × 기준값, 기준값 ≥ 0.05, 샘플 ≥ 4). 하루 1회 중복 방지는 기존 telegram 규칙 그대로. 텔레그램이 꺼져도 샘플은 저장.
+- 관찰 위치: `scheduler.poll_once`가 job GET 200 + quota를 받을 때마다 `usage.observe`(상태가 wait여도). `scheduler.tick`에서 그 tick에 관찰이 없으면 `observe_idle`이 `db.latest_personal_job_id()`(done/failed 포함)를 GET해서 quota만 읽음(task 변경 없음). job id가 없으면 아무것도 안 함. 스케줄러가 꺼져 있으면 폴링 없음.
+- CLI `fixer usage`: 저장된 최신 샘플, 임계값, 각 알림의 would fire/quiet 출력. 네트워크·텔레그램 호출 없음. 샘플 없으면 `usage: no sample yet`, 종료 0. 설정이 잘못되면 `fixer check` 출력과 종료 1.
+- 웹: `/personal`에만 읽기 전용 한 줄(Lucide `gauge`, 5시간·7일 %와 KST 리셋). `/company`에는 없음. 버튼 없음.
+- `.env.example`: `FIXER_USAGE_ALERT_PCT`/`_RATIO` 주석만 바꿈(`optional` 포함, "unused in code" 삭제). 값 80, 2 그대로. Dockerfile/compose 변경 없음(재빌드 불필요). Cloudflare Access 변경 없음. 새 env 키 없음(기본 80/2).
+- 테스트: 새 `tests/test_usage.py` 12개. `env -u PYTHONPATH python3 -m pytest -q` → 141 passed(이전 129).
+- 소유자 할 일: 다른 임계값을 원하면 라이브 NAS `.env`의 `FIXER_USAGE_ALERT_PCT`/`_RATIO`를 고치고 컨테이너 재생성. 텔레그램 키는 이미 `.env`에 있음(채팅에 붙이지 말 것).
+- 미확인: GitHub Actions(pytest, docker-build) 결과(이 박스에서 못 봄), 실제 훅 quota가 오래된 job에서도 최신 값인지(추정: 계정 단위라 최신일 것), 깨끗한 새 venv 설치 실행은 안 함(현재 환경 python3 -m pytest로 실행).
+- 재현: `python3 -m venv v && v/bin/pip install -e "synology[dev]" && env -u PYTHONPATH v/bin/pytest -q tests/test_usage.py`
+
+---
 ## 이번 작업 (텔레그램 발신 알림 채널, 2026-12-05)
 - 한 일: 텔레그램 **발신 전용** 채널 추가. 웹훅 없음, 롱폴링 없음, HTTP 라우트 없음. Cloudflare Access/DNS 변경 없음(필요 없음). Dockerfile/docker-compose 변경 없음(이미지 재빌드 불필요).
 - 새 모듈 `synology/app/telegram.py`: `send(text, alert_key=None, *, api_base=None)` → `disabled|sent|duplicate|failed`, 절대 raise 안 함. `alert_escalated(task)` → 키 `escalated:{task_id}`. 표준 라이브러리 `urllib`만 사용. 테스트용 `telegram.API_BASE`(모듈 변수)와 `api_base` 인자. 새 env 키 없음.

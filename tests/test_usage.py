@@ -1,0 +1,161 @@
+import logging
+import sqlite3
+
+import pytest
+
+from app import cli, db, scheduler, telegram, usage
+from app.config import load_settings
+from tests.test_mcp_dispatch import HOOK_SECRET, client, env, hook, make, row  # noqa: F401
+from tests.test_scheduler import on, sent  # noqa: F401
+from tests.test_telegram import CHAT, TOKEN, tg  # noqa: F401
+
+RESET7 = 1796752800  # 2026-12-09 03:00 KST... checked by text below via kst()
+
+
+def job(seven, five=0.1, status="running"):
+    return {"status": status, "quota": {"status": "allowed", "five_hour": {"utilization": five, "resets_at": 1796437800},
+                                        "seven_day": {"utilization": seven, "resets_at": RESET7}}}
+
+
+@pytest.fixture
+def tgon(monkeypatch, tg):  # noqa: F811
+    monkeypatch.setenv("FIXER_TELEGRAM_BOT_TOKEN", TOKEN)
+    monkeypatch.setenv("FIXER_TELEGRAM_CHAT_ID", CHAT)
+    return tg
+
+
+def observe(hook, jid, data):
+    hook.jobs[jid] = (200, data)
+    return scheduler.poll_once()
+
+
+def keys(tg):
+    return [c["body"]["text"] for c in tg.calls]
+
+
+def add_old(env, window, values, hours=30):
+    col = "seven_util" if window == "seven_day" else "five_util"
+    c = sqlite3.connect(env / "fixer.db")
+    for i, v in enumerate(values):
+        t = db.ts_after(-3600 * (hours + i))
+        c.execute(f"INSERT INTO usage_samples (observed_at, {col}) VALUES (?, ?)", (t, v))
+    c.commit()
+    c.close()
+
+
+def test_pct_alert_once_per_day(client, env, hook, on, tgon):
+    sent(client, env, hook, on)
+    observe(hook, "job-1", job(0.82))
+    assert len(tgon.calls) == 1
+    text = tgon.calls[0]["body"]["text"]
+    assert "82%" in text and "80%" in text and "KST" in text and "리셋" in text
+    observe(hook, "job-1", job(0.83))
+    assert len(tgon.calls) == 1
+    c = sqlite3.connect(env / "fixer.db")
+    assert c.execute("SELECT alert_key FROM telegram_alerts").fetchall() == [("usage:seven_day:pct",)]
+
+
+def test_below_threshold_silent(client, env, hook, on, tgon):
+    sent(client, env, hook, on)
+    observe(hook, "job-1", job(0.79))
+    assert tgon.calls == []
+    assert usage.latest()["seven_util"] == 0.79
+
+
+def test_ratio_needs_four_old_samples(client, env, hook, on, tgon):
+    sent(client, env, hook, on)
+    add_old(env, "seven_day", [0.2, 0.2, 0.2])
+    observe(hook, "job-1", job(0.40))
+    assert tgon.calls == []
+    add_old(env, "seven_day", [0.2], hours=60)
+    observe(hook, "job-1", job(0.41))
+    assert len(tgon.calls) == 1
+    assert "평소" in tgon.calls[0]["body"]["text"]
+    observe(hook, "job-1", job(0.42))
+    assert len(tgon.calls) == 1  # same key, same day
+
+
+def test_ratio_ignores_small_baseline_and_recent(client, env, hook, on, tgon):
+    sent(client, env, hook, on)
+    add_old(env, "seven_day", [0.02] * 5)
+    observe(hook, "job-1", job(0.30, five=0.01))
+    assert tgon.calls == []
+    add_old(env, "five_hour", [0.2] * 4, hours=1)  # too recent
+    observe(hook, "job-1", job(0.30, five=0.9))
+    assert tgon.calls == []
+
+
+def test_telegram_off_still_stores(client, env, hook, on, tg, monkeypatch):  # noqa: F811
+    monkeypatch.setenv("FIXER_TELEGRAM_BOT_TOKEN", "")
+    monkeypatch.setenv("FIXER_TELEGRAM_CHAT_ID", "")
+    sent(client, env, hook, on)
+    observe(hook, "job-1", job(0.9))
+    assert tg.calls == [] and usage.latest()["seven_util"] == 0.9
+
+
+def test_idle_tick_reads_recent_job_without_changing_task(client, env, hook, on, tgon):
+    tid = sent(client, env, hook, on)
+    hook.jobs["job-1"] = (200, {"status": "done", "pr_url": "https://github.com/menkinds/fixer/pull/1"})
+    scheduler.poll_once()
+    before = row(env, tid)
+    n = len(hook.get_calls)
+    hook.jobs["job-1"] = (200, job(0.5, status="done"))
+    scheduler.tick()
+    assert len(hook.get_calls) == n + 1 and hook.get_calls[-1]["path"] == "/api/jobs/job-1"
+    assert usage.latest()["seven_util"] == 0.5
+    assert row(env, tid) == before
+
+
+def test_idle_tick_without_job_does_nothing(client, env, hook, on):
+    scheduler.tick()
+    assert hook.get_calls == [] and usage.latest() is None
+
+
+def test_same_sample_skipped_within_10_min(client, env, hook, on):
+    sent(client, env, hook, on)
+    observe(hook, "job-1", job(0.3))
+    observe(hook, "job-1", job(0.3))
+    c = sqlite3.connect(env / "fixer.db")
+    assert c.execute("SELECT COUNT(*) FROM usage_samples").fetchone()[0] == 1
+
+
+def test_bad_quota_ignored(client, env, hook, on):
+    sent(client, env, hook, on)
+    observe(hook, "job-1", {"status": "running", "quota": {"seven_day": {"utilization": "x"}, "five_hour": []}})
+    assert usage.latest() is None
+
+
+def test_logs_have_no_secrets(client, env, hook, on, tgon, caplog):
+    caplog.set_level(logging.DEBUG)
+    sent(client, env, hook, on)
+    observe(hook, "job-1", job(0.95))
+    scheduler.tick()
+    log_text = caplog.text
+    for secret in (HOOK_SECRET, TOKEN, CHAT):
+        assert secret not in log_text
+        assert all(secret not in t for t in keys(tgon))
+
+
+def test_cli_usage(client, env, hook, on, capsys, tgon):
+    assert cli.main(["usage"]) == 0
+    assert "no sample yet" in capsys.readouterr().out
+    sent(client, env, hook, on)
+    observe(hook, "job-1", job(0.82, five=0.19))
+    n = len(tgon.calls)
+    assert cli.main(["usage"]) == 0
+    out = capsys.readouterr().out
+    assert "82%" in out and "19%" in out and "KST" in out and "usage:seven_day:pct would fire" in out
+    for secret in (HOOK_SECRET, TOKEN, CHAT):
+        assert secret not in out
+    assert len(tgon.calls) == n
+
+
+def test_page_usage_line(client, env, hook, on):
+    assert "data-lucide=\"gauge\"" not in client.get("/personal").text
+    sent(client, env, hook, on)
+    observe(hook, "job-1", job(0.55, five=0.19))
+    p = client.get("/personal").text
+    assert "19%" in p and "55%" in p and 'data-lucide="gauge"' in p and "KST" in p
+    c = client.get("/company").text
+    assert "gauge" not in c and "사용량" not in c
+    assert "<button" not in p.split("사용량")[1].split("</p>")[0]

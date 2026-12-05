@@ -44,6 +44,18 @@ def oauth_revoke(token_id: str) -> int:
     return 1
 
 
+def usage_cmd() -> int:
+    """Print the latest stored usage sample, thresholds, and alert state. No network, no secrets."""
+    bad = config.validate()
+    if bad:
+        return check()
+    from . import usage
+
+    for line in usage.report_lines():
+        print(line)
+    return 0
+
+
 def import_cmd(args: list[str]) -> int:
     """fixer import [--dry-run] [--report PATH] FILE. Copy a Google Tasks snapshot. Print a JSON report."""
     import json
@@ -84,7 +96,7 @@ def import_cmd(args: list[str]) -> int:
 
 
 USAGE = ("usage: fixer check | fixer serve | fixer oauth-list | fixer oauth-revoke <id>"
-         " | fixer import [--dry-run] [--report PATH] FILE")
+         " | fixer import [--dry-run] [--report PATH] FILE | fixer usage")
 
 
 def _usage() -> int:
@@ -102,6 +114,8 @@ def main(argv: list[str] | None = None) -> int:
         return oauth_list()
     if len(args) == 2 and args[0] == "oauth-revoke":
         return oauth_revoke(args[1])
+    if args == ["usage"]:
+        return usage_cmd()
     if args and args[0] == "import":
         return import_cmd(args[1:])
     return _usage()
