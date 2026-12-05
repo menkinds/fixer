@@ -1,5 +1,23 @@
 # README_CLAUDE (/save)
 
+## 이번 작업 (구글 태스크 가져오기, 복사 전용, 2026-12-05)
+- 이 작업은 구글 태스크를 지우거나 고치지 않는다. FIXER로 복사만 한다. 삭제는 나중의 별도 작업(가져오기 보고서 확인 + 소유자 2차 OK 후).
+- 라이브 가져오기는 머지·배포 뒤에 Lucy가 `POST /api/import`로 실행한다. 이 작업은 가짜 fixture로만 시험했다. 구글 토큰, NAS `.env` 키, docker-compose/Dockerfile 변경은 없다(재빌드 불필요, 앱 코드는 `bot-update-fixer`로 배포).
+- 새 모듈 `synology/app/gtasks_import.py`: `build_report(data, dry_run)`. 모양 두 가지(canonical `lists[].tasks[]`, API `items[].items[]`, 최상위 배열) 허용.
+- 매핑: 목록 `menkinds/*`(대소문자 무시, trim) → personal, `HALO` → company, 나머지는 건너뜀(`skipped_unknown_list`). `completed` → `archived`, 그 외 → `new` + triage NULL. triage는 절대 안 정함(`is_eligible` false, 전송 안 됨).
+- `source_key`=`gtasks:{id}`. 재실행은 기존 행을 안 고침(`already`), 제목이 다르면 `title_differs`. 같은 제목 + source_key 없음은 새로 넣고 `title_collisions`에 적음. deleted/빈 id/빈 title은 건너뜀. 노트 없으면 body NULL + `missing_notes`. `due`는 ISO면 원문 저장, 아니면 NULL. updated/created가 ISO면 created_at으로 사용.
+- 스키마: `tasks.due TEXT`(schema.sql + `db.NEW_COLUMNS`), `_row()`에 `source_key`, `due` 추가.
+- CLI: `fixer import [--dry-run] [--report PATH] FILE` (stdout = JSON 보고서). 종료 코드 0 / 파일 없음·JSON 오류 1 / 인자 오류 2.
+- API: `POST /api/import` (두 레인 토큰=Lucy만; Lara/Motoko 403, 쓰기 없음). 본문은 스냅샷 그대로 또는 `{"dry_run":true,"data":{...}}`. 모양 오류는 400. `tachikoma.kick()` 호출 안 함. MCP 변경 없음.
+- UI: lane 페이지에 `보관` 섹션(archive 아이콘, `archived`는 더 이상 "기타"가 아님). 상세 페이지에 기한(KST) 표시.
+- 결정: 가져오기는 한 `BEGIN IMMEDIATE` 트랜잭션. dry-run은 쓰기 없이 같은 보고서. parent는 평면으로 가져오고 `parent_tasks`에 기록.
+- 테스트: `env -u PYTHONPATH pytest -q` (새 venv, `pip install -e "synology[dev]"`) → 114 passed. 새 `tests/test_gtasks_import.py` + `tests/fixtures/*.json`. 훅 서버 0 요청, `run_pass()`도 전송 안 함을 확인.
+- 미확인: GitHub Actions(pytest, docker-build) 결과(이 박스에서 못 봄), 브라우저 렌더, docker build 로컬 미실행.
+- 다음: 머지 + 배포 후 Lucy가 GBrain `list_tasks`로 스냅샷을 만들어 `/api/import`(먼저 dry_run) 실행하고 실제 목록의 확인 보고서를 만든다.
+- 재현: `python3 -m venv v && v/bin/pip install -e "synology[dev]" && env -u PYTHONPATH v/bin/pytest -q tests/test_gtasks_import.py`
+
+---
+
 ## 이번 작업 (CI 수집 오류 수정: tests/__init__.py, 2026-12-05)
 - 원인: `tests/test_scheduler.py:12`가 `from tests.test_mcp_dispatch import ...`를 씀. `tests/`에 `__init__.py`가 없어서 맨 `pytest`(CI)는 `tests` 패키지를 못 찾음. `python3 -m pytest`는 cwd가 sys.path에 들어가서 로컬에서는 통과했음.
 - 변경: 빈 `tests/__init__.py` 추가. 이것만. 테스트 코드와 앱 코드는 그대로.

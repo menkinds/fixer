@@ -4,7 +4,7 @@
 <h1>{{ icon(LANE_ICON[lane]) }} {{ LANE_LABEL[lane] }} · 인박스</h1>
 <a class="btn" href="/{{ lane }}/new">{{ icon('plus') }} 새 작업</a>
 {% for label, items in groups %}{% if items or label == '인박스' %}
-<h2>{% if label == '인박스' %}{{ icon('inbox') }} {% endif %}{{ label }} ({{ items|length }})</h2>
+<h2>{% if label == '인박스' %}{{ icon('inbox') }} {% elif label == '보관' %}{{ icon('archive') }} {% endif %}{{ label }} ({{ items|length }})</h2>
 {% for t in items %}
 <div class="card"><a href="/{{ lane }}/tasks/{{ t.id }}">
   {{ t.title }}

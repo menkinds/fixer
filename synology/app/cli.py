@@ -44,6 +44,54 @@ def oauth_revoke(token_id: str) -> int:
     return 1
 
 
+def import_cmd(args: list[str]) -> int:
+    """fixer import [--dry-run] [--report PATH] FILE. Copy a Google Tasks snapshot. Print a JSON report."""
+    import json
+
+    dry, report_path, files, i = False, None, [], 0
+    while i < len(args):
+        if args[i] == "--dry-run":
+            dry = True
+        elif args[i] == "--report" and i + 1 < len(args):
+            report_path = args[i + 1]
+            i += 1
+        elif args[i].startswith("--"):
+            return _usage()
+        else:
+            files.append(args[i])
+        i += 1
+    if len(files) != 1:
+        return _usage()
+    from . import gtasks_import
+
+    try:
+        with open(files[0], encoding="utf-8") as f:
+            data = json.load(f)
+        report = gtasks_import.build_report(data, dry)
+    except (OSError, ValueError) as e:  # missing file, bad JSON, bad shape
+        print(f"import failed: {type(e).__name__}", file=sys.stderr)
+        return 1
+    text = json.dumps(report, ensure_ascii=False, indent=2)
+    print(text)
+    if report_path:
+        try:
+            with open(report_path, "w", encoding="utf-8") as f:
+                f.write(text + "\n")
+        except OSError:
+            print("cannot write report file", file=sys.stderr)
+            return 1
+    return 0
+
+
+USAGE = ("usage: fixer check | fixer serve | fixer oauth-list | fixer oauth-revoke <id>"
+         " | fixer import [--dry-run] [--report PATH] FILE")
+
+
+def _usage() -> int:
+    print(USAGE, file=sys.stderr)
+    return 2
+
+
 def main(argv: list[str] | None = None) -> int:
     args = sys.argv[1:] if argv is None else argv
     if args == ["check"]:
@@ -54,8 +102,9 @@ def main(argv: list[str] | None = None) -> int:
         return oauth_list()
     if len(args) == 2 and args[0] == "oauth-revoke":
         return oauth_revoke(args[1])
-    print("usage: fixer check | fixer serve | fixer oauth-list | fixer oauth-revoke <id>", file=sys.stderr)
-    return 2
+    if args and args[0] == "import":
+        return import_cmd(args[1:])
+    return _usage()
 
 
 if __name__ == "__main__":
