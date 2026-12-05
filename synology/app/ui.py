@@ -3,6 +3,7 @@
 Every route has the lane in the URL. A route never reads or writes another lane.
 """
 
+from datetime import timedelta, timezone
 from pathlib import Path
 
 from fastapi import APIRouter, Form, HTTPException, Request
@@ -15,6 +16,17 @@ from .icons import icon
 
 templates = Jinja2Templates(directory=str(Path(__file__).with_name("templates")))
 templates.env.globals["icon"] = icon
+
+
+def kst(ts: str | None) -> str:
+    """UTC ISO time as `MM-DD HH:MM KST`."""
+    dt = db.parse_ts(ts)
+    if dt is None:
+        return ""
+    return dt.astimezone(timezone(timedelta(hours=9))).strftime("%m-%d %H:%M KST")
+
+
+templates.env.filters["kst"] = kst
 
 LANE_LABEL = {"personal": "개인", "company": "회사"}
 LANE_ICON = {"personal": "user", "company": "building-2"}

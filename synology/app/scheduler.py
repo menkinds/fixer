@@ -1,8 +1,189 @@
-"""No-op scheduler stub. Step 1 never starts dispatch or wake calls."""
+"""Scheduler: polls hook jobs that Tachikoma sent, and resumes work after a usage limit.
 
-from .config import Settings
+FIXER_ENABLED=0 (default): `start` does nothing. No loop, no poll.
+FIXER_ENABLED=1: one thread ticks every FIXER_SCHEDULER_INTERVAL seconds.
+Each tick (a) polls the hook for personal tasks that wait for a result, then
+(b) when FIXER_DISPATCH=1, runs a Tachikoma pass so due tasks are sent again.
+Company tasks are never polled or sent here.
+"""
+
+import json
+import os
+import threading
+import urllib.error
+import urllib.request
+from urllib.parse import urlsplit
+
+from . import db, tachikoma
+from .config import Settings, load_settings
+from .logging_setup import get_logger
+
+log = get_logger("fixer.scheduler")
+
+STALE_SEND_SECONDS = 60
+NOT_FOUND_LIMIT = 3
+_not_found: dict[tuple[str, str], int] = {}  # (task id, job id) -> consecutive 404 count
+_tick_lock = threading.Lock()
+_stop = threading.Event()
+_thread: threading.Thread | None = None
+
+
+def job_url(job_id: str) -> str:
+    """Status URL on the hook origin. FIXER_HOOK_URL gives the origin, else the default hook."""
+    parts = urlsplit(os.environ.get("FIXER_HOOK_URL", "") or tachikoma.DEFAULT_HOOK_URL)
+    return f"{parts.scheme}://{parts.netloc}/api/jobs/{job_id}"
+
+
+def fetch_job(job_id: str) -> tuple[int, dict | None]:
+    """GET the job. Return (http status, JSON dict or None). Raise on a network error."""
+    req = urllib.request.Request(
+        job_url(job_id),
+        headers={"Authorization": f"Bearer {os.environ.get('FIXER_HOOK_SECRET', '')}",
+                 "User-Agent": tachikoma.USER_AGENT},
+        method="GET",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=tachikoma.HOOK_TIMEOUT) as resp:  # noqa: S310 - URL from .env
+            code, raw = resp.status, resp.read(1 << 20)
+    except urllib.error.HTTPError as e:
+        code, raw = e.code, e.read(1 << 20)
+    try:
+        data = json.loads(raw) if raw else None
+    except ValueError:
+        data = None
+    return code, data if isinstance(data, dict) else None
+
+
+def _text(data: dict, key: str) -> str:
+    v = data.get(key)
+    return v if isinstance(v, str) else ""
+
+
+def is_usage_limit(data: dict) -> bool:
+    quota = data.get("quota") if isinstance(data.get("quota"), dict) else {}
+    if quota.get("status") == "rejected":
+        return True
+    text = f"{_text(data, 'error')} {_text(data, 'summary')}".lower()
+    return ("hit your" in text and "limit" in text) or "5-hour limit" in text or "7-day limit" in text
+
+
+def _window(quota: dict, name: str) -> tuple[float | None, float | None]:
+    w = quota.get(name)
+    if not isinstance(w, dict):
+        return None, None
+    reset, util = w.get("resets_at"), w.get("utilization")
+    reset = reset if isinstance(reset, (int, float)) and not isinstance(reset, bool) and reset > 0 else None
+    util = util if isinstance(util, (int, float)) and not isinstance(util, bool) else None
+    return reset, util
+
+
+def limit_reset_at(data: dict, fallback_seconds: int) -> str:
+    """UTC ISO time when work may resume after a usage limit."""
+    quota = data.get("quota") if isinstance(data.get("quota"), dict) else {}
+    text = f"{_text(data, 'error')} {_text(data, 'summary')}".lower()
+    five, five_use = _window(quota, "five_hour")
+    seven, seven_use = _window(quota, "seven_day")
+    if five and ("5-hour limit" in text or (five_use is not None and five_use >= 1.0)):
+        return db.ts_from_unix(five)
+    if seven and ("7-day limit" in text or (seven_use is not None and seven_use >= 1.0)):
+        return db.ts_from_unix(seven)
+    if five or seven:
+        return db.ts_from_unix(five or seven)  # type: ignore[arg-type]
+    return db.ts_after(fallback_seconds)
+
+
+def _short(text: str, n: int = 500) -> str:
+    return tachikoma._scrub(" ".join(text.split()))[:n]
+
+
+def apply_job(task: dict, data: dict, settings: Settings) -> str:
+    """Map one hook job to a task change. Return a short word for logs and tests."""
+    tid, jid = task["id"], task["job_id"]
+    status = _text(data, "status")
+    pr_url = data.get("pr_url") if isinstance(data.get("pr_url"), str) else None
+    error, summary = _short(_text(data, "error")), _short(_text(data, "summary"))
+    if status == "done":
+        db.apply_poll(tid, jid, "done", pr_url=pr_url, note=summary or None)
+        return "done"
+    if status in ("timeout", "cancelled"):
+        db.apply_poll(tid, jid, "failed", pr_url=pr_url, note=error or f"hook job {status}")
+        return "failed"
+    if status == "failed":
+        if is_usage_limit(data):
+            db.apply_poll(tid, jid, "limit", note=error or summary,
+                          next_at=limit_reset_at(data, settings.limit_fallback_seconds))
+            return "limit"
+        db.apply_poll(tid, jid, "retry", note=error or summary or "hook job failed")
+        return "retry"
+    return "wait"  # queued, running, or an unknown value: leave the task alone
+
+
+def poll_once() -> int:
+    """Poll the hook for every personal task that waits. Return how many tasks changed."""
+    settings = load_settings()
+    changed = 0
+    for task in db.list_pollable("personal"):
+        tid, jid = task["id"], task["job_id"]
+        try:
+            if not jid:  # a send that never finished (crash mid-send)
+                stale = db.ts_after(-STALE_SEND_SECONDS)
+                if db.apply_poll(tid, None, "stale_send", note="send did not finish", stale_before=stale):
+                    changed += 1
+                continue
+            code, data = fetch_job(jid)
+        except Exception as e:  # noqa: BLE001 - network error: try again next tick
+            log.warning("poll of task %s failed: %s", tid, type(e).__name__)
+            continue
+        key = (tid, jid)
+        if code == 404 and data is not None:
+            _not_found[key] = _not_found.get(key, 0) + 1
+            if _not_found[key] >= NOT_FOUND_LIMIT:
+                _not_found.pop(key, None)
+                if db.apply_poll(tid, jid, "retry", note="hook job not found"):
+                    changed += 1
+            continue
+        _not_found.pop(key, None)
+        if code != 200 or data is None:
+            continue  # 5xx or an odd reply: unchanged
+        if apply_job(task, data, settings) != "wait":
+            changed += 1
+    return changed
+
+
+def tick() -> None:
+    """One scheduler tick: poll, then re-dispatch when FIXER_DISPATCH=1."""
+    with _tick_lock:
+        poll_once()
+        if load_settings().dispatch:
+            tachikoma.run_pass()
+
+
+def _loop(interval: int) -> None:
+    while not _stop.is_set():
+        try:
+            tick()
+        except Exception as e:  # noqa: BLE001 - the loop must survive
+            log.warning("scheduler tick failed: %s", type(e).__name__)
+        _stop.wait(interval)
 
 
 def start(settings: Settings) -> bool:
-    """Return False always in step 1. Later jobs add real dispatch."""
-    return False
+    """Start the loop when FIXER_ENABLED=1. Return True when a loop runs."""
+    global _thread
+    if not settings.enabled:
+        return False
+    if _thread and _thread.is_alive():
+        return True
+    _stop.clear()
+    _thread = threading.Thread(target=_loop, args=(settings.scheduler_interval,), name="scheduler", daemon=True)
+    _thread.start()
+    log.info("scheduler started interval=%ss", settings.scheduler_interval)
+    return True
+
+
+def stop() -> None:
+    global _thread
+    _stop.set()
+    if _thread:
+        _thread.join(timeout=5)
+    _thread = None

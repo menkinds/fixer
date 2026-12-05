@@ -1,5 +1,24 @@
 # README_CLAUDE (/save)
 
+## 이번 작업 (타치코마 스케줄러: 훅 폴링 + 5시간 한도 재개, 2026-12-05)
+- `synology/app/scheduler.py` 실제 구현. `FIXER_ENABLED=1`이면 lifespan에서 스레드 시작(기본 0 = 시작 안 함, 폴링 없음). 틱마다 (a) 폴링 (b) `FIXER_DISPATCH=1`일 때만 `tachikoma.run_pass()`. 15초 kick 루프는 그대로.
+- 폴링: personal의 job_id 있고 (sent 또는 running) 작업만. `GET <훅 origin>/api/jobs/<id>`, 같은 Bearer + UA. 판정과 쓰기는 `db.apply_poll`의 한 `BEGIN IMMEDIATE` 안(job_id/상태가 바뀌었으면 무시).
+- done → `done` + pr_url + summary(500자). timeout/cancelled → `failed`(pr_url 유지, error를 note로, 재전송 없음). queued/running/5xx/네트워크 오류 → 그대로.
+- failed + 한도(`quota.status=rejected`, 또는 `hit your`+`limit`, `5-hour limit`, `7-day limit`) → `dispatch_status=waiting_limit`, retry_count 불변, claimed_by 비움, status는 `resume_status`로 복원, `next_attempt_at`=reset(5h → 7d → 있는 것 → now+`FIXER_LIMIT_FALLBACK_SECONDS`). job_id는 다음 전송까지 유지.
+- 그 밖의 failed → retry_count+1, 백오프(`FIXER_RETRY_BACKOFF_SECONDS`, 기본 60,300,900), MAX_SENDS(3)에서 escalated. 훅 POST 실패(`release_failed_send`)에도 같은 백오프.
+- 404(JSON 본문) 연속 3회 → 일반 실패. 카운터는 메모리(재시작하면 0, 추정: 영향 작음). `sending` + job_id 없음 + dispatched_at 60초 초과 → POST 실패로 처리.
+- `db.is_eligible`: next_attempt_at 미래면 불가, job_id가 있어도 dispatch_status가 waiting_limit/failed면 가능. `claim_task(sending=True)`가 resume_status 저장, job_id·next_attempt_at 비움. 동시 실행 수는 `FIXER_MAX_CONCURRENT`(1~5, 기본 1).
+- 새 컬럼 `next_attempt_at`, `resume_status`(schema.sql + NEW_COLUMNS). 새 설정 4개(config.py DEFAULTS+검증, .env.example에 주석). `waiting_limit`은 dispatch_status만.
+- UI: lane 카드·상세에 clock 아이콘 + `한도 대기` + `MM-DD HH:MM KST`. icons.py에 `clock` 추가.
+- 결정: `is_eligible`은 repo를 보지 않음(repo 없는 작업이 blocked 표시를 받아야 해서). repo 없으면 `send_personal`이 보내지 않음. `blocked`는 계속 적격(repo 추가 뒤 전송). DISPATCH=0 shadow 표시는 waiting_limit을 덮어쓰지 않음. company는 스텁 그대로, 폴링 안 함.
+- 15초 kick 루프도 run_pass를 돌리므로, 기한 지난 재시도는 FIXER_ENABLED=0이어도 재전송됨. 폴링(한도 대기 진입)만 ENABLED=1 필요.
+- 테스트: `python3 -m pytest -q` → 101 passed. 새 `tests/test_scheduler.py`(가짜 훅, 라이브 호출 없음), `test_mcp_dispatch.py`의 재시도 테스트는 백오프를 과거로 옮겨 가며 에스컬레이션 확인.
+- 미확인: GitHub Actions CI(pytest, docker-build) 결과(이 박스에서 못 봄), 실제 훅 응답과의 통신, 브라우저 렌더. 라이브 앱·라이브 task(edff0306…)는 건드리지 않음.
+- 다음: 머지 후 소유자가 라이브 `.env`에 `FIXER_ENABLED=1` 설정 + NAS 이미지 재빌드 필요(기본값이 0).
+- 재현: `python3 -m pytest -q tests/test_scheduler.py tests/test_mcp_dispatch.py`
+
+---
+
 ## 이번 작업 (웹 폼 저장소 필드, 2026-12-05)
 - 추가: 생성·수정 폼에 선택 필드 `저장소`(name=repo, `<datalist>` 콤보박스: 목록 선택 + owner/name 직접 입력).
 - 제안 목록(`ui.repo_choices(lane)`): `FIXER_REPOS`(쉼표 목록, `db.norm_repo`로 걸러냄) + 같은 lane 작업의 repo. 중복 제거. 다른 lane repo는 안 나옴. GitHub API 호출 없음.
@@ -162,32 +181,3 @@ Dispatch test 2 2026-12-04
 
 ---
 # 이전 작업 기록
-## 이번 작업 (플레이북 정렬, 2026-12-04)
-- NAS용 파일(Dockerfile, docker-compose.yml, .env.example, .dockerignore, pyproject.toml, fixer/)을 `synology/`로 이동. 테스트·문서·CI는 루트.
-- compose: `network_mode: host`, `ports:` 제거, named volume 제거, `${DATA_HOST_DIR:?}:/data`, `${APP_DATA_HOST_DIR:-./app-data}:/app-data`, environment에 PORT 8830·DATA_DIR·BIND 127.0.0.1. `build: .`.
-- Dockerfile 기본 FIXER_BIND_HOST=127.0.0.1. .env.example에 DATA_HOST_DIR, APP_DATA_HOST_DIR 추가.
-- 루트 `pytest.ini`(pythonpath=synology). CI: `pip install -e "synology[dev]"`, `docker build -f synology/Dockerfile synology` (push 없음).
-- 테스트 추가: host 네트워크, ports/named volume 금지, 0.0.0.0 금지, synology 구조, 업데이트 기능 금지.
-- `AI_CASE_LOG.md` 추가. README Docker 절 갱신.
-
-## 현재 상태
-- 루트에서 `python3 -m pytest -q`: 16 passed.
-- docker 명령이 없어 `docker compose build`와 CI 이미지 빌드는 실행 못함 (미확인).
-
-## 결정
-- 앱 안 업데이트 기능 없음(소유자 규칙). 업데이트는 nas-runner 작업 `bot-update-fixer`만.
-- DSM 작업·nas-runner는 건드리지 않음.
-- 옛 compose의 FIXER_ENABLED/DISPATCH "0"은 environment에 유지.
-
-## 나중에 YongJin이 등록할 bot-update.sh CONF 한 줄 (미등록)
-    fixer|/volume1/docker/fixer|github|menkinds/fixer|yes|.env app-data data|
-
-- 지킬 파일은 `.env app-data data` (추정: 확인 필요). 함께 받을 폴더는 비움 (추정).
-
-## 다음 단계
-- step 2: API, MCP, UI, dispatch (미착수).
-- Cloudflare 터널(effortlesslab)+Access는 별도 작업.
-
-## 재현
-    pip install -e "synology[dev]" && python3 -m pytest -q
-    cd synology && docker compose build   # DATA_HOST_DIR 필요

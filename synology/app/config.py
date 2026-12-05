@@ -12,6 +12,10 @@ DEFAULTS: dict[str, str] = {
     "FIXER_DISPATCH": "0",
     "FIXER_USAGE_ALERT_PCT": "80",
     "FIXER_USAGE_ALERT_RATIO": "2",
+    "FIXER_SCHEDULER_INTERVAL": "300",
+    "FIXER_LIMIT_FALLBACK_SECONDS": "18000",
+    "FIXER_RETRY_BACKOFF_SECONDS": "60,300,900",
+    "FIXER_MAX_CONCURRENT": "1",
 }
 
 SECRET_KEYS: tuple[str, ...] = (
@@ -55,6 +59,10 @@ class Settings:
     dispatch: bool
     usage_alert_pct: float
     usage_alert_ratio: float
+    scheduler_interval: int
+    limit_fallback_seconds: int
+    retry_backoff: tuple[int, ...]
+    max_concurrent: int
     values: dict[str, str]  # raw values; never print this
 
 
@@ -83,7 +91,31 @@ def validate(env: Mapping[str, str] | None = None) -> list[str]:
             float(_get(env, key))
         except ValueError:
             bad.append(key)
+    if not _in_range(_get(env, "FIXER_SCHEDULER_INTERVAL"), 30, 3600):
+        bad.append("FIXER_SCHEDULER_INTERVAL")
+    if not _in_range(_get(env, "FIXER_LIMIT_FALLBACK_SECONDS"), 1, 10**7):
+        bad.append("FIXER_LIMIT_FALLBACK_SECONDS")
+    if not _in_range(_get(env, "FIXER_MAX_CONCURRENT"), 1, 5):
+        bad.append("FIXER_MAX_CONCURRENT")
+    if _backoff(_get(env, "FIXER_RETRY_BACKOFF_SECONDS")) is None:
+        bad.append("FIXER_RETRY_BACKOFF_SECONDS")
     return bad
+
+
+def _in_range(text: str, low: int, high: int) -> bool:
+    try:
+        return low <= int(text) <= high
+    except ValueError:
+        return False
+
+
+def _backoff(text: str) -> tuple[int, ...] | None:
+    """Parse a comma list of seconds. Return None when it is not valid."""
+    try:
+        nums = tuple(int(p.strip()) for p in text.split(",") if p.strip())
+    except ValueError:
+        return None
+    return nums if nums and all(n >= 0 for n in nums) else None
 
 
 def load_settings(env: Mapping[str, str] | None = None) -> Settings:
@@ -100,5 +132,9 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
         dispatch=values["FIXER_DISPATCH"] == "1",
         usage_alert_pct=float(values["FIXER_USAGE_ALERT_PCT"]),
         usage_alert_ratio=float(values["FIXER_USAGE_ALERT_RATIO"]),
+        scheduler_interval=int(values["FIXER_SCHEDULER_INTERVAL"]),
+        limit_fallback_seconds=int(values["FIXER_LIMIT_FALLBACK_SECONDS"]),
+        retry_backoff=_backoff(values["FIXER_RETRY_BACKOFF_SECONDS"]) or (60,),
+        max_concurrent=int(values["FIXER_MAX_CONCURRENT"]),
         values=values,
     )

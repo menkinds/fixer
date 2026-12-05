@@ -20,6 +20,8 @@ class FakeHook:
         self.body = body
         self.calls: list[dict] = []
         self.status = status
+        self.jobs: dict[str, tuple[int, dict | None]] = {}  # job id -> (http code, JSON body)
+        self.get_calls: list[dict] = []
         outer = self
 
         class H(BaseHTTPRequestHandler):
@@ -31,6 +33,15 @@ class FakeHook:
                 self.end_headers()
                 out = outer.body if outer.body is not None else json.dumps({"job_id": f"job-{len(outer.calls)}"}).encode()
                 self.wfile.write(out)
+
+            def do_GET(self):
+                outer.get_calls.append({"path": self.path, "auth": self.headers.get("Authorization"),
+                                        "ua": self.headers.get("User-Agent")})
+                code, data = outer.jobs.get(self.path.rsplit("/", 1)[-1], (404, {"error": "not found"}))
+                self.send_response(code)
+                self.send_header("Content-Type", "application/json")
+                self.end_headers()
+                self.wfile.write(json.dumps(data).encode() if data is not None else b"")
 
             def log_message(self, *a):
                 pass
@@ -182,6 +193,14 @@ def row(env, tid):
     return dict(c.execute("SELECT * FROM tasks WHERE id=?", (tid,)).fetchone())
 
 
+def past(env, tid):
+    """Move next_attempt_at into the past, as if the backoff time went by."""
+    c = sqlite3.connect(env / "fixer.db")
+    c.execute("UPDATE tasks SET next_attempt_at = '2000-01-01T00:00:00+00:00' WHERE id = ?", (tid,))
+    c.commit()
+    c.close()
+
+
 def test_dispatch_off_never_posts(client, env, hook):
     tid = make(client)
     assert tachikoma.run_pass() == 1
@@ -268,6 +287,10 @@ def test_failure_retry_then_escalate(client, env, hook, monkeypatch):
         tachikoma.run_pass()
         r = row(env, tid)
         assert r["status"] == "new" and r["retry_count"] == n and r["job_id"] is None
+        assert r["next_attempt_at"]
+        tachikoma.run_pass()  # backoff has not passed: no new POST
+        assert len(hook.calls) == n
+        past(env, tid)
     tachikoma.run_pass()
     assert row(env, tid)["status"] == "escalated" and row(env, tid)["retry_count"] == 3
     tachikoma.run_pass()

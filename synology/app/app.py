@@ -8,7 +8,8 @@ from fastapi import FastAPI
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import __version__, db, tachikoma
+from . import __version__, db, scheduler, tachikoma
+from .config import load_settings
 from .api import router as api_router
 from .mcp import router as mcp_router
 from .oauth import router as oauth_router
@@ -24,8 +25,13 @@ async def lifespan(_: FastAPI):
     log.info("database ready")
     tachikoma.start()
     try:
+        scheduler.start(load_settings())
+    except ValueError as e:
+        log.warning("scheduler not started: %s", e)
+    try:
         yield
     finally:
+        scheduler.stop()
         tachikoma.stop()
 
 
