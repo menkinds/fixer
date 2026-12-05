@@ -1,5 +1,13 @@
 # README_CLAUDE (/save)
 
+## 이번 작업 (CI 수집 오류 수정: tests/__init__.py, 2026-12-05)
+- 원인: `tests/test_scheduler.py:12`가 `from tests.test_mcp_dispatch import ...`를 씀. `tests/`에 `__init__.py`가 없어서 맨 `pytest`(CI)는 `tests` 패키지를 못 찾음. `python3 -m pytest`는 cwd가 sys.path에 들어가서 로컬에서는 통과했음.
+- 변경: 빈 `tests/__init__.py` 추가. 이것만. 테스트 코드와 앱 코드는 그대로.
+- 확인: 새 venv + `pip install -e "synology[dev]"` + `env -u PYTHONPATH pytest -q` → 101 passed, 오류 0. 파일을 빼면 같은 명령이 수집 오류를 냄(아래 줄 참고).
+- 미확인: GitHub Actions 실제 결과(이 박스에서 못 봄).
+- 재현: `python3 -m venv v && v/bin/pip install -e "synology[dev]" && v/bin/pytest -q`
+
+---
 ## 이번 작업 (타치코마 스케줄러: 훅 폴링 + 5시간 한도 재개, 2026-12-05)
 - `synology/app/scheduler.py` 실제 구현. `FIXER_ENABLED=1`이면 lifespan에서 스레드 시작(기본 0 = 시작 안 함, 폴링 없음). 틱마다 (a) 폴링 (b) `FIXER_DISPATCH=1`일 때만 `tachikoma.run_pass()`. 15초 kick 루프는 그대로.
 - 폴링: personal의 job_id 있고 (sent 또는 running) 작업만. `GET <훅 origin>/api/jobs/<id>`, 같은 Bearer + UA. 판정과 쓰기는 `db.apply_poll`의 한 `BEGIN IMMEDIATE` 안(job_id/상태가 바뀌었으면 무시).
