@@ -1,5 +1,18 @@
 # README_CLAUDE (/save)
 
+## 최신 작업 (다시 보내기, 2026-12-06)
+- 한 일: 작업 상세에 '다시 보내기'(Lucide `send`, confirm 한 번)와 MCP `resend_task(id)`. 둘 다 `db.resend_task` 한 함수를 씀. status `escalated`/`failed` 이거나 dispatch_status `failed`일 때만(running·queued·done·closed는 409). 리셋: status `new`, triage 비면 `now`, dispatch_status·retry_count·next_attempt_at·dispatch_note·job_id(+claimed_by) 비움. 제목·본문·prompt·repo·base·timeout·첨부는 그대로. 훅은 직접 안 부르고 `tachikoma.kick()`만.
+- 문서함: 보낼 때마다 kind `other`, note `다시 보내기: 이전상태 -> new · 제목` 한 줄(UI actor owner, MCP actor는 토큰). 레인 권한은 `_task_for` 그대로. UI는 `POST /{lane}/tasks/{id}/resend`.
+- 판단: triage가 `later`/`prep`이어도 `now`가 아니면 그대로 두는 대신 status를 `new`로 하므로 triage가 `later`면 dispatcher가 안 집음(필요 시 triage 수정).
+- 바뀐 파일: `synology/app/{db,ui,mcp}.py`, `templates/task.html`, `tests/{test_resend_task.py(새),test_oauth.py}`(도구 수 `len(mcp.TOOLS)`=15).
+- 확인: 전체 pytest 322개 통과. 브라우저 확인은 못 함. 새 env 없음, 재빌드 필요. 작업 9c8680c1은 배포 후 이 버튼으로 다시 보내면 됨.
+
+## 질문
+none
+
+---
+# 이전 기록
+
 ## 최신 작업 (목록 100개씩 쪽 나누기, 2026-12-06)
 - 한 일: 문서함·레인 목록(섹션별)·질문함(열린/보관)을 한 쪽 100개로 나눔. 서버가 SQL `LIMIT/OFFSET`으로 자름(전부 읽고 브라우저에서 자르지 않음). 무한 스크롤은 원래 없었음(문서함은 300개 상한이었음 → 쪽 나누기로 대체).
 - 화면: 이전/다음 버튼(Lucide `chevron-left`/`chevron-right` 인라인 SVG, 44px 터치 영역)과 `현재 / 전체` 글자. 쪽이 2개 이상일 때만 보임. 400px에서도 가운데 한 줄.

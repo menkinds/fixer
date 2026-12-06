@@ -54,6 +54,11 @@
   <button type="submit" class="ok">{{ icon('circle-check') }} 기획서 승인</button>
 </form>
 {% endif %}
+{% if task.status in ('escalated', 'failed') or (task.dispatch_status == 'failed' and task.status not in ('running', 'queued', 'done', 'closed')) %}
+<form method="post" action="/{{ lane }}/tasks/{{ task.id }}/resend" onsubmit="return confirm('이 작업을 라라에게 다시 보낼까요?')">
+  <button type="submit" class="ok">{{ icon('send') }} 다시 보내기</button>
+</form>
+{% endif %}
 {% if task.status in ('done', 'closed') %}
 <form method="post" action="/{{ lane }}/tasks/{{ task.id }}/status" onsubmit="return confirm('이 작업을 다시 열까요? (인박스로 돌아갑니다)')">
   <input type="hidden" name="status" value="new">

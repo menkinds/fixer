@@ -49,6 +49,9 @@ TOOLS = [
     ("close_task", "Close a task (status done or closed) or reopen it (status new, only from done/closed; clears dispatch state). "
      "A running job is not stopped. Writes one 문서함 entry.",
      _schema({"id": _S, "status": {"type": "string", "enum": list(db.CLOSE_TARGETS)}, "note": _S}, ["id", "status"])),
+    ("resend_task", "Send a failed or escalated task to Lara again: resets dispatch state (status new, triage now if empty) "
+     "so the dispatcher sends it on its next pass. Error for running, queued, done or closed. Writes one 문서함 entry.",
+     _schema({"id": _S}, ["id"])),
     ("get_attachment", "Get one attached image by id. Returns image content.", _schema({"id": _S}, ["id"])),
     ("approve_plan", "Approve the plan of a task. Valid when status is prep.", _schema({"id": _S}, ["id"])),
     ("claim_task", "The bot of the lane takes an eligible task, or confirms its claim.",
@@ -341,6 +344,16 @@ def call_tool(name: str, args: dict, lanes: tuple[str, ...]):
         events.record("task_closed", "info", actor=_actor(lanes), task_id=task["id"], repo=task["repo"],
                       note=f"{'reopen' if status == 'new' else status}: {before} -> {task['status']}"
                            + (f" · {note}" if note else ""), notify=False)
+        tachikoma.kick()
+        return task
+    if name == "resend_task":
+        _task_for(args, lanes)
+        try:
+            task, before = db.resend_task(args["id"])
+        except db.TaskError as e:
+            raise ToolFail(e.code, e.message)
+        events.record("other", "info", actor=_actor(lanes), task_id=task["id"], repo=task["repo"],
+                      note=f"다시 보내기: {before} -> {task['status']} · {task['title']}", notify=False)
         tachikoma.kick()
         return task
     if name == "get_attachment":
