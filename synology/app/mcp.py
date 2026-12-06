@@ -35,8 +35,13 @@ _ATT_ITEM = {"type": "object", "properties": {"filename": _S, "data": {"type": "
 _ATT_IN = {"type": "array", "items": _ATT_ITEM, "description": "Image files (JPEG, PNG, WEBP, GIF) to attach."}
 
 TOOLS = [
-    ("list_tasks", "List tasks. Without lane, list every lane the token may use.",
-     _schema({"lane": _LANE})),
+    ("list_tasks", "List tasks without sent_prompt and with a short body (use get_task for full data). Without lane, list every lane the token may use. Filters: status, triage, q.",
+     _schema({"lane": _LANE, "status": {"type": "string", "enum": list(db.STATUSES)},
+              "triage": {"type": "string", "enum": ["none", *db.TRIAGES]},
+              "q": {"type": "string", "description": "Case-insensitive text in the title."},
+              "limit": {"type": "integer", "minimum": 1, "maximum": 200,
+                        "description": "Page size. With limit, the result is {tasks, total, next_cursor}."},
+              "cursor": {"type": "string", "description": "next_cursor of the last page."}})),
     ("get_task", "Get one task by id.", _schema({"id": _S}, ["id"])),
     ("create_task", "Create a task.", _schema({"lane": _LANE, **_TASK_FIELDS, "attachments": _ATT_IN}, ["lane", "title"])),
     ("update_task", "Edit a task. A lane change is not allowed.", _schema({"id": _S, **_TASK_FIELDS, "attachments": _ATT_IN,
@@ -196,15 +201,60 @@ def _actor(lanes: tuple[str, ...]) -> str:
     return "lucy" if set(db.LANES) <= set(lanes) else ("lara" if lanes == ("personal",) else "motoko")
 
 
+LIST_BODY_MAX = 200
+
+
+def _list_tasks(args: dict, lanes: tuple[str, ...]):
+    lane = args.get("lane")
+    if lane is not None:
+        if lane not in db.LANES:
+            raise ToolFail(400, "lane must be personal or company")
+        _need_lane(lanes, lane)
+        use = (lane,)
+    else:
+        use = lanes
+    status, triage, q = args.get("status"), args.get("triage"), args.get("q")
+    if status is not None and status not in db.STATUSES:
+        raise ToolFail(400, "unknown status")
+    if triage is not None and triage not in ("none", *db.TRIAGES):
+        raise ToolFail(400, "triage must be none, now, later, or prep")
+    if q is not None and not isinstance(q, str):
+        raise ToolFail(400, "q must be text")
+    limit, cursor = args.get("limit"), args.get("cursor")
+    if limit is not None and (isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 200):
+        raise ToolFail(400, "limit must be an integer from 1 to 200")
+    offset = 0
+    if cursor is not None:
+        if not isinstance(cursor, str) or not cursor.isdigit():
+            raise ToolFail(400, "cursor is not valid")
+        offset = int(cursor)
+    rows = [t for ln in use for t in db.list_tasks(ln)]
+    rows.sort(key=lambda t: t["created_at"], reverse=True)
+    if status:
+        rows = [t for t in rows if t["status"] == status]
+    if triage:
+        rows = [t for t in rows if (t["triage"] or "none") == triage]
+    if q and q.strip():
+        rows = [t for t in rows if q.strip().lower() in t["title"].lower()]
+    total = len(rows)
+    if limit is not None:
+        rows = rows[offset:offset + limit]
+    out = []
+    for t in rows:
+        t = {k: v for k, v in t.items() if k != "sent_prompt"}
+        body = t["body"]
+        if body and len(body) > LIST_BODY_MAX:
+            t["body"] = body[:LIST_BODY_MAX] + "…"
+        out.append(t)
+    if limit is None:
+        return out
+    nxt = offset + limit
+    return {"tasks": out, "total": total, "next_cursor": str(nxt) if nxt < total else None}
+
+
 def call_tool(name: str, args: dict, lanes: tuple[str, ...]):
     if name == "list_tasks":
-        lane = args.get("lane")
-        if lane is not None:
-            if lane not in db.LANES:
-                raise ToolFail(400, "lane must be personal or company")
-            _need_lane(lanes, lane)
-            return db.list_tasks(lane)
-        return [t for lane in lanes for t in db.list_tasks(lane)]
+        return _list_tasks(args, lanes)
     if name == "get_task":
         return _with_attachments(_task_for(args, lanes))
     if name == "create_task":
