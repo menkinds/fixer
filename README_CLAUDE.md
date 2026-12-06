@@ -1,5 +1,33 @@
 # README_CLAUDE (/save)
 
+## 최신 작업 (PR #54 충돌 해결 2차: main 병합, 2026-12-07)
+- 충돌 파일 1개: `README_CLAUDE.md`만(가설 맞음). 원인: PR #52(f9fc829, 다시 보내기)가 main에 들어왔고 양쪽이 맨 위에 새 항목을 추가함. 코드 파일(`db.py`, `mcp.py`, `task.html`, `ui.py`, 테스트)은 자동 병합됨.
+- 해결: README는 양쪽 항목 모두 유지, 최신이 위. 모달 코드와 `resend_task`·다시 보내기 버튼 모두 유지.
+- 확인: 전체 pytest 343개 통과(`-n 4`, 약 7분).
+- 푸시: runner가 함. 이 세션의 작업 브랜치는 claude/hook-20261206-161941-b3d71f(시작 때 c1b7cc6).
+
+## 최신 작업 (PR #54 충돌 해결: main 병합, 2026-12-07)
+- 충돌 파일 2개: `README_CLAUDE.md`, `synology/app/templates/home.html`. 원인: main에 PR #53(Esc로 카드 닫기, 2609a67)과 #55가 들어왔고, 이 브랜치는 같은 스크립트를 모달로 바꿨음.
+- 해결: `home.html`은 모달 코드(`show(id,node)`/`hide()`, opener 포커스 복귀)를 유지. #53의 인라인 패널용 Esc 핸들러와 `#agent-panel` 코드는 뺌(모달 keydown 핸들러 하나만 남음). README는 양쪽 항목 모두 유지, 최신이 위.
+- 테스트: `tests/test_flow.py`의 옛 Esc 테스트(`panel.hidden` 기대)를 모달용으로 교체(Esc 핸들러 1개, 포커스 복귀 확인). 전체 pytest 336개 통과(`-n 4`, 약 7분).
+- 푸시: runner가 함. 이 세션은 현재 브랜치(claude/hook-20261206-160801-0e0138, 시작 때 151306과 같은 커밋)에서 병합함 — 151306으로의 push는 runner 몫.
+- 재현: `git merge origin/main` 후 위 2개 파일 충돌.
+
+## 최신 작업 (에이전트 카드를 화면 가운데 모달로, 2026-12-07)
+- 한 일: 도표 에이전트 노드를 누르면 카드가 화면 정중앙 팝업(`#agent-modal` > `#agent-dialog`, `position:fixed`, flex 중앙)으로 뜸. 도표 위 인라인 패널(`#agent-panel`)은 없앴고 자리도 안 남김(모달은 도표 뒤 DOM, 숨김일 땐 `display:none`).
+- 닫기: X 버튼(Lucide `x`), 배경 클릭, Esc. 닫으면 눌렀던 노드로 포커스 복귀. 열려 있는 동안 `body{overflow:hidden}`로 뒤 스크롤 막음, 배경 어둡게(rgba .62), Tab은 X 버튼에 고정(간단한 포커스 가둠).
+- 크기: `width:min(420px, 100vw - 32px)`, `max-height:100dvh - 32px`, 넘치면 팝업 안에서 스크롤. `role="dialog" aria-modal="true"`, aria-label은 열 때 "<이름> 에이전트 카드"로 설정.
+- 카드 내용·폴링 갱신은 그대로(카드는 모달 안에 있고 하나만 보임). 같은 노드 다시 누르기로 닫는 동작은 없어짐(배경이 가려서 누를 수 없음). 18e90090(Esc 닫기) 포함.
+- 바뀐 파일: `synology/app/templates/{home,base}.html`, `tests/test_flow.py`.
+- 확인: 모달 마크업·인라인 패널 없음·스크립트 문자열 테스트 갱신. 실제 브라우저 400px/데스크톱 확인은 못 함(이 환경 크롬에 libglib 없음) → 배포 후 눈 확인 필요.
+- 재현: `env -u PYTHONPATH python3 -m pytest -q -n 4`.
+
+## 질문
+- 카드의 '레인 배지': 실제 에이전트 카드는 활성/대기 배지만 있고 개인/회사 배지는 stub 카드에만 있음. '내용 그대로' 요구에 따라 바꾸지 않음.
+
+---
+
+# 이전 기록
 ## 최신 작업 (PR #52 충돌 해결: main 병합, 2026-12-07)
 - 한 일: origin/main(df65220)을 병합(rebase·force 아님). 충돌 파일 2개: `README_CLAUDE.md`(다시 보내기·PR #50 기록 둘 다 유지), `tests/test_oauth.py`(도구 수 단언 2곳을 main의 숫자 16 대신 `len(mcp.TOOLS)`로 유지). db/mcp/ui.py는 자동 병합. 기능 동작은 바꾸지 않음.
 - 판단: 작업 브랜치는 claude/hook-20261206-155756-4fc23d(PR 브랜치 145123-57d5e2와 같은 커밋 fd2f0e3에서 시작). push는 runner가 하므로 직접 push 안 함. PR #52 브랜치로의 반영은 runner 확인 필요(미확인).
