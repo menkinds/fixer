@@ -22,6 +22,7 @@ log = get_logger("fixer.app")
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     db.init_db()  # Apply the schema on process start.
+    db.run_startup_migrations()
     log.info("database ready")
     tachikoma.start()
     try:

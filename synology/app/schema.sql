@@ -80,7 +80,8 @@ CREATE TABLE IF NOT EXISTS owner_questions (
     created_at  TEXT NOT NULL,
     status      TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'answered')),
     answer      TEXT,
-    answered_at TEXT
+    answered_at TEXT,
+    source_task_id TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_owner_questions_status ON owner_questions (status, created_at);
 
