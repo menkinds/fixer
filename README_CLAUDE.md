@@ -1,5 +1,16 @@
 # README_CLAUDE (/save)
 
+## 최신 작업 (MCP list_tasks 잘림 수정, 2026-12-06)
+- 증상: 루시 토큰 `list_tasks`가 4개만 보임.
+- 원인 조사(코드 확인): 서버는 레인별 작업을 전부 돌려줌. 토큰 소유자·생성자·개수·상태 필터 없음(`db.list_tasks`는 lane만 조건). 가장 유력한 원인(추정): 각 행에 `sent_prompt`(base64 이미지 포함 가능, 최대 수 MB)와 긴 `body`가 들어가 응답이 매우 커져 MCP 클라이언트가 중간에서 자름. 실제 NAS 데이터로는 미확인.
+- 고침: `mcp._list_tasks`. 목록에서 `sent_prompt` 제외, `body`는 200자로 줄임(전체는 `get_task`). 새 인자: `status`, `triage`(`none`=미지정), `q`(제목 검색), `limit`(1~200), `cursor`. `limit`을 주면 `{tasks,total,next_cursor}` 객체, 안 주면 기존처럼 배열(전부). 정렬은 created_at 최신순. 레인 분리 그대로(라라 토큰으로 company는 403).
+- id-제목 불일치(0524d7ed): 코드로 재현 못 함. 목록·`get_task` 모두 같은 행에서 읽음. 작업 제목이 `update_task`로 바뀌었거나 id를 잘못 옮겼을 가능성(추정). 미확인.
+- 바뀐 파일: `synology/app/mcp.py`, `tests/test_list_tasks.py`(새). REST `/api/tasks`는 안 바꿈(같은 `sent_prompt` 포함, 필요하면 후속).
+- 재현: `env -u PYTHONPATH python3 -m pytest -q -n 4 tests/test_list_tasks.py`.
+
+---
+# 이전 기록
+
 ## 최신 작업 (보관함 완료 표시 롤백, 2026-12-06)
 - 한 줄: PR #34(질문함 보관함 완료 표시/취소)를 되돌림. `git revert 6c0809e`와 같은 내용.
 - 되돌린 것: `questions.done_at` 컬럼(schema.sql, db.init_db ALTER), `db.set_question_done`, `POST /questions/{id}/done`, 보관함 완료 버튼·정렬·흐림 표시, 테스트 1개.
