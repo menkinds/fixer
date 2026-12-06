@@ -1,5 +1,17 @@
 # README_CLAUDE (/save)
 
+## 최신 작업 (질문함 보관함 + 날짜시간, 2026-12-06)
+- 한 줄: 질문함(`/questions`)에 접이식 "보관함"을 추가. 답변 완료·에스컬레이션된 질문을 답변 내용, 답변 시각과 함께 쌓아 보여줌. 열린 질문은 위에 그대로.
+- 날짜시간(KST `MM-DD HH:MM`, 기존 `kst` 필터): 개인·회사 목록 카드, 작업 상세(작성·수정), 질문함(질문·답변 시각).
+- DB 변경 없음: `questions` 테이블이 이미 `answer`, `answered_at`을 저장함. `ui.questions_page`가 `archive`(answered+escalated)를 템플릿에 넘김.
+- 바뀐 파일: `synology/app/{ui.py,icons.py}`(아이콘 `message-square`), `templates/{questions,lane,task}.html`, `tests/test_questions.py`(테스트 2개 추가).
+- 결정: 보관함은 접힘이 기본, 답변 시각 최신순, 페이지 나누기 없음(추정: 양이 적음). 질문 날짜 연도는 표시하지 않음(기존 형식 유지).
+- 미확인: 브라우저 렌더. 전체 테스트 결과는 아래 최종 보고 참조.
+- 재현: `env -u PYTHONPATH python3 -m pytest -q -n 4 tests/test_questions.py`.
+
+---
+# 이전 기록
+
 ## 최신 작업 (라라에게 첨부 이미지 base64로 전달, 2026-12-06)
 - 증상: 라라가 서명 URL을 받으려 하면 Cloudflare Access 302 로그인 페이지가 와서 이미지를 못 봄(작업 20261206-002403-952306).
 - 고침: `hook`으로 보내는 payload의 prompt에 이미지를 base64 코드블록으로 직접 넣음(`attachments.prompt_section(task_id, inline=True)`). `/tmp/fixer-refs/<task_id>/`에 `base64 -d`로 풀어 보라는 안내 포함. 총 1 MiB(원본 바이트) 초과분은 기존 서명 URL로 남김.
