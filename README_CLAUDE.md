@@ -1,5 +1,18 @@
 # README_CLAUDE (/save)
 
+## 최신 작업 (메인 화면 공간 선택 블록 제거, 2026-12-06)
+- 한 일: 메인(`/`) 위쪽의 'FIXER' 제목, '공간을 고르세요…' 문구, 큰 파란 개인/회사 버튼 블록을 지움. 에이전트 섹션이 맨 위로 올라옴. 헤더(로고+아이콘)의 개인/회사 링크는 그대로.
+- 정리: 이 블록만 쓰던 CSS `.homebtns*`(base.html) 삭제. JS는 이 블록 전용이 없어 그대로.
+- 바뀐 파일: `synology/app/templates/{home,base}.html`, `tests/test_flow.py`(새 테스트: 문구 없음, 에이전트 섹션·헤더 링크 있음).
+- 확인: 전체 pytest 274 passed. 브라우저로 400px/데스크톱 렌더는 직접 못 봄(남은 레이아웃은 기존 `.wide`/`.gcards` 그대로, 템플릿 렌더만 테스트).
+- 새 env·아이콘 없음. NAS 재빌드 필요.
+
+## 질문
+none
+
+---
+# 이전 기록
+
 ## 최신 작업 (회사 레인 보관 → 종료 이전, 2026-12-06)
 - 한 일: #40의 이전을 두 레인 모두로 넓힘. `db.migrate_archived_to_closed`(옛 이름 `migrate_personal_archived_to_closed`는 별칭으로 남김). 앱 시작 때 `run_startup_migrations`에서 실행.
 - 규칙: `archived` → `closed`, updated_at만 now로 갱신. `edff030628c841a096330af1c7145575`는 제외. 한 트랜잭션. 재실행은 0건.
