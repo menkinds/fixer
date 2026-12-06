@@ -124,27 +124,12 @@ def _usage_view() -> dict | None:
     return usage.view(usage.latest())
 
 
-def _archive_order(rows: list[dict]) -> list[dict]:
-    """Not-done first, then done. Newest answer first inside each group."""
-    rows = sorted(rows, key=lambda q: q["answered_at"] or "", reverse=True)
-    return sorted(rows, key=lambda q: bool(q["done_at"]))
-
-
 @router.get("/questions", response_class=HTMLResponse)
 def questions_page(request: Request):
     """Open questions from Lara, plus an archive of closed ones with their answers. Read only."""
     return _page(request, "questions.html", lane=None, active="questions",
                  questions=db.list_questions("open"),
-                 archive=_archive_order(db.list_questions("answered") + db.list_questions("escalated")))
-
-
-@router.post("/questions/{question_id}/done")
-def question_done(question_id: str, done: str = Form("1")):
-    try:
-        db.set_question_done(question_id, done == "1")
-    except db.TaskError as e:
-        raise HTTPException(status_code=e.code, detail=str(e))
-    return RedirectResponse("/questions#sec-archive", status_code=303)
+                 archive=db.list_questions("answered") + db.list_questions("escalated"))
 
 
 @router.get("/events", response_class=HTMLResponse)

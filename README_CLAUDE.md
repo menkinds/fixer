@@ -1,12 +1,12 @@
 # README_CLAUDE (/save)
 
-## 최신 작업 (보관함 완료 표시, 2026-12-06)
-- 한 줄: 질문함 보관함(답변 완료·에스컬레이션 질문)에서 사용자가 항목마다 "완료 표시" / "완료 취소"를 누를 수 있음.
-- 구현: `questions.done_at` 컬럼 추가(`schema.sql` + `db.init_db`가 옛 DB에 ALTER). `db.set_question_done`. `POST /questions/{id}/done` (form `done=1|0`, 303 → `/questions#sec-archive`). 열린 질문은 409, 없는 id는 404. 보관함은 미완료 먼저, 완료는 뒤로 가고 흐리게 표시.
-- 결정(추정): "보관함"은 질문함의 보관함으로 해석. 작업 목록의 "보관" 섹션이 아님. 완료 표시는 표시만 하고 작업 상태·MCP 응답은 바꾸지 않음. MCP 도구 추가 없음.
-- 바뀐 파일: `synology/app/{db.py,schema.sql,ui.py,templates/questions.html,templates/base.html}`, `tests/test_questions.py`(테스트 1개 추가).
-- 미확인: 브라우저 렌더. NAS 재빌드 필요(컬럼 자동 추가).
-- 재현: `env -u PYTHONPATH python3 -m pytest -q -n 4 tests/test_questions.py`.
+## 최신 작업 (보관함 완료 표시 롤백, 2026-12-06)
+- 한 줄: PR #34(질문함 보관함 완료 표시/취소)를 되돌림. `git revert 6c0809e`와 같은 내용.
+- 되돌린 것: `questions.done_at` 컬럼(schema.sql, db.init_db ALTER), `db.set_question_done`, `POST /questions/{id}/done`, 보관함 완료 버튼·정렬·흐림 표시, 테스트 1개.
+- 결정(추정): 요청이 "롤백"뿐이라 #34 전체를 되돌리는 것으로 해석. #33(보관함 자체)은 유지.
+- 주의: NAS의 기존 DB에는 `done_at` 컬럼이 이미 생겼을 수 있음. SQLite라 남아 있어도 무해(코드가 안 씀). 지우지 않음.
+- 미확인: 브라우저 렌더. NAS 재빌드 필요.
+- 재현: `env -u PYTHONPATH python3 -m pytest -q -n 4`.
 
 ---
 # 이전 기록

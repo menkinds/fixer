@@ -314,20 +314,3 @@ def test_dates_on_lane_card_task_page_and_question(client, env, hook, on):
     assert f"/personal/tasks/{tid}" in client.get("/personal").text and "KST" in client.get("/personal").text
     assert "작성" in client.get(f"/personal/tasks/{tid}").text
     assert "KST" in client.get("/questions").text
-
-
-def test_user_can_mark_archived_question_done_and_undo(client, env, hook, on):
-    finish(client, env, hook, "x\n## 질문\n1. Which DB?")
-    qid = mcp(client, LUCY, "list_questions")[1][0]["id"]
-    assert client.post(f"/questions/{qid}/done", follow_redirects=False).status_code == 409  # still open
-    mcp(client, LUCY, "answer_question", id=qid, answer="Use SQLite.", action="close")
-    arch = client.get("/questions").text.split('id="sec-archive"')[1]
-    assert "완료 표시" in arch and "완료 취소" not in arch
-    r = client.post(f"/questions/{qid}/done", data={"done": "1"}, follow_redirects=False)
-    assert r.status_code == 303
-    arch = client.get("/questions").text.split('id="sec-archive"')[1]
-    assert "완료 취소" in arch and "card done" in arch
-    client.post(f"/questions/{qid}/done", data={"done": "0"}, follow_redirects=False)
-    arch = client.get("/questions").text.split('id="sec-archive"')[1]
-    assert "완료 표시" in arch and "card done" not in arch
-    assert client.post("/questions/nope/done", follow_redirects=False).status_code == 404
