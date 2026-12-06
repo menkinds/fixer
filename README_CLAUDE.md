@@ -1,5 +1,16 @@
 # README_CLAUDE (/save)
 
+## 최신 작업 (개인·회사 목록 정리 + 새 작업 저장 버튼, 2026-12-06)
+- 한 줄: 목록 섹션을 `<details class="sec">`로 접을 수 있게 하고, 상태를 흐름 순서로 재정의. 새 작업 화면의 저장 버튼을 우상단(제목 줄)으로 옮김.
+- 섹션(`ui.SECTIONS`: key, 라벨, Lucide 아이콘, 상태들, 기본 열림): 인박스(new, 열림·항상 표시) / 답변 대기(needs_answer, 열림) / 준비·승인(prep, approved, 열림) / 진행 중(queued, running, 열림) / 보류(held, 접힘) / 완료·종료(done, failed, escalated, closed, 접힘) / 보관(archived, 접힘) / 기타(나머지, 접힘). 빈 섹션은 인박스 외 숨김. 예전엔 queued·running·done 등이 모두 "기타"였음.
+- 저장 버튼: `<button form="newtask">`를 `.pagehead`에 둠(폼 밖, `form` 속성으로 연결). 아래쪽 버튼은 삭제.
+- 바뀐 파일: `synology/app/{ui.py,icons.py}`, `templates/{lane,new,base}.html`, `tests/test_gtasks_import.py`(보관 테스트 수정 + 새 테스트 1개). 새 아이콘 5개(list-checks, play, pause, check, ellipsis).
+- 미확인: 실제 브라우저 렌더, 접힘 상태 기억(저장 안 함, 새로고침하면 기본값).
+- 재현: `env -u PYTHONPATH python3 -m pytest -q -n 4 tests/test_gtasks_import.py`.
+
+---
+# 이전 기록
+
 ## 최신 작업 (Fixer 헤더 레이아웃, 2026-12-06)
 - 한 줄: 헤더에서 "홈" 링크 삭제, `FIXER` 글씨를 `/` 링크(홈 버튼)로 바꿈. 개인·회사·질문함은 Lucide 아이콘만 남김(`aria-label`+`title`로 이름 유지).
 - 바뀐 파일: `synology/app/templates/base.html`(헤더 마크업 + `header a.brand` CSS), `tests/test_flow.py`(테스트 1개 추가).
