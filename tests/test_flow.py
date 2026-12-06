@@ -346,3 +346,14 @@ def test_home_html_structure(client, env):
     assert 'data-lucide="bot"' in html and 'data-lucide="signpost"' in html
     assert "#4ff0b0" in html and "prefers-reduced-motion" in html and "radial-gradient" in html
     assert "href=\"/personal\"" in html and "href=\"/company\"" in html
+
+
+def test_header_brand_is_home_link_and_nav_is_icon_only(client, env):
+    html = client.get("/personal").text
+    head = re.search(r"<header>(.*?)</header>", html, re.S).group(1)
+    assert re.search(r'<a href="/" class="brand"[^>]*>FIXER</a>', head)
+    assert ">홈<" not in head
+    for href, name in (("/personal", "개인"), ("/company", "회사"), ("/questions", "질문함")):
+        a = re.search(r'<a href="%s"[^>]*>(.*?)</a>' % href, head, re.S)
+        assert a and f'aria-label="{name}"' in a.group(0)
+        assert "<svg" in a.group(1) and name not in re.sub(r"<[^>]+>", "", a.group(1))
