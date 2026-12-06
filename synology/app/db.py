@@ -84,7 +84,7 @@ def migrate_confirm_tasks(conn: sqlite3.Connection | None = None) -> dict:
 
     open task -> status 'open'; done/archived -> 'answered' (archive tab) with an empty answer.
     Insert, dependent cleanup and delete run in one transaction. A task id that already has a row
-    (source_task_id) is skipped. Company tasks and CONFIRM_KEEP are never touched.
+    (source_task_id) is skipped. CONFIRM_KEEP is never touched.
     """
     own = conn is None
     if own:
@@ -125,10 +125,10 @@ def migrate_confirm_tasks(conn: sqlite3.Connection | None = None) -> dict:
     return {"opened": opened, "closed": closed, "total": opened + closed}
 
 
-def migrate_personal_archived_to_closed(conn: sqlite3.Connection | None = None) -> int:
-    """Set status 'closed' on every personal-lane 'archived' task. Idempotent: a second run changes 0 rows.
+def migrate_archived_to_closed(conn: sqlite3.Connection | None = None) -> int:
+    """Set status 'closed' on every 'archived' task in both lanes. Idempotent: a second run changes 0 rows.
 
-    Only status and updated_at change. Company tasks and CONFIRM_KEEP are never touched. One transaction.
+    Only status and updated_at change. CONFIRM_KEEP is never touched. One transaction.
     """
     own = conn is None
     if own:
@@ -139,8 +139,8 @@ def migrate_personal_archived_to_closed(conn: sqlite3.Connection | None = None) 
         try:
             marks = ",".join("?" for _ in CONFIRM_KEEP)
             cur = conn.execute(
-                "UPDATE tasks SET status = 'closed', updated_at = ? WHERE lane = 'personal'"
-                f" AND status = 'archived' AND id NOT IN ({marks})", (_now(), *CONFIRM_KEEP))
+                "UPDATE tasks SET status = 'closed', updated_at = ? WHERE status = 'archived'"
+                f" AND id NOT IN ({marks})", (_now(), *CONFIRM_KEEP))
             n = cur.rowcount
             conn.execute("COMMIT")
         except BaseException:
@@ -152,15 +152,18 @@ def migrate_personal_archived_to_closed(conn: sqlite3.Connection | None = None) 
     return n
 
 
+migrate_personal_archived_to_closed = migrate_archived_to_closed  # old name
+
+
 def run_startup_migrations() -> dict:
     """Run after init_db at app start. Writes one 문서함 record only when something moved."""
     res = migrate_confirm_tasks()
-    moved = migrate_personal_archived_to_closed()
+    moved = migrate_archived_to_closed()
     if moved:
         from . import events
 
         events.record("other", "info", actor="system", notify=False,
-                      note=f"개인 레인 보관 작업 {moved}건을 '종료'(완료·종료)로 옮김")
+                      note=f"보관 작업 {moved}건(개인·회사 레인)을 '종료'(완료·종료)로 옮김")
     if res["total"]:
         from . import events
 

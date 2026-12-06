@@ -1,5 +1,15 @@
 # README_CLAUDE (/save)
 
+## 최신 작업 (회사 레인 보관 → 종료 이전, 2026-12-06)
+- 한 일: #40의 이전을 두 레인 모두로 넓힘. `db.migrate_archived_to_closed`(옛 이름 `migrate_personal_archived_to_closed`는 별칭으로 남김). 앱 시작 때 `run_startup_migrations`에서 실행.
+- 규칙: `archived` → `closed`, updated_at만 now로 갱신. `edff030628c841a096330af1c7145575`는 제외. 한 트랜잭션. 재실행은 0건.
+- 문서함: 1건 이상 옮기면 `other/info`, actor `system` 한 줄(옮긴 건수 포함, 텔레그램 없음). 개인은 #40에서 이미 옮겨졌으니 첫 실행은 회사 1건 정도.
+- 바뀐 파일: `synology/app/db.py`, `tests/test_archived_to_closed.py`(회사 archived가 closed로, edff0306 그대로, 두 번째 실행 0건). 새 env 없음. NAS 재빌드 필요.
+- 질문: 없음.
+
+---
+# 이전 기록
+
 ## 최신 작업 (개인 레인 보관 → 종료 이전, 2026-12-06)
 - 한 일: 개인 레인 `archived` 작업을 모두 `closed`(완료·종료 섹션)로 바꾸는 멱등 이전 `db.migrate_personal_archived_to_closed`. 앱 시작 때 `run_startup_migrations`에서 [확인] 이전 다음에 실행.
 - 규칙: status와 updated_at(now)만 바뀜. 회사 레인과 `edff030628c841a096330af1c7145575`는 제외. 한 트랜잭션. 재실행은 0건(archived가 없으므로).
