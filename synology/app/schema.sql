@@ -155,3 +155,19 @@ CREATE TABLE IF NOT EXISTS attachments (
     created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_attachments_task ON attachments (task_id);
+
+-- Event log (문서함). One row per Lucy report or per MCP state change. Read at /events.
+CREATE TABLE IF NOT EXISTS events (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    kind       TEXT NOT NULL,
+    task_id    TEXT,
+    repo       TEXT,
+    pr         TEXT,
+    result     TEXT NOT NULL,
+    note       TEXT,
+    actor      TEXT NOT NULL,
+    day        TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_events_day ON events (day, id);
+CREATE INDEX IF NOT EXISTS idx_events_task ON events (task_id, id);

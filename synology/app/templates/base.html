@@ -104,6 +104,7 @@ main.wide{max-width:1040px}
   <a href="/personal" class="{{ 'on' if lane == 'personal' }}" aria-label="개인" title="개인">{{ icon('user') }}</a>
   <a href="/company" class="{{ 'on' if lane == 'company' }}" aria-label="회사" title="회사">{{ icon('building-2') }}</a>
   <a href="/questions" class="{{ 'on' if active == 'questions' }}" aria-label="질문함" title="질문함">{{ icon('circle-help') }}</a>
+  <a href="/events" class="{{ 'on' if active == 'events' }}" aria-label="문서함" title="문서함">{{ icon('scroll-text') }}</a>
 </header>
 <main class="{% block mainclass %}{% endblock %}">{% block main %}{% endblock %}</main>
 <script>

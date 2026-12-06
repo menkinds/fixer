@@ -9,7 +9,7 @@ import json
 from fastapi import APIRouter, Depends, Request, Response
 from fastapi.responses import JSONResponse
 
-from . import attachments, db, oauth, tachikoma
+from . import attachments, db, events, oauth, tachikoma
 from .auth import mcp_caller
 from .logging_setup import get_logger
 
@@ -60,6 +60,11 @@ TOOLS = [
      _schema({"agent": {"type": "string", "enum": list(db.REPORT_AGENTS)},
               "percent_used": {"type": "number", "minimum": 0, "maximum": 100}, "plan_note": _S},
              ["percent_used"])),
+    ("report_event",
+     "Report what Lucy did (merge, deploy, CI, close, and so on). Sends one Telegram line and writes the 문서함. "
+     "Needs a token with both lanes (Lucy).",
+     _schema({"kind": {"type": "string", "enum": list(events.KINDS)}, "task_id": _S, "repo": _S, "pr": _S,
+              "result": {"type": "string", "enum": list(events.RESULTS)}, "note": _S}, ["kind", "result"])),
 ]
 ANSWER_MAX = 5000
 
@@ -167,6 +172,30 @@ def _report_usage(args: dict, lanes: tuple[str, ...]) -> dict:
     return db.record_agent_usage(agent, float(pct), note)
 
 
+def _report_event(args: dict, lanes: tuple[str, ...]) -> dict:
+    if not set(db.LANES) <= set(lanes):
+        raise ToolFail(403, "report_event needs a token with both lanes")
+    kind, result = args.get("kind"), args.get("result")
+    if kind not in events.KINDS:
+        raise ToolFail(400, "kind must be one of: " + ", ".join(events.KINDS))
+    if result not in events.RESULTS:
+        raise ToolFail(400, "result must be one of: " + ", ".join(events.RESULTS))
+    for k in ("task_id", "repo", "pr", "note"):
+        if args.get(k) is not None and not isinstance(args[k], str):
+            raise ToolFail(400, f"{k} must be text")
+    if args.get("task_id") and db.get_task(args["task_id"]) is None:
+        raise ToolFail(404, "task not found")
+    ev = events.record(kind, result, task_id=args.get("task_id"), repo=args.get("repo"), pr=args.get("pr"),
+                       note=args.get("note"))
+    if ev is None:
+        raise ToolFail(500, "event could not be stored")
+    return ev
+
+
+def _actor(lanes: tuple[str, ...]) -> str:
+    return "lucy" if set(db.LANES) <= set(lanes) else ("lara" if lanes == ("personal",) else "motoko")
+
+
 def call_tool(name: str, args: dict, lanes: tuple[str, ...]):
     if name == "list_tasks":
         lane = args.get("lane")
@@ -213,7 +242,11 @@ def call_tool(name: str, args: dict, lanes: tuple[str, ...]):
             for i, (fn, data) in enumerate(new):
                 name, mime = attachments.validate(fn, data, existing, i)
                 checked.append((name, mime, data))
+        before = db.get_task(args["id"])
         task = db.update_task(args["id"], _fields(args, set(_TASK_FIELDS)))
+        if before and before["status"] != task["status"]:
+            events.record("status_change", "info", actor=_actor(lanes), task_id=task["id"],
+                          note=f"{before['status']} -> {task['status']}", notify=False)
         for r in remove:
             attachments.delete(args["id"], r)
         if checked:
@@ -225,6 +258,7 @@ def call_tool(name: str, args: dict, lanes: tuple[str, ...]):
     if name == "approve_plan":
         _task_for(args, lanes)
         task = db.approve_task(args["id"])
+        events.record("approve_plan", "ok", actor=_actor(lanes), task_id=task["id"], note=task["title"])
         tachikoma.kick()
         return task
     if name == "claim_task":
@@ -232,13 +266,22 @@ def call_tool(name: str, args: dict, lanes: tuple[str, ...]):
         return db.claim_task(task["id"], db.LANE_BOT[task["lane"]])
     if name == "report_result":
         task = _task_for(args, lanes)
-        return db.report_result(task["id"], args.get("result"), args.get("job_id"), args.get("pr_url"), args.get("note"))
+        out = db.report_result(task["id"], args.get("result"), args.get("job_id"), args.get("pr_url"), args.get("note"))
+        events.record("report_result", "ok" if out["status"] == "done" else "fail", actor=_actor(lanes),
+                      task_id=out["id"], pr=out.get("pr_url"), note=f"{out['title']}: {out.get('result_note') or ''}")
+        return out
     if name == "list_questions":
         return db.list_questions(args.get("status", "open"), lanes)
     if name == "answer_question":
-        return _answer_question(args, lanes)
+        out = _answer_question(args, lanes)
+        q = out["question"]
+        events.record("answer_question", "ok", actor=_actor(lanes), task_id=q["task_id"],
+                      note=f"{args['action']}: {(args.get('answer') or '')[:150]}")
+        return out
     if name == "report_usage":
         return _report_usage(args, lanes)
+    if name == "report_event":
+        return _report_event(args, lanes)
     raise KeyError(name)
 
 
