@@ -17,12 +17,16 @@ DEFAULTS: dict[str, str] = {
     "FIXER_RETRY_BACKOFF_SECONDS": "60,300,900",
     "FIXER_MAX_CONCURRENT": "1",
     "FIXER_HOOK_TIMEOUT_MIN": "45",
+    "FIXER_QUESTION_ROUTE": "lucy",
+    "FIXER_HERMES_TIMEOUT_MIN": "10",
 }
 
 SECRET_KEYS: tuple[str, ...] = (
     "FIXER_LUCY_TOKEN",
     "FIXER_LARA_TOKEN",
     "FIXER_MOTOKO_TOKEN",
+    "FIXER_HERMES_TOKEN",
+    "FIXER_HERMES_WEBHOOK_SECRET",
     "FIXER_WAKE_KEY",
     "FIXER_WAKE_KEY_COMPANY",
     "FIXER_HOOK_SECRET",
@@ -44,6 +48,7 @@ PLAIN_KEYS: tuple[str, ...] = (
     "FIXER_HOOK_URL_COMPANY",
     "FIXER_GBRAIN_URL",
     "FIXER_LUCY_WEBHOOK_URL",
+    "FIXER_HERMES_WEBHOOK_URL",
     "FIXER_PUBLIC_BASE_URL",
     "FIXER_OAUTH_REDIRECT_HOSTS",
     "FIXER_REPOS",
@@ -112,6 +117,10 @@ def validate(env: Mapping[str, str] | None = None) -> list[str]:
         bad.append("FIXER_MAX_CONCURRENT")
     if not _in_range(_get(env, "FIXER_HOOK_TIMEOUT_MIN"), 10, 120):
         bad.append("FIXER_HOOK_TIMEOUT_MIN")
+    if _get(env, "FIXER_QUESTION_ROUTE") not in ("lucy", "hermes"):
+        bad.append("FIXER_QUESTION_ROUTE")
+    if not _in_range(_get(env, "FIXER_HERMES_TIMEOUT_MIN"), 1, 120):
+        bad.append("FIXER_HERMES_TIMEOUT_MIN")
     if _backoff(_get(env, "FIXER_RETRY_BACKOFF_SECONDS")) is None:
         bad.append("FIXER_RETRY_BACKOFF_SECONDS")
     return bad
