@@ -2,9 +2,13 @@
 {% block mainclass %}wide{% endblock %}
 {% block main %}
 <div class="fx">
-<section id="agent-panel" hidden aria-live="polite">
-<div class="aphead"><h2>{{ icon('bot') }} 에이전트</h2>
-<button type="button" class="apclose" id="agent-close" aria-label="닫기" title="닫기">{{ icon('x') }}</button></div>
+<h2>{{ icon('activity') }} 작업 흐름</h2>
+<div class="flowwrap" id="flow">{{ flow_svg }}</div>
+<p class="muted" id="flow-note"></p>
+</div>
+<div id="agent-modal" class="modal-backdrop" hidden>
+<div class="modal-dialog" id="agent-dialog" role="dialog" aria-modal="true" aria-label="에이전트" tabindex="-1">
+<button type="button" class="apclose" id="agent-close" aria-label="닫기" title="닫기">{{ icon('x') }}</button>
 {% if st.agents_error %}<p class="muted agents-error" role="status">{{ icon('triangle-alert') }} {{ st.agents_error }}</p>{% endif %}
 <div class="gcards" id="agent-cards">
 {% for a in st.agents %}
@@ -30,28 +34,46 @@
   </article>
 {% endfor %}
 </div>
-</section>
-
-<h2>{{ icon('activity') }} 작업 흐름</h2>
-<div class="flowwrap" id="flow">{{ flow_svg }}</div>
-<p class="muted" id="flow-note"></p>
+</div>
 </div>
 <script>
 (function () {
   var cards = document.getElementById("agent-cards");
-  var panel = document.getElementById("agent-panel");
-  var shown = "";
-  function show(id) {
-    shown = id;
-    var any = false;
-    cards.querySelectorAll(".gcard").forEach(function (c) { var m = !!id && c.dataset.ident === id; c.hidden = !m; any = any || m; });
-    panel.hidden = !any; if (!any) shown = "";
+  var modal = document.getElementById("agent-modal");
+  var dialog = document.getElementById("agent-dialog");
+  var shown = "", opener = null;
+  function show(id, node) {
+    var name = "";
+    cards.querySelectorAll(".gcard").forEach(function (c) {
+      var m = !!id && c.dataset.ident === id; c.hidden = !m;
+      if (m) { var h = c.querySelector("h3,h4"); name = h ? h.textContent.trim() : id; }
+    });
+    if (!name) { hide(); return; }
+    shown = id; opener = node || opener;
+    dialog.setAttribute("aria-label", name + " 에이전트 카드");
+    modal.hidden = false;
+    document.body.style.overflow = "hidden";
     document.querySelectorAll(".flowsvg .node.clickable").forEach(function (n) { n.setAttribute("aria-expanded", String(n.dataset.agent === shown)); n.classList.toggle("sel", n.dataset.agent === shown); });
-    if (shown) panel.scrollIntoView({block: "nearest", behavior: "smooth"});
+    dialog.scrollTop = 0;
+    document.getElementById("agent-close").focus();
   }
-  document.getElementById("agent-close").addEventListener("click", function () { show(""); });
+  function hide() {
+    shown = ""; modal.hidden = true;
+    document.body.style.overflow = "";
+    cards.querySelectorAll(".gcard").forEach(function (c) { c.hidden = true; });
+    document.querySelectorAll(".flowsvg .node.clickable").forEach(function (n) { n.setAttribute("aria-expanded", "false"); n.classList.remove("sel"); });
+    if (opener && document.contains(opener)) opener.focus();
+    opener = null;
+  }
+  document.getElementById("agent-close").addEventListener("click", hide);
+  modal.addEventListener("click", function (e) { if (e.target === modal) hide(); });
+  document.addEventListener("keydown", function (e) {
+    if (modal.hidden) return;
+    if (e.key === "Escape") { e.preventDefault(); hide(); }
+    else if (e.key === "Tab") { e.preventDefault(); document.getElementById("agent-close").focus(); }
+  });
   document.querySelectorAll(".flowsvg .node.clickable").forEach(function (n) {
-    function go() { show(shown === n.dataset.agent ? "" : n.dataset.agent); }
+    function go() { show(n.dataset.agent, n); }
     n.addEventListener("click", go);
     n.addEventListener("keydown", function (e) { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(); } });
   });

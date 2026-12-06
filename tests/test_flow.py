@@ -340,7 +340,7 @@ def test_error_line_absent_when_gbrain_not_configured(client, env, monkeypatch):
 
 def test_home_html_structure(client, env):
     html = client.get("/").text
-    assert html.index('class="gcards"') < html.index("<svg class=\"flowsvg\"")
+    assert html.index("<svg class=\"flowsvg\"") < html.index('class="gcards"')  # cards live in the modal after the diagram
     for name in ("루시", "라라", "모토코", "타치코마", "러너 연결 전"):
         assert name in html
     assert 'data-lucide="bot"' in html and 'data-lucide="signpost"' in html
@@ -430,7 +430,13 @@ def _tags(html, tag):
 
 def test_agent_panel_hidden_by_default_and_all_cards_hidden(client, env):
     html = client.get("/").text
-    assert re.search(r'<section id="agent-panel" hidden', html)
+    assert 'id="agent-panel"' not in html
+    m = re.search(r'<div id="agent-modal"[^>]*>', html)
+    assert m and " hidden" in m.group(0)
+    d = re.search(r'<div[^>]*id="agent-dialog"[^>]*>', html).group(0)
+    assert 'role="dialog"' in d and 'aria-modal="true"' in d and "aria-label=" in d
+    # modal comes after the diagram; no inline panel above it
+    assert html.index('id="flow"') < html.index('id="agent-modal"')
     cards = [t for t in _tags(html, "article") if "gcard" in t]
     assert cards and all(" hidden" in t for t in cards)
 
@@ -454,7 +460,8 @@ def test_close_button_and_toggle_script(client, env):
     html = client.get("/").text
     assert 'id="agent-close"' in html and 'data-lucide="x"' in html
     assert 'e.key === "Enter"' in html
-    assert 'shown === n.dataset.agent ? ""' in html  # same agent again hides
+    assert 'e.key === "Escape"' in html and "e.target === modal" in html
+    assert "opener.focus()" in html and 'document.body.style.overflow = "hidden"' in html
     assert "c.dataset.ident === id" in html          # other agent swaps the card
 
 
