@@ -4,7 +4,7 @@
 - 한 일: 라라 작업이 PR을 열면 FIXER가 CI 대기 → squash 병합 → 배포 → main CI 확인까지 서버에서 하고, 예외일 때만 루시에게 job_ended 웹훅을 보냄(payload에 `event_type`: needs_review·conflict·ci_failed·deploy_failed·main_ci_red·questions, `rules_failed`, `detail`).
 - 새 모듈: `automerge.py`(정책·규칙·상태머신), `github.py`(REST), `nas_runner.py`(배포). 상태는 새 테이블 `task_pipeline`(단계 ci_wait/deploy_wait/mainci_wait/review/done/handed_off/closed), 정책은 `repo_policy`. 둘 다 schema.sql(idempotent). 스케줄러 tick이 `automerge.process_all()`로 한 칸씩 진행(블로킹 대기 없음).
 - 저장소당 1작업: `tachikoma.run_pass`가 `automerge.repo_blocker`로 같은 저장소의 실행 중 작업/열린 PR을 보면 `dispatch_status=waiting_repo`와 사유(dispatch_note)를 남기고 건너뜀. 열린 PR(review 단계) 차단은 GitHub 토큰이 있을 때만(PR 상태를 알 수 없으면 영원히 막히므로).
-- 병합 규칙(모두 만족): CI green(없으면 작업 요약에 `N passed, 0 failed`), mergeable_state clean, 열린 질문 없음, 위험 파일(Dockerfile, docker-compose*, *.env*, workflows, 경로에 auth/token/secret/permission/access) 없음, diff에 데이터 삭제 마이그레이션·chmod/chown·docker.sock 추가 없음. 하나라도 실패하면 병합 안 하고 루시를 깨움(규칙 이름 포함).
+- 병합 규칙(모두 만족): CI green(없으면 작업 요약에 `N passed, 0 failed`), mergeable_state clean, 열린 질문 없음, 위험 파일(Dockerfile, docker-compose*, *.env*, workflows, 경로에 auth/token/secret/permission/access) 없음, diff에 데이터 삭제 마이그레이션·파일 권한 변경 명령·docker.sock 추가 없음. 하나라도 실패하면 병합 안 하고 루시를 깨움(규칙 이름 포함).
 - 기본 정책: menkinds/fixer, menkinds/parts 자동 병합 켬(parts는 CI 없음), 그 외 꺼짐. UI `/repos`(헤더 git-merge 아이콘, 100개씩 `?page=N`)에서 수정. 토큰이 비면 자동 병합 전체가 꺼지고 예전처럼 루시를 깨움.
 - 충돌: FIXER가 후속 작업(같은 저장소, triage now, base=같은 브랜치, "origin/main 병합" 지시)을 만들고 루시는 안 깨움. 같은 흐름에서 두 번째 충돌이면 `conflict`로 깨움.
 - 이벤트: 행동마다 events 1건(actor tachikoma; pr_merged, deploy, ci, pr_closed) + 텔레그램 한 줄.
@@ -65,6 +65,8 @@
 - 확인: 전체 pytest 336개 통과(`-n 4`, 약 7분). 병합 직후 첫 실행은 4개 실패(위 기본 탭·문구 기대값) → 수정 후 통과. 브라우저 눈 확인 안 함(미확인).
 - 확인: 전체 pytest 343개 통과.
 - 재현: `git merge origin/main` 후 위 4개 파일 충돌, `env -u PYTHONPATH python3 -m pytest -q -n 4`.
+
+- PR #60 CI 수정: 금지어 가드 테스트가 automerge.py(diff에서 해당 단어를 탐지)만 명시적으로 제외, README에서는 '파일 권한 변경 명령'으로 표기.
 
 ## 질문
 none
