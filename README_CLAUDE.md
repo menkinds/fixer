@@ -1,5 +1,11 @@
 # README_CLAUDE (/save)
 
+## 최신 작업 (PR #54 충돌 해결 3차: main 병합, 2026-12-07)
+- 결과: 충돌 없음. `origin/main`(2ce59ee, PR #54 모달 커밋)이 이미 이 브랜치(9e6c596 = PR #58 병합)에 들어 있던 내용이라 병합 결과 트리가 9e6c596과 같음(파일 변경 0). 작업 지시의 "c1b7cc6 / PR #54 dirty" 상황은 이미 #57·#58로 해소된 뒤였음(추정: PR #54는 main에 병합 완료).
+- 확인: 전체 pytest 343개 통과(`env -u PYTHONPATH python3 -m pytest -q -n 4`, 약 7분).
+- 브랜치: 시작 때 claude/hook-20261206-214030-01fed7(9e6c596). push는 runner가 함.
+- 남은 일: PR #54 상태 확인(미확인: 이 환경에서 GitHub API를 부르지 않음).
+
 ## 최신 작업 (PR #54 충돌 해결 2차: main 병합, 2026-12-07)
 - 충돌 파일 1개: `README_CLAUDE.md`만(가설 맞음). 원인: PR #52(f9fc829, 다시 보내기)가 main에 들어왔고 양쪽이 맨 위에 새 항목을 추가함. 코드 파일(`db.py`, `mcp.py`, `task.html`, `ui.py`, 테스트)은 자동 병합됨.
 - 해결: README는 양쪽 항목 모두 유지, 최신이 위. 모달 코드와 `resend_task`·다시 보내기 버튼 모두 유지.
