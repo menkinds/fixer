@@ -1,5 +1,17 @@
 # README_CLAUDE (/save)
 
+## 최신 작업 (루시 행동 기록: report_event + 문서함, 2026-12-06)
+- 한 줄: MCP 도구 `report_event(kind,result,task_id?,repo?,pr?,note?)` 추가. 호출하면 텔레그램 한 줄 + `events` 테이블 기록. `/events`(문서함, 헤더 scroll-text 아이콘)에서 날짜별로 보고 `?task=<id>`로 작업별 필터.
+- kind: pr_merged, pr_closed, deploy, ci, task_closed, question_answered, plan_approved, priority_work, cloudflare, gbrain, repo, save, routine_failed, other. result: ok/fail/skipped/info. 두 레인 토큰(루시)만 허용, 라라·모토코 403, `READ_TOOLS`에 없음(읽기 OAuth 토큰 불가). 메모는 500자, 비밀 치환(`tachikoma._scrub`).
+- 자동 기록: `report_result`(텔레그램도 보냄), `answer_question`, `approve_plan`은 텔레그램+기록. `update_task`로 status가 바뀌면 기록만(텔레그램 없음). 기록 쓰기 실패는 도구 호출을 깨지 않음(`report_event`만 500).
+- 바뀐 파일: `synology/app/{events.py(새),mcp.py,ui.py,icons.py,schema.sql}`, `templates/{events,base}.html`(events 새), `tests/test_events.py`(새), `tests/test_oauth.py`(도구 수 11→12). 새 env 없음. NAS 재빌드 필요(새 테이블 `IF NOT EXISTS`).
+- 결정: "문서함" 화면이 코드에 없어서 `/events`를 새로 만들어 문서함으로 둠(추정). report_result/answer_question이 원래 텔레그램을 보내지 않았음(코드 확인) → 이번에 추가.
+- 안 한 것: 루틴 프롬프트 갱신(루시 담당). 루틴 실패 감지는 별도 검토 — `events.last_reported_at()`만 준비, 알림 로직 없음. UI 브라우저 렌더 미확인.
+- 재현: `env -u PYTHONPATH python3 -m pytest -q -n 4 tests/test_events.py`.
+
+---
+# 이전 기록
+
 ## 최신 작업 (개인·회사 목록 정리 + 새 작업 저장 버튼, 2026-12-06)
 - 한 줄: 목록 섹션을 `<details class="sec">`로 접을 수 있게 하고, 상태를 흐름 순서로 재정의. 새 작업 화면의 저장 버튼을 우상단(제목 줄)으로 옮김.
 - 섹션(`ui.SECTIONS`: key, 라벨, Lucide 아이콘, 상태들, 기본 열림): 인박스(new, 열림·항상 표시) / 답변 대기(needs_answer, 열림) / 준비·승인(prep, approved, 열림) / 진행 중(queued, running, 열림) / 보류(held, 접힘) / 완료·종료(done, failed, escalated, closed, 접힘) / 보관(archived, 접힘) / 기타(나머지, 접힘). 빈 섹션은 인박스 외 숨김. 예전엔 queued·running·done 등이 모두 "기타"였음.
