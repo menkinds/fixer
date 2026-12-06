@@ -42,7 +42,8 @@ def _clean(text: str, secret: str) -> str:
     return text.replace(secret, "***")[:SUMMARY_MAX]
 
 
-def notify(task: dict, job_id: str, summary: str) -> bool:
+def notify(task: dict, job_id: str, summary: str, event_type: str = "needs_review", rules: list[str] | None = None,
+           detail: str | None = None) -> bool:
     """Post the job-end event once. Return True when the POST got a 2xx answer. Never raise."""
     try:
         cfg = config()
@@ -53,6 +54,7 @@ def notify(task: dict, job_id: str, summary: str) -> bool:
             return False  # already sent for this job
         body = {
             "event": "job_ended", "task_id": task["id"], "title": task["title"], "lane": task["lane"],
+            "event_type": event_type, "rules_failed": rules or [], "detail": _clean(detail or "", secret) or None,
             "job_id": job_id, "status": task["status"], "pr_url": task.get("pr_url") or None,
             "summary": _clean(summary or "", secret),
             "questions": db.job_questions(task["id"], job_id),

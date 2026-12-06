@@ -11,7 +11,7 @@ from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 
-from . import attachments, db, events, flow, flowsvg, lucy_webhook, paging, tachikoma
+from . import attachments, automerge, db, events, flow, flowsvg, lucy_webhook, paging, tachikoma
 from .config import load_settings
 from .icons import icon
 
@@ -139,7 +139,7 @@ async def _read_uploads(files: list[UploadFile]) -> list[tuple[str, bytes]]:
 
 def _task_page(request: Request, lane: str, task: dict, error, status_code: int = 200) -> HTMLResponse:
     return _page(request, "task.html", status_code, lane=lane, task=task, error=error, repos=repo_choices(lane),
-                 files=attachments.list_for_task(task["id"]), max_count=attachments.max_count())
+                 pipeline=automerge.get_row(task["id"]), files=attachments.list_for_task(task["id"]), max_count=attachments.max_count())
 
 
 def _page(request: Request, name: str, status_code: int = 200, **ctx) -> HTMLResponse:
@@ -205,6 +205,27 @@ def owner_answer(request: Request, qid: str, answer: str = Form("")):
                   note=f"{q['title']}: {q['answer'][:150]}", notify=False)
     lucy_webhook.notify_owner_answered(q)
     return RedirectResponse("/questions?to=owner", status_code=303)
+
+
+@router.get("/repos", response_class=HTMLResponse)
+def repos_page(request: Request):
+    """Per-repo auto merge settings. 100 per page (?page=N)."""
+    total = len(automerge.known_repos())
+    pg = paging.build(request, "page", request.query_params.get("page"), total)
+    rows, _ = automerge.page_policies(pg["page"])
+    return _page(request, "repos.html", lane=None, active="repos", rows=rows, pg=pg,
+                 github_on=automerge.github.enabled(), runner_on=automerge.nas_runner.enabled())
+
+
+@router.post("/repos")
+def repos_save(request: Request, repo: str = Form(""), auto_merge: str = Form(""), deploy_task: str = Form(""),
+               has_ci: str = Form(""), page: str = Form("")):
+    try:
+        automerge.set_policy(repo, auto_merge == "1", deploy_task, has_ci == "1")
+    except db.TaskError as e:
+        raise HTTPException(status_code=e.code, detail=e.message)
+    return RedirectResponse("/repos" + (f"?page={paging.parse_page(page)}" if paging.parse_page(page) > 1 else ""),
+                            status_code=303)
 
 
 @router.get("/events", response_class=HTMLResponse)

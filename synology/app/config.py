@@ -17,6 +17,7 @@ DEFAULTS: dict[str, str] = {
     "FIXER_RETRY_BACKOFF_SECONDS": "60,300,900",
     "FIXER_MAX_CONCURRENT": "1",
     "FIXER_HOOK_TIMEOUT_MIN": "45",
+    "FIXER_CI_TIMEOUT_MIN": "20",
 }
 
 SECRET_KEYS: tuple[str, ...] = (
@@ -35,6 +36,8 @@ SECRET_KEYS: tuple[str, ...] = (
     "FIXER_OAUTH_ALLOWED_EMAILS",
     "FIXER_SPEC_LLM_KEY",
     "FIXER_ATTACHMENT_SIGN_SECRET",
+    "FIXER_GITHUB_TOKEN",
+    "FIXER_NAS_RUNNER_TOKEN",
 )
 
 PLAIN_KEYS: tuple[str, ...] = (
@@ -53,6 +56,7 @@ PLAIN_KEYS: tuple[str, ...] = (
     "FIXER_ATTACHMENT_MAX_COUNT",
     "FIXER_ATTACHMENT_TTL_SECONDS",
     "FIXER_ATTACHMENT_INLINE_MAX_BYTES",
+    "FIXER_NAS_RUNNER_URL",
 )
 
 ALL_KEYS: tuple[str, ...] = tuple(DEFAULTS) + PLAIN_KEYS + SECRET_KEYS
@@ -112,6 +116,8 @@ def validate(env: Mapping[str, str] | None = None) -> list[str]:
         bad.append("FIXER_MAX_CONCURRENT")
     if not _in_range(_get(env, "FIXER_HOOK_TIMEOUT_MIN"), 10, 120):
         bad.append("FIXER_HOOK_TIMEOUT_MIN")
+    if not _in_range(_get(env, "FIXER_CI_TIMEOUT_MIN"), 1, 240):
+        bad.append("FIXER_CI_TIMEOUT_MIN")
     if _backoff(_get(env, "FIXER_RETRY_BACKOFF_SECONDS")) is None:
         bad.append("FIXER_RETRY_BACKOFF_SECONDS")
     return bad

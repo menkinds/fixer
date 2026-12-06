@@ -128,6 +128,7 @@ main.wide{max-width:1040px}
   <a href="/personal" class="{{ 'on' if lane == 'personal' }}" aria-label="개인" title="개인">{{ icon('user') }}</a>
   <a href="/company" class="{{ 'on' if lane == 'company' }}" aria-label="회사" title="회사">{{ icon('building-2') }}</a>
   <a href="/questions" class="{{ 'on' if active == 'questions' }}" {% set qb = open_question_badge(lane) %}aria-label="질문함{% if qb %} (열린 질문 {{ qb }}){% endif %}" title="질문함">{{ icon('circle-help') }}{% if qb %}<span class="qbadge" data-qbadge>{{ qb }}</span>{% endif %}</a>
+  <a href="/repos" class="{{ 'on' if active == 'repos' }}" aria-label="저장소 설정" title="저장소 설정">{{ icon('git-merge') }}</a>
   <a href="/events" class="{{ 'on' if active == 'events' }}" aria-label="문서함" title="문서함">{{ icon('scroll-text') }}</a>
 </header>
 <main class="{% block mainclass %}{% endblock %}">{% block main %}{% endblock %}</main>

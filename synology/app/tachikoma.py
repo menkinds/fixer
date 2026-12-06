@@ -11,7 +11,7 @@ import re
 import threading
 import urllib.request
 
-from . import attachments, db, spec_prompt, telegram
+from . import attachments, automerge, db, spec_prompt, telegram
 from .config import SECRET_KEYS, load_settings
 from .logging_setup import get_logger
 
@@ -249,6 +249,10 @@ def run_pass() -> int:
                         touched += 1
                     continue
                 if task["repo"] and free <= 0:
+                    continue
+                wait = automerge.repo_blocker(task)  # one job per repo at a time
+                if wait:
+                    db.set_dispatch(task["id"], "waiting_repo", wait)
                     continue
                 if sender(task):
                     free -= 1

@@ -1,5 +1,20 @@
 # README_CLAUDE (/save)
 
+## 최신 작업 (FIXER가 단순 PR을 직접 병합·배포·기록, 2026-12-07)
+- 한 일: 라라 작업이 PR을 열면 FIXER가 CI 대기 → squash 병합 → 배포 → main CI 확인까지 서버에서 하고, 예외일 때만 루시에게 job_ended 웹훅을 보냄(payload에 `event_type`: needs_review·conflict·ci_failed·deploy_failed·main_ci_red·questions, `rules_failed`, `detail`).
+- 새 모듈: `automerge.py`(정책·규칙·상태머신), `github.py`(REST), `nas_runner.py`(배포). 상태는 새 테이블 `task_pipeline`(단계 ci_wait/deploy_wait/mainci_wait/review/done/handed_off/closed), 정책은 `repo_policy`. 둘 다 schema.sql(idempotent). 스케줄러 tick이 `automerge.process_all()`로 한 칸씩 진행(블로킹 대기 없음).
+- 저장소당 1작업: `tachikoma.run_pass`가 `automerge.repo_blocker`로 같은 저장소의 실행 중 작업/열린 PR을 보면 `dispatch_status=waiting_repo`와 사유(dispatch_note)를 남기고 건너뜀. 열린 PR(review 단계) 차단은 GitHub 토큰이 있을 때만(PR 상태를 알 수 없으면 영원히 막히므로).
+- 병합 규칙(모두 만족): CI green(없으면 작업 요약에 `N passed, 0 failed`), mergeable_state clean, 열린 질문 없음, 위험 파일(Dockerfile, docker-compose*, *.env*, workflows, 경로에 auth/token/secret/permission/access) 없음, diff에 데이터 삭제 마이그레이션·chmod/chown·docker.sock 추가 없음. 하나라도 실패하면 병합 안 하고 루시를 깨움(규칙 이름 포함).
+- 기본 정책: menkinds/fixer, menkinds/parts 자동 병합 켬(parts는 CI 없음), 그 외 꺼짐. UI `/repos`(헤더 git-merge 아이콘, 100개씩 `?page=N`)에서 수정. 토큰이 비면 자동 병합 전체가 꺼지고 예전처럼 루시를 깨움.
+- 충돌: FIXER가 후속 작업(같은 저장소, triage now, base=같은 브랜치, "origin/main 병합" 지시)을 만들고 루시는 안 깨움. 같은 흐름에서 두 번째 충돌이면 `conflict`로 깨움.
+- 이벤트: 행동마다 events 1건(actor tachikoma; pr_merged, deploy, ci, pr_closed) + 텔레그램 한 줄.
+- 새 env: FIXER_GITHUB_TOKEN, FIXER_NAS_RUNNER_URL, FIXER_NAS_RUNNER_TOKEN, FIXER_CI_TIMEOUT_MIN(기본 20). `.env.example`에 추가. docker-compose·Dockerfile은 안 건드림.
+- 테스트: `tests/test_automerge.py`(26개: 잠금, 규칙별 차단, 예외만 웹훅, 충돌 후속, 이벤트). GitHub·nas-runner·웹훅은 모킹.
+- 확인 못 한 것: nas-runner 실제 API 모양(가정: POST /tasks/{name}/run, GET /runs/{id}), 실제 GitHub 호출.
+
+---
+# 이전 기록
+
 ## 최신 작업 (PR #54 충돌 해결 2차: main 병합, 2026-12-07)
 - 충돌 파일 1개: `README_CLAUDE.md`만(가설 맞음). 원인: PR #52(f9fc829, 다시 보내기)가 main에 들어왔고 양쪽이 맨 위에 새 항목을 추가함. 코드 파일(`db.py`, `mcp.py`, `task.html`, `ui.py`, 테스트)은 자동 병합됨.
 - 해결: README는 양쪽 항목 모두 유지, 최신이 위. 모달 코드와 `resend_task`·다시 보내기 버튼 모두 유지.
