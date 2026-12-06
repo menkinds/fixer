@@ -167,7 +167,7 @@ def _layout(state: dict, glow: set[str], subs: dict[str, str]) -> str:
                                     ("docs", COLS[2], "scroll-text", "문서함", "문서함")):
         svg.node(key, cx, ny, 52, ic, label, 2, title=ttl, kind="ops")
     svg.node("tachi", COLS[3], ny, 56, "signpost", "타치코마", 2, title="타치코마 · FIXER 안의 스케줄러(디스패처)", kind="dispatch", agent="tachikoma")
-    for j, (a, b, tip) in enumerate((("라라 → 루시", "루시가 답할 질문", "라라 -> 루시"), ("루시 → 용진", "용진이 답할 질문", "루시 -> 용진"))):
+    for j, (a, b, tip) in enumerate((("라라 → 루시", "루시가 답할 질문", "라라 -> 루시"), ("루시 → 용진", "용용이 답할 질문", "루시 -> 용진"))):
         yy = fy + 104 + j * 20
         svg.body.append(f'<g class="chip"><title>{escape(tip)}</title><rect x="{LX + 14}" y="{yy:g}" width="92" height="16" rx="8"/>'
                         f'<text x="{LX + 60}" y="{yy + 11.5:g}" text-anchor="middle">{a}</text>'

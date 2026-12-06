@@ -190,7 +190,7 @@ def test_old_db_accepts_needs_answer(tmp_path, monkeypatch):
 
 def test_questions_page_and_header(client, env, hook, on):
     tid = finish(client, env, hook, "x\n## 질문\n1. Which DB?")
-    html = client.get("/questions").text
+    html = client.get("/questions?to=lucy").text
     assert "Which DB?" in html and f"/personal/tasks/{tid}" in html and PR in html
     assert "질문함" in client.get("/personal").text and 'href="/questions"' in client.get("/").text
     assert "답변 대기" in client.get("/personal").text
@@ -253,15 +253,15 @@ def test_follow_up_failed_post_keeps_question_open(client, env, hook, on):
     assert row(env, tid)["status"] == "needs_answer" and qrows(env, tid)[0]["status"] == "open"
 
 
-def test_escalate_makes_non_eligible_check_task(client, env, hook, on):
+def test_escalate_makes_owner_question(client, env, hook, on):
     tid = finish(client, env, hook, "x\n## 질문\nWhich DB?")
     qid = mcp(client, LUCY, "list_questions")[1][0]["id"]
     code, out = mcp(client, LUCY, "answer_question", id=qid, answer="Ask owner", action="escalate")
     assert code == 200 and out["question"]["status"] == "escalated"
-    new = db.get_task(out["escalation_task"]["id"])
-    assert new["lane"] == "personal" and new["title"].startswith("[확인] ") and new["triage"] == "later"
-    assert new["status"] == "held" and not db.is_eligible(new)
-    assert "Which DB?" in new["body"] and tid in new["body"] and PR in new["body"] and "Ask owner" in new["body"]
+    oq = db.get_owner_question(out["owner_question"]["id"])
+    assert oq["status"] == "open" and oq["title"] == "Which DB?" and oq["task_id"] == tid and oq["pr"] == PR
+    assert "Ask owner" in oq["body"]
+    assert [t for t in db.list_tasks("personal") if t["title"].startswith("[확인]")] == []
     tachikoma.run_pass()
     assert len(hook.calls) == 1
     assert row(env, tid)["status"] == "done"  # last question handled, hook job had succeeded
@@ -299,12 +299,12 @@ def test_answer_lane_denied_and_bad_args(client, env, hook, on):
 
 def test_answered_question_moves_to_archive_with_answer(client, env, hook, on):
     tid = finish(client, env, hook, "x\n## 질문\n1. Which DB?")
-    assert "보관된 질문이 없습니다" in client.get("/questions").text
+    assert "보관된 질문이 없습니다" in client.get("/questions?to=lucy&view=archive").text
     qid = mcp(client, LUCY, "list_questions")[1][0]["id"]
     mcp(client, LUCY, "answer_question", id=qid, answer="Use SQLite.", action="close")
-    html = client.get("/questions").text
+    html = client.get("/questions?to=lucy").text
     assert "열린 질문이 없습니다" in html
-    arch = html.split('id="sec-archive"')[1]
+    arch = client.get("/questions?to=lucy&view=archive").text
     assert "Which DB?" in arch and "Use SQLite." in arch and "답변 완료" in arch and "KST" in arch
     assert f"/personal/tasks/{tid}" in arch
 
@@ -313,4 +313,4 @@ def test_dates_on_lane_card_task_page_and_question(client, env, hook, on):
     tid = finish(client, env, hook, "x\n## 질문\n1. Which DB?")
     assert f"/personal/tasks/{tid}" in client.get("/personal").text and "KST" in client.get("/personal").text
     assert "작성" in client.get(f"/personal/tasks/{tid}").text
-    assert "KST" in client.get("/questions").text
+    assert "KST" in client.get("/questions?to=lucy").text
