@@ -16,7 +16,7 @@ def row(env, tid):
     return con(env).execute("SELECT * FROM tasks WHERE id=?", (tid,)).fetchone()
 
 
-def test_personal_archived_closed_company_and_keep_untouched(client, env):
+def test_personal_archived_closed_company_closed_keep_untouched(client, env):
     p = make(client, title="개인 보관", body="본문")
     comp = make(client, lane="company", title="회사 보관")
     other = make(client, title="그대로")
@@ -32,10 +32,11 @@ def test_personal_archived_closed_company_and_keep_untouched(client, env):
     assert after["status"] == "closed" and after["updated_at"] != before["updated_at"]
     for k in ("title", "body", "created_at", "pr_url", "lane"):
         assert after[k] == before[k]
-    assert row(env, comp)["status"] == "archived"
+    assert row(env, comp)["status"] == "closed"
+    assert row(env, comp)["title"] == "회사 보관" and row(env, comp)["lane"] == "company"
     assert row(env, KEEP)["status"] == "archived"
     assert row(env, other)["status"] == "new"
-    n = con(env).execute("SELECT COUNT(*) FROM events WHERE note LIKE '개인 레인 보관 작업 1건%'").fetchone()[0]
+    n = con(env).execute("SELECT COUNT(*) FROM events WHERE note LIKE '보관 작업 2건%'").fetchone()[0]
     assert n == 1
 
 
@@ -44,12 +45,12 @@ def test_second_run_changes_nothing(client, env):
     c = con(env)
     c.execute("UPDATE tasks SET status='archived' WHERE id=?", (p,))
     c.commit()
-    assert db.migrate_personal_archived_to_closed() == 1
+    assert db.migrate_archived_to_closed() == 1
     stamp = row(env, p)["updated_at"]
-    assert db.migrate_personal_archived_to_closed() == 0
+    assert db.migrate_archived_to_closed() == 0
     db.run_startup_migrations()
     assert row(env, p)["updated_at"] == stamp
-    assert con(env).execute("SELECT COUNT(*) FROM events WHERE note LIKE '개인 레인 보관 작업%'").fetchone()[0] == 0
+    assert con(env).execute("SELECT COUNT(*) FROM events WHERE note LIKE '보관 작업%'").fetchone()[0] == 0
 
 
 def test_lane_page_works_with_empty_archive(client, env):
