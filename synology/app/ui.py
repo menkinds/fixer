@@ -131,7 +131,9 @@ def _page(request: Request, name: str, status_code: int = 200, **ctx) -> HTMLRes
 @router.get("/", response_class=HTMLResponse)
 def home(request: Request):
     st = flow.state()
-    return _page(request, "home.html", lane=None, st=st, flow_svg=flowsvg.render(st))
+    idents = {a["key"]: flowsvg._ident(a["name"]) for a in st["agents"]}
+    return _page(request, "home.html", lane=None, st=st, flow_svg=flowsvg.render(st), idents=idents,
+                 stubs=flowsvg.stub_cards(st))
 
 
 @router.get("/flow.json")

@@ -420,3 +420,44 @@ def test_flow_diagram_lines_are_orthogonal():
     import re as _re
     for d in _re.findall(r'class="edge[^"]*"[^>]* d="([^"]+)"', svg):
         assert not _re.search(r"[CcSsQqAa]", d)
+
+
+# ---- agent cards: hidden by default, opened from the flow diagram ------------
+
+def _tags(html, tag):
+    return re.findall(r"<%s\b[^>]*>" % tag, html)
+
+
+def test_agent_panel_hidden_by_default_and_all_cards_hidden(client, env):
+    html = client.get("/").text
+    assert re.search(r'<section id="agent-panel" hidden', html)
+    cards = [t for t in _tags(html, "article") if "gcard" in t]
+    assert cards and all(" hidden" in t for t in cards)
+
+
+def test_each_clickable_node_has_a_matching_card_and_is_keyboard_ready(client, env):
+    html = client.get("/").text
+    nodes = re.findall(r'<g class="node[^"]*clickable"[^>]*>', html)
+    assert nodes
+    agents = set()
+    for n in nodes:
+        assert 'tabindex="0"' in n and 'role="button"' in n and 'aria-expanded="false"' in n
+        agents.add(re.search(r'data-agent="([^"]+)"', n).group(1))
+    idents = set(re.findall(r'<article class="gcard[^"]*"[^>]*data-ident="([^"]+)"', html))
+    assert agents <= idents
+    assert {"lucy", "lara", "tachikoma", "motoko", "codex", "bato"} <= agents
+    # tap target at least 48 units wide
+    assert all(float(w) >= 48 for w in re.findall(r'<rect class="hit"[^>]*width="([\d.]+)"', html))
+
+
+def test_close_button_and_toggle_script(client, env):
+    html = client.get("/").text
+    assert 'id="agent-close"' in html and 'data-lucide="x"' in html
+    assert 'e.key === "Enter"' in html
+    assert 'shown === n.dataset.agent ? ""' in html  # same agent again hides
+    assert "c.dataset.ident === id" in html          # other agent swaps the card
+
+
+def test_company_lane_has_no_flow_or_personal_tasks(client, env):
+    html = _main(client.get("/company").text)
+    assert 'id="agent-panel"' not in html and "<svg class=\"flowsvg\"" not in html and "gcard" not in html
