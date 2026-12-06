@@ -64,9 +64,77 @@ def init_db() -> None:
                 conn.execute(f"ALTER TABLE tasks ADD COLUMN {name} {decl}")
         conn.commit()
         _rebuild_tasks_if_old(conn)
+        if "source_task_id" not in {r[1] for r in conn.execute("PRAGMA table_info(owner_questions)")}:
+            conn.execute("ALTER TABLE owner_questions ADD COLUMN source_task_id TEXT")
+        conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_owner_questions_source ON owner_questions (source_task_id)"
+                     " WHERE source_task_id IS NOT NULL")
+        conn.commit()
     finally:
         conn.close()
     _ready.add(str(path))
+
+
+# One-off move of personal "[확인]" tasks into owner_questions (approved by the owner on 2026-12-06).
+CONFIRM_PREFIX = "[확인]"
+CONFIRM_KEEP = ("edff030628c841a096330af1c7145575",)
+
+
+def migrate_confirm_tasks(conn: sqlite3.Connection | None = None) -> dict:
+    """Move personal-lane tasks titled "[확인]..." into owner_questions, then delete them. Idempotent.
+
+    open task -> status 'open'; done/archived -> 'answered' (archive tab) with an empty answer.
+    Insert, dependent cleanup and delete run in one transaction. A task id that already has a row
+    (source_task_id) is skipped. Company tasks and CONFIRM_KEEP are never touched.
+    """
+    own = conn is None
+    if own:
+        conn = sqlite3.connect(db_path())
+    conn.row_factory = sqlite3.Row
+    opened = closed = 0
+    try:
+        conn.isolation_level = None
+        conn.execute("BEGIN IMMEDIATE")
+        try:
+            marks = ",".join("?" for _ in CONFIRM_KEEP)
+            rows = conn.execute(
+                "SELECT * FROM tasks WHERE lane = 'personal' AND substr(title, 1, ?) = ?"
+                f" AND id NOT IN ({marks})", (len(CONFIRM_PREFIX), CONFIRM_PREFIX, *CONFIRM_KEEP)).fetchall()
+            for t in rows:
+                tid = t["id"]
+                if conn.execute("SELECT 1 FROM owner_questions WHERE source_task_id = ?", (tid,)).fetchone() is None:
+                    done = t["status"] in ("done", "archived")
+                    conn.execute(
+                        "INSERT INTO owner_questions (id, task_id, repo, pr, title, body, created_at, status,"
+                        " source_task_id) VALUES (?, NULL, ?, ?, ?, ?, ?, ?, ?)",
+                        (uuid.uuid4().hex, t["repo"], t["pr_url"], t["title"], t["body"], t["created_at"],
+                         "answered" if done else "open", tid))
+                    closed += done
+                    opened += not done
+                # the task goes away, so rows that point to it must not dangle
+                conn.execute("UPDATE owner_questions SET task_id = NULL WHERE task_id = ?", (tid,))
+                for table in ("questions", "attachments", "opinions", "queue"):
+                    conn.execute(f"DELETE FROM {table} WHERE task_id = ?", (tid,))
+                conn.execute("DELETE FROM tasks WHERE id = ?", (tid,))
+            conn.execute("COMMIT")
+        except BaseException:
+            conn.execute("ROLLBACK")
+            raise
+    finally:
+        if own:
+            conn.close()
+    return {"opened": opened, "closed": closed, "total": opened + closed}
+
+
+def run_startup_migrations() -> dict:
+    """Run after init_db at app start. Writes one 문서함 record only when something moved."""
+    res = migrate_confirm_tasks()
+    if res["total"]:
+        from . import events
+
+        events.record("other", "info", actor="system", notify=False,
+                      note=f"[확인] 작업 {res['total']}건을 '용진이 답할 질문'으로 옮김"
+                           f" (열린 {res['opened']}건, 보관 {res['closed']}건)")
+    return res
 
 
 def _rebuild_tasks_if_old(conn: sqlite3.Connection) -> None:

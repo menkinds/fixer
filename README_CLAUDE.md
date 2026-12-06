@@ -1,5 +1,18 @@
 # README_CLAUDE (/save)
 
+## 최신 작업 ([확인] 작업 → 용진이 답할 질문 이전, 2026-12-06)
+- 한 일: 개인 레인 `[확인]`으로 시작하는 작업을 `owner_questions`로 옮기고 원본 작업을 삭제(용진 승인 2026-12-06 11:41 KST). `db.migrate_confirm_tasks`, 앱 시작 때 `db.run_startup_migrations`(app.py lifespan, init_db 직후).
+- 규칙: 상태가 done/archived면 `answered`(보관함, answer 비움), 아니면 `open`. title/body/repo/pr(=pr_url)/created_at 유지, task_id NULL. 제외 id `edff030628c841a096330af1c7145575`, 회사 레인 안 건드림. 한 트랜잭션.
+- 멱등: `owner_questions.source_task_id`(새 컬럼, 유니크 인덱스, 기존 DB는 init_db가 ALTER). 이미 행이 있는 task id는 건너뜀. 원본이 삭제되므로 재실행은 0건.
+- 문서함: 1건 이상 옮기면 `events.record("other","info",actor="system",notify=False)` 한 줄. 텔레그램은 안 보냄(선택, 추정). 0건이면 기록 없음.
+- 삭제 시 함께 지움: 그 작업의 questions/attachments/opinions/queue 행(FK 방지). 첨부 파일 디렉터리는 안 지움(남을 수 있음). events는 task_id만 남음.
+- 바뀐 파일: `synology/app/{db.py,app.py,schema.sql}`, `tests/test_confirm_migration.py`(새). 새 env 없음. NAS 재빌드 필요.
+- 확인: 전체 pytest 269 passed.
+- 재현: `env -u PYTHONPATH python3 -m pytest -q -n 4`.
+
+---
+# 이전 기록
+
 ## 최신 작업 (질문함 두 꼭지: 루시가 답할 / 용진이 답할, 2026-12-06)
 - 한 일: `/questions`를 탭 두 개로 나눔. `?to=lucy`(기본, 기존 Lara 질문 + 보관함) / `?to=owner`(Lucy가 용진에게 남긴 질문, 답 입력 폼 + 보관함). 탭에 열린 질문 수 표시. 아이콘 Lucide `bot`, `user-round-check`(새).
 - 새 테이블 `owner_questions`(id, task_id?, repo, pr, title, body, status open|answered, answer, answered_at). 기존 `questions` 테이블은 안 건드림. `IF NOT EXISTS`라 NAS 재빌드만 하면 됨.
