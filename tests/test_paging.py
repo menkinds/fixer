@@ -105,7 +105,7 @@ def test_owner_questions_pages(client):
         db.create_owner_question(f"OQ{i:03d}", None, None, None, None)
     p1 = client.get("/questions?to=owner").text
     assert len(re.findall(r"OQ\d{3}", p1)) == 100 and "OQ000<" not in p1 and text_of(p1) == (1, 2)
-    assert "용진이 답할 질문 (101)" in p1
+    assert "용용이 답할 질문 (101)" in p1
     p2 = client.get("/questions?to=owner&page=2").text
     assert re.findall(r"OQ\d{3}", p2) == ["OQ000"] and "to=owner" in p2
     assert len(re.findall(r"OQ\d{3}", client.get("/questions?to=owner&page=-4").text)) == 100
@@ -115,3 +115,12 @@ def test_pager_markup_is_inline_svg_and_narrow_safe(client):
     add_events(101)
     html = client.get("/events").text
     assert "<svg" in html.split('class="pager"')[1] and ".pg-btn{" in html and "min-width:44px" in html
+
+
+def test_question_pager_keeps_tab_and_badge_matches_list(client):
+    for i in range(101):
+        db.create_owner_question(f"OQ{i:03d}", None, None, None, None)
+    p1 = client.get("/questions?to=owner").text
+    assert 'href="/questions?to=owner&amp;page=2"' in p1 or 'href="/questions?to=owner&page=2"' in p1
+    assert 'rel="next"' in p1 and "to=lucy&amp;page" not in p1 and "to=lucy&page" not in p1
+    assert 'data-qbadge>9+<' in p1 and "용용이 답할 질문 (101)" in p1

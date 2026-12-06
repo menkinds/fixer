@@ -105,7 +105,7 @@
     document.querySelectorAll(".flowsvg .sub").forEach(function (s) {
       var v = String(subs[s.dataset.sub] || ""); s.classList.toggle("off", !v); s.querySelector("text").textContent = v;
     });
-    document.getElementById("flow-note").textContent = "열린 질문 " + d.open_questions + " · 용진이 답할 질문 " + d.escalated +
+    document.getElementById("flow-note").textContent = "열린 질문 " + d.open_questions + " · 용용이 답할 질문 " + d.escalated +
       (d.scheduler_tick_text ? " · 스케줄러 " + d.scheduler_tick_text : "");
   }
   function poll() {
