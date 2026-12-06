@@ -154,7 +154,7 @@ def test_flow_running_has_no_prompt(client, env, hook, on):
     tachikoma.run_pass()
     d = client.get("/flow.json").json()
     assert [set(t) for t in d["running"]] == [{"id", "title", "lane", "agent"}]
-    assert d["running"][0]["agent"] == "lara" and "lara" in d["glow"] and "hook" in d["glow"]
+    assert d["running"][0]["agent"] == "lara" and "lara" in d["glow"]
     assert "SECRET-PROMPT-BODY" not in json.dumps(d) and tid
 
 
@@ -165,7 +165,7 @@ def test_open_questions_and_confirm_glow(client, env, hook, on):
     qid = db.list_questions("open")[0]["id"]
     assert mcp(client, LUCY, "answer_question", id=qid, action="escalate")[0] == 200
     d = client.get("/flow.json").json()
-    assert d["escalated"] == 1 and {"confirm", "you"} <= set(d["glow"]) and d["open_questions"] == 0
+    assert d["escalated"] == 1 and "you" in d["glow"] and d["open_questions"] == 0
 
 
 @pytest.mark.parametrize("token,agent", [(LUCY, "lucy"), (LARA, "lara"), (MOTOKO, "motoko")])
@@ -340,7 +340,7 @@ def test_error_line_absent_when_gbrain_not_configured(client, env, monkeypatch):
 
 def test_home_html_structure(client, env):
     html = client.get("/").text
-    assert html.index('class="gcards"') < html.index("<svg class=\"flowsvg wide\"")
+    assert html.index('class="gcards"') < html.index("<svg class=\"flowsvg\"")
     for name in ("루시", "라라", "모토코", "타치코마", "러너 연결 전"):
         assert name in html
     assert 'data-lucide="bot"' in html and 'data-lucide="signpost"' in html
@@ -366,3 +366,57 @@ def test_home_has_no_space_picker_but_keeps_agents_and_header_links(client, env)
     assert "에이전트" in html and 'id="agent-cards"' in html
     head = re.search(r"<header>(.*?)</header>", html, re.S).group(1)
     assert 'href="/personal"' in head and 'href="/company"' in head
+
+
+# ---- hierarchy diagram ------------------------------------------------------
+
+FIXED_NAMES = ["라라", "Codex", "탈리아", "키위", "레베카", "모토코", "쿠사나기", "바토"]
+
+
+def _svg(html):
+    return html.split('<svg class="flowsvg"')[1].split("</svg>")[0]
+
+
+def test_flow_diagram_tiers_and_nodes(client, env):
+    html = client.get("/").text
+    svg = _svg(html)
+    for label in ("주인", "대장", "운영", "에이전트", "저장소·배포", "개인", "회사"):
+        assert f">{label}</text>" in svg
+    for name in FIXED_NAMES + ["YongJin", "루시", "FIXER", "작업함", "질문함", "문서함", "타치코마", "GitHub 레포", "GitHub PR", "nas-runner"]:
+        assert name in svg
+    assert 'data-lucide' not in svg and "라라 -&gt; 루시" in svg and "루시 -&gt; 용진" in svg
+    assert "용진이 답할 질문" in svg and "루시가 답할 질문" in svg
+    assert "[확인]" not in svg and "루시 웹훅" not in svg and "업스트림" not in svg
+    assert 'data-node="repo"' in svg and 'data-node="tachi"' in svg
+    # one personal and one company group, company agents only in the company group
+    assert svg.index('class="ptitle personal"') < svg.index('data-node="lara"') < svg.index('class="ptitle company"') < svg.index('data-node="motoko"')
+    assert "flowsvg wide" not in html and "flowsvg narrow" not in html
+
+
+def test_flow_diagram_uses_agent_data_source_without_duplicates(client, env, gb):
+    Gb.reply = json.dumps({"agents": [{"name": "Lucy"}, {"name": "Lara"}, {"name": "탈리아"}, {"name": "Runner"},
+                                      {"name": "krista"}, {"name": "Motoko"}]}).encode()
+    svg = _svg(client.get("/").text)
+    assert "Runner" in svg and "krista" in svg
+    for key in ("lara", "talia", "motoko"):
+        assert svg.count(f'data-node="{key}"') == 1
+    assert svg.count("data-node=\"lucy\"") == 1
+
+
+def test_flow_diagram_badges_and_company_pages(client, env, hook, on):
+    svg = _svg(client.get("/").text)
+    assert 'data-sub="inbox-q"' in svg and 'data-sub="confirm-n"' in svg and 'data-sub="lara-run"' in svg
+    for path in ("/company", "/company/new", "/questions"):
+        html = client.get(path).text
+        assert '<svg class="flowsvg"' not in html
+        for name in ("라라", "탈리아", "키위", "레베카", "Codex"):
+            assert f"<h3>{name}</h3>" not in html and f'data-node="' not in html
+
+
+def test_flow_diagram_lines_are_orthogonal():
+    from app import flowsvg
+    st = {"agents": [], "running": [], "open_questions": 0, "escalated": 0, "glow": []}
+    svg = str(flowsvg.render(st))
+    import re as _re
+    for d in _re.findall(r'class="edge[^"]*"[^>]* d="([^"]+)"', svg):
+        assert not _re.search(r"[CcSsQqAa]", d)
