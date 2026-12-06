@@ -357,3 +357,12 @@ def test_header_brand_is_home_link_and_nav_is_icon_only(client, env):
         a = re.search(r'<a href="%s"[^>]*>(.*?)</a>' % href, head, re.S)
         assert a and f'aria-label="{name}"' in a.group(0)
         assert "<svg" in a.group(1) and name not in re.sub(r"<[^>]+>", "", a.group(1))
+
+
+def test_home_has_no_space_picker_but_keeps_agents_and_header_links(client, env):
+    html = client.get("/").text
+    assert "공간을 고르세요" not in html
+    assert "homebtns" not in html
+    assert "에이전트" in html and 'id="agent-cards"' in html
+    head = re.search(r"<header>(.*?)</header>", html, re.S).group(1)
+    assert 'href="/personal"' in head and 'href="/company"' in head

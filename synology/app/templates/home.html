@@ -2,13 +2,6 @@
 {% block mainclass %}wide{% endblock %}
 {% block main %}
 <div class="fx">
-<h1>FIXER</h1>
-<p class="muted">공간을 고르세요. 개인과 회사는 따로 보입니다.</p>
-<div class="homebtns">
-  <a class="btn" href="/personal">{{ icon('user') }} 개인</a>
-  <a class="btn" href="/company">{{ icon('building-2') }} 회사</a>
-</div>
-
 <h2>{{ icon('bot') }} 에이전트</h2>
 {% if st.agents_error %}<p class="muted agents-error" role="status">{{ icon('triangle-alert') }} {{ st.agents_error }}</p>{% endif %}
 <div class="gcards" id="agent-cards">
