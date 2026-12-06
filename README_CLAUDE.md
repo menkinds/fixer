@@ -1,6 +1,16 @@
 # README_CLAUDE (/save)
 
-## 최신 작업 (루시 행동 기록: report_event + 문서함, 2026-12-06)
+## 최신 작업 (질문함 보관함 + 날짜시간, 2026-12-06)
+- 한 줄: 질문함(`/questions`)에 접이식 "보관함"을 추가. 답변 완료·에스컬레이션된 질문을 답변 내용, 답변 시각과 함께 쌓아 보여줌. 열린 질문은 위에 그대로.
+- 날짜시간(KST `MM-DD HH:MM`, 기존 `kst` 필터): 개인·회사 목록 카드, 작업 상세(작성·수정), 질문함(질문·답변 시각).
+- DB 변경 없음: `questions` 테이블이 이미 `answer`, `answered_at`을 저장함. `ui.questions_page`가 `archive`(answered+escalated)를 템플릿에 넘김.
+- 바뀐 파일: `synology/app/{ui.py,icons.py}`(아이콘 `message-square`), `templates/{questions,lane,task}.html`, `tests/test_questions.py`(테스트 2개 추가).
+- 결정: 보관함은 접힘이 기본, 답변 시각 최신순, 페이지 나누기 없음(추정: 양이 적음). 질문 날짜 연도는 표시하지 않음(기존 형식 유지).
+- 미확인: 브라우저 렌더. 전체 테스트 결과는 아래 최종 보고 참조.
+- 재현: `env -u PYTHONPATH python3 -m pytest -q -n 4 tests/test_questions.py`.
+- 충돌 해소(2026-12-06): PR #32 브랜치에 main(#31 report_event)을 병합. 충돌은 README_CLAUDE.md뿐, 두 기록 모두 유지. 코드 충돌 없음. 병합 후 `icons.py`는 두 쪽 아이콘 모두 유지됨.
+
+## 이전 작업 (루시 행동 기록: report_event + 문서함, 2026-12-06)
 - 한 줄: MCP 도구 `report_event(kind,result,task_id?,repo?,pr?,note?)` 추가. 호출하면 텔레그램 한 줄 + `events` 테이블 기록. `/events`(문서함, 헤더 scroll-text 아이콘)에서 날짜별로 보고 `?task=<id>`로 작업별 필터.
 - kind: pr_merged, pr_closed, deploy, ci, task_closed, question_answered, plan_approved, priority_work, cloudflare, gbrain, repo, save, routine_failed, other. result: ok/fail/skipped/info. 두 레인 토큰(루시)만 허용, 라라·모토코 403, `READ_TOOLS`에 없음(읽기 OAuth 토큰 불가). 메모는 500자, 비밀 치환(`tachikoma._scrub`).
 - 자동 기록: `report_result`(텔레그램도 보냄), `answer_question`, `approve_plan`은 텔레그램+기록. `update_task`로 status가 바뀌면 기록만(텔레그램 없음). 기록 쓰기 실패는 도구 호출을 깨지 않음(`report_event`만 500).
