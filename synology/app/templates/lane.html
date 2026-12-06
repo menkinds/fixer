@@ -5,8 +5,8 @@
 {% if usage %}<p class="muted usage">{{ icon('gauge') }} 사용량 5시간 {{ usage.five_pct }}%{% if usage.five_reset %} (리셋 {{ usage.five_reset }}){% endif %} · 7일 {{ usage.seven_pct }}%{% if usage.seven_reset %} (리셋 {{ usage.seven_reset }}){% endif %}</p>{% endif %}
 <a class="btn" href="/{{ lane }}/new">{{ icon('plus') }} 새 작업</a>
 <nav class="tabs" aria-label="우선순위">{% for key, label in PRIORITY_TABS %}<a href="/{{ lane }}{% if key %}?p={{ key }}{% endif %}"{% if key == tab %} class="on" aria-current="page"{% endif %}>{{ label }}</a>{% endfor %}</nav>
-{% for label, items in groups %}{% if items or label == '인박스' %}
-<h2>{% if label == '인박스' %}{{ icon('inbox') }} {% elif label == '보관' %}{{ icon('archive') }} {% endif %}{{ label }} ({{ items|length }})</h2>
+{% for key, label, ic, items, opened in groups %}{% if items or key == 'inbox' %}
+<details class="sec" id="sec-{{ key }}"{% if opened %} open{% endif %}><summary>{{ icon(ic) }} {{ label }} ({{ items|length }})</summary>
 {% for t in items %}
 <div class="card"><a href="/{{ lane }}/tasks/{{ t.id }}">
   {{ t.title }}
@@ -16,5 +16,6 @@
   {% if t.triage %}<span class="badge">{{ TRIAGE_LABEL[t.triage] }}</span>{% endif %}
 </a></div>
 {% else %}<p class="muted">비어 있음</p>{% endfor %}
+</details>
 {% endif %}{% endfor %}
 {% endblock %}

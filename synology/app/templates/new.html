@@ -1,9 +1,10 @@
 {% extends "base.html" %}
 {% block title %}새 작업{% endblock %}
 {% block main %}
-<h1>{{ icon('plus') }} {{ LANE_LABEL[lane] }} · 새 작업</h1>
+<div class="pagehead"><h1>{{ icon('plus') }} {{ LANE_LABEL[lane] }} · 새 작업</h1>
+  <button type="submit" form="newtask">{{ icon('save') }} 저장</button></div>
 {% if error %}<p class="err">{{ error }}</p>{% endif %}
-<form method="post" action="/{{ lane }}/tasks" enctype="multipart/form-data">
+<form method="post" action="/{{ lane }}/tasks" enctype="multipart/form-data" id="newtask">
   <label for="title">제목</label>
   <input type="text" id="title" name="title" value="{{ form.get('title', '') }}" required>
   <label for="body">메모</label>
@@ -26,7 +27,6 @@
     <input type="file" id="images" name="images" accept="image/jpeg,image/png,image/webp,image/gif" multiple>
     <span class="drop-names muted"></span>
   </div>
-  <button type="submit">{{ icon('save') }} 저장</button>
 </form>
 
 <p><a href="/{{ lane }}">{{ icon('arrow-left') }} 인박스로</a></p>

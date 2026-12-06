@@ -36,9 +36,17 @@ STATUS_LABEL = {
     "closed": "종료", "archived": "보관", "needs_answer": "답변 대기",
 }
 TRIAGE_CHOICES = [("", "미정"), ("now", "바로"), ("later", "나중"), ("prep", "준비 필요")]
-# Sections of the list page. Statuses not named here go to "기타".
-SECTIONS = [("new", "인박스"), ("held", "보류"), ("prep", "준비"), ("approved", "승인됨"),
-            ("needs_answer", "답변 대기"), ("archived", "보관")]
+# Sections of the list page, in flow order. Each has a key, a label, a Lucide icon,
+# the statuses it holds, and whether it is open by default. Statuses not named go to "기타".
+SECTIONS = [
+    ("inbox", "인박스", "inbox", ("new",), True),
+    ("answer", "답변 대기", "circle-help", ("needs_answer",), True),
+    ("ready", "준비·승인", "list-checks", ("prep", "approved"), True),
+    ("active", "진행 중", "play", ("queued", "running"), True),
+    ("held", "보류", "pause", ("held",), False),
+    ("finished", "완료·종료", "check", ("done", "failed", "escalated", "closed"), False),
+    ("archived", "보관", "archive", ("archived",), False),
+]
 
 PRIORITY_TABS = [("", "전체"), ("now", "바로"), ("later", "나중"), ("prep", "준비 필요"), ("none", "미정")]
 PRIORITY_TABS_KEYS = {k for k, _ in PRIORITY_TABS}
@@ -132,9 +140,10 @@ def lane_page(request: Request, lane: str, p: str = ""):
         p = ""
     if p:
         tasks = [t for t in tasks if (t["triage"] or "none") == p]
-    named = {s for s, _ in SECTIONS}
-    groups = [(label, [t for t in tasks if t["status"] == s]) for s, label in SECTIONS]
-    groups.append(("기타", [t for t in tasks if t["status"] not in named]))
+    named = {st for sec in SECTIONS for st in sec[3]}
+    groups = [(key, label, ic, [t for t in tasks if t["status"] in sts], opened)
+              for key, label, ic, sts, opened in SECTIONS]
+    groups.append(("other", "기타", "ellipsis", [t for t in tasks if t["status"] not in named], False))
     return _page(request, "lane.html", lane=lane, groups=groups, tab=p, usage=_usage_view() if lane == "personal" else None)
 
 

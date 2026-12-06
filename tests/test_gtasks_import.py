@@ -158,7 +158,7 @@ def test_ui_archive_section(client):
     html = client.get("/personal").text
     assert "보관 (1)" in html
     sec = html.split("보관 (1)")[1]
-    assert "Fake done task" in sec.split("<h2>")[0] and "기타" not in html
+    assert "Fake done task" in sec.split("</details>")[0] and "기타" not in html
 
 
 def test_old_db_gets_due(tmp_path, monkeypatch):
@@ -170,3 +170,13 @@ def test_old_db_gets_due(tmp_path, monkeypatch):
     c.commit(); c.close()
     db.init_db()
     assert "due" in {r[1] for r in sqlite3.connect(tmp_path / "fixer.db").execute("PRAGMA table_info(tasks)")}
+
+
+def test_lane_sections_collapsible_and_save_in_header(client):
+    html = client.get("/personal").text
+    assert '<details class="sec" id="sec-inbox" open>' in html
+    assert 'id="sec-held"' not in html  # empty sections are hidden
+    new = client.get("/personal/new").text
+    head = new.split("<form")[0]
+    assert 'type="submit" form="newtask"' in head and 'id="newtask"' in new
+    assert new.count("<button type=\"submit\"") == 1
