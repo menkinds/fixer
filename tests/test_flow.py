@@ -461,3 +461,12 @@ def test_close_button_and_toggle_script(client, env):
 def test_company_lane_has_no_flow_or_personal_tasks(client, env):
     html = _main(client.get("/company").text)
     assert 'id="agent-panel"' not in html and "<svg class=\"flowsvg\"" not in html and "gcard" not in html
+
+
+def test_home_script_closes_panel_on_escape(client, env):
+    html = client.get("/").text
+    assert 'e.key !== "Escape" || panel.hidden' in html
+    assert 'document.addEventListener("keydown"' in html
+    # Escape closes the panel and returns focus to the node that opened it.
+    assert 'show("");\n    if (back && document.contains(back)) back.focus();' in html
+    assert "opener = n;" in html
