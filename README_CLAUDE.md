@@ -1,5 +1,15 @@
 # README_CLAUDE (/save)
 
+## 최신 작업 (홈 에이전트 카드: Esc로 닫기, 2026-12-07)
+- 한 일: PR #48에서 빠진 "Escape로 카드 닫기"를 추가. 에이전트 카드(`#agent-panel`)가 보일 때 Esc를 누르면 `show("")`로 닫고, 카드를 연 노드가 아직 있으면 그 노드에 포커스를 돌려줌.
+- 바뀐 파일: `synology/app/templates/home.html`(스크립트 끝, `opener` 변수 + `document` keydown), `tests/test_flow.py`(테스트 1개).
+- 안 바뀐 것: 개인/회사 분리(회사 화면은 도표·카드 없음), 다른 동작.
+- 확인 방법: `env -u PYTHONPATH python3 -m pytest -q -n 4`. 새 테스트는 스크립트 문자열 검사(기존 테스트 방식).
+- 남은 일: 브라우저에서 직접 Esc 동작 확인 안 함.
+
+---
+# 이전 기록
+
 ## 최신 작업 (루시 질문함 통합: ask_lucy·withdraw_owner_question, 2026-12-06)
 - 한 일: 모든 에이전트 질문이 먼저 '루시가 답할 질문'으로 감. 루시가 용진이 필요한 것만 ask_owner/escalate로 올리고, 필요 없어진 용진 질문은 거둠.
 - MCP `ask_lucy(title, body, agent, task_id, repo, pr)`: 유효한 에이전트 토큰 모두 가능. 레인은 토큰 레인(루시 토큰은 task_id의 레인, 없으면 personal). 회사 토큰은 개인 질문을 만들지도(task_id가 개인이면 403) 읽지도 못함. 루시 토큰은 전부 읽음. 카드에 질문한 에이전트 이름 표시. HTTP `POST /api/questions`(같은 함수 `mcp.ask_lucy`, 레인 토큰 인증).

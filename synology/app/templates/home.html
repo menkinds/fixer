@@ -41,6 +41,7 @@
   var cards = document.getElementById("agent-cards");
   var panel = document.getElementById("agent-panel");
   var shown = "";
+  var opener = null;
   function show(id) {
     shown = id;
     var any = false;
@@ -51,9 +52,15 @@
   }
   document.getElementById("agent-close").addEventListener("click", function () { show(""); });
   document.querySelectorAll(".flowsvg .node.clickable").forEach(function (n) {
-    function go() { show(shown === n.dataset.agent ? "" : n.dataset.agent); }
+    function go() { opener = n; show(shown === n.dataset.agent ? "" : n.dataset.agent); }
     n.addEventListener("click", go);
     n.addEventListener("keydown", function (e) { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(); } });
+  });
+  document.addEventListener("keydown", function (e) {
+    if (e.key !== "Escape" || panel.hidden) return;
+    var back = opener;
+    show("");
+    if (back && document.contains(back)) back.focus();
   });
   function set(el, sel, text) { var n = el.querySelector(sel); if (n) n.textContent = text; }
   function apply(d) {
