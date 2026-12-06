@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_pager.html" import pager with context %}
 {% block title %}문서함{% endblock %}
 {% block main %}
 <h1>{{ icon('scroll-text') }} 문서함</h1>
@@ -14,4 +15,5 @@
 </div>
 {% endfor %}
 {% else %}<p class="muted">기록이 없습니다.</p>{% endfor %}
+{{ pager(pg) }}
 {% endblock %}

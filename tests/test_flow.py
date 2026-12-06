@@ -83,7 +83,7 @@ def test_webhook_done_with_pr_posts_once(client, env, hook, wh, on, monkeypatch)
 def test_webhook_two_questions(client, env, hook, wh, on, monkeypatch):
     webhook_on(monkeypatch, wh)
     tid = end_job(client, hook, on, summary="Stopped.\n\n## 질문\n1. First?\n2. Second?")
-    assert len(wh.calls) == 1
+    assert [c["body"]["event"] for c in wh.calls] == ["job_ended", "question_asked", "question_asked"]
     b = wh.calls[0]["body"]
     assert b["status"] == "needs_answer"
     assert [q["text"] for q in b["questions"]] == ["First?", "Second?"]
@@ -104,7 +104,7 @@ def test_webhook_500_still_saves_and_hides_secret(client, env, hook, on, monkeyp
         webhook_on(monkeypatch, bad)
         with caplog.at_level(logging.DEBUG):
             tid = end_job(client, hook, on, summary="x\n\n## 질문\n1. Q one?\n2. Q two?")
-        assert len(bad.calls) == 1
+        assert len(bad.calls) == 3  # job_ended + 2 question_asked, each tried once
         assert row(env, tid)["status"] == "needs_answer" and len(db.list_questions("open")) == 2
         assert WH_SECRET not in caplog.text and bad.url not in caplog.text
     finally:
@@ -385,7 +385,7 @@ def test_flow_diagram_tiers_and_nodes(client, env):
     for name in FIXED_NAMES + ["YongJin", "루시", "FIXER", "작업함", "질문함", "문서함", "타치코마", "GitHub 레포", "GitHub PR", "nas-runner"]:
         assert name in svg
     assert 'data-lucide' not in svg and "라라 -&gt; 루시" in svg and "루시 -&gt; 용진" in svg
-    assert "용진이 답할 질문" in svg and "루시가 답할 질문" in svg
+    assert "용용이 답할 질문" in svg and "루시가 답할 질문" in svg
     assert "[확인]" not in svg and "루시 웹훅" not in svg and "업스트림" not in svg
     assert 'data-node="repo"' in svg and 'data-node="tachi"' in svg
     # one personal and one company group, company agents only in the company group
@@ -461,3 +461,12 @@ def test_close_button_and_toggle_script(client, env):
 def test_company_lane_has_no_flow_or_personal_tasks(client, env):
     html = _main(client.get("/company").text)
     assert 'id="agent-panel"' not in html and "<svg class=\"flowsvg\"" not in html and "gcard" not in html
+
+
+def test_home_script_closes_panel_on_escape(client, env):
+    html = client.get("/").text
+    assert 'e.key !== "Escape" || panel.hidden' in html
+    assert 'document.addEventListener("keydown"' in html
+    # Escape closes the panel and returns focus to the node that opened it.
+    assert 'show("");\n    if (back && document.contains(back)) back.focus();' in html
+    assert "opener = n;" in html

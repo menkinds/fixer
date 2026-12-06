@@ -154,7 +154,7 @@ def test_full_flow(client):
     t = tok.json()
     assert t["access_token"].startswith("fxo_") and t["token_type"] == "Bearer" and t["scope"] == "write"
     r = rpc(client, t["access_token"], "tools/list")
-    assert r.status_code == 200 and len(r.json()["result"]["tools"]) == 14
+    assert r.status_code == 200 and len(r.json()["result"]["tools"]) == 16
 
 
 def test_href_ampersand_when_uri_has_query(client):
@@ -199,7 +199,7 @@ def test_scopes(client):
     assert ok["isError"] is False
     bad = call(client, read, "create_task", {"lane": "personal", "title": "x"})
     assert bad["isError"] is True and "403" in bad["content"][0]["text"]
-    assert len(rpc(client, read, "tools/list").json()["result"]["tools"]) == 14
+    assert len(rpc(client, read, "tools/list").json()["result"]["tools"]) == 16
     write = get_token(client, "write")[0].json()["access_token"]
     made = call(client, write, "create_task", {"lane": "company", "title": "x"})
     assert made["isError"] is False

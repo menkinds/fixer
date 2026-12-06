@@ -64,6 +64,7 @@ def init_db() -> None:
                 conn.execute(f"ALTER TABLE tasks ADD COLUMN {name} {decl}")
         conn.commit()
         _rebuild_tasks_if_old(conn)
+        _rebuild_questions_if_old(conn)
         if "source_task_id" not in {r[1] for r in conn.execute("PRAGMA table_info(owner_questions)")}:
             conn.execute("ALTER TABLE owner_questions ADD COLUMN source_task_id TEXT")
         conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_owner_questions_source ON owner_questions (source_task_id)"
@@ -168,7 +169,7 @@ def run_startup_migrations() -> dict:
         from . import events
 
         events.record("other", "info", actor="system", notify=False,
-                      note=f"[확인] 작업 {res['total']}건을 '용진이 답할 질문'으로 옮김"
+                      note=f"[확인] 작업 {res['total']}건을 '용용이 답할 질문'으로 옮김"
                            f" (열린 {res['opened']}건, 보관 {res['closed']}건)")
     return res
 
@@ -203,6 +204,45 @@ def _rebuild_tasks_if_old(conn: sqlite3.Connection) -> None:
     except BaseException:
         conn.execute("ROLLBACK")
         raise
+
+
+def _rebuild_table(conn: sqlite3.Connection, name: str, backfill: str | None = None) -> None:
+    """Copy, drop, rename for one table of schema.sql. Keep every row. Then apply the schema again (indexes)."""
+    m = re.search(rf"CREATE TABLE IF NOT EXISTS {name} \(.*?\n\);", _SCHEMA.read_text(encoding="utf-8"), re.S)
+    if m is None:
+        raise RuntimeError(f"{name} schema not found")
+    ddl = m.group(0).replace(f"IF NOT EXISTS {name}", f"{name}_new", 1)
+    old_cols = [r[1] for r in conn.execute(f"PRAGMA table_info({name})")]
+    conn.isolation_level = None
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        conn.execute(f"DROP TABLE IF EXISTS {name}_new")
+        conn.execute(ddl)
+        want = {r[1] for r in conn.execute(f"PRAGMA table_info({name}_new)")}
+        cols = ", ".join(c for c in old_cols if c in want)
+        conn.execute(f"INSERT INTO {name}_new ({cols}) SELECT {cols} FROM {name}")
+        conn.execute(f"DROP TABLE {name}")
+        conn.execute(f"ALTER TABLE {name}_new RENAME TO {name}")
+        if backfill:
+            conn.execute(backfill)
+        conn.execute("COMMIT")
+    except BaseException:
+        conn.execute("ROLLBACK")
+        raise
+    conn.executescript(_SCHEMA.read_text(encoding="utf-8"))
+
+
+def _rebuild_questions_if_old(conn: sqlite3.Connection) -> None:
+    """Old `questions` needs task_id (NOT NULL) and has no agent/lane. Old `owner_questions` has no `withdrawn`."""
+    cols = {r[1] for r in conn.execute("PRAGMA table_info(questions)")}
+    if "agent" not in cols:
+        _rebuild_table(
+            conn, "questions",
+            "UPDATE questions SET agent = 'lara', lane = (SELECT lane FROM tasks WHERE tasks.id = questions.task_id),"
+            " repo = (SELECT repo FROM tasks WHERE tasks.id = questions.task_id)")
+    row = conn.execute("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'owner_questions'").fetchone()
+    if row is not None and "withdrawn" not in (row[0] or ""):
+        _rebuild_table(conn, "owner_questions")
 
 
 def connect() -> sqlite3.Connection:
@@ -363,6 +403,38 @@ def list_tasks(lane: str) -> list[dict]:
     finally:
         conn.close()
     return [_row(r) for r in rows]
+
+
+def page_tasks(lane: str, statuses: tuple[str, ...] | None, exclude: tuple[str, ...] = (), triage: str = "",
+               page=1) -> tuple[list[dict], dict]:
+    """One page of a lane list, newest first. `statuses` keeps only those; `exclude` drops those.
+    `triage` is "" (all), "none" (no triage), or a triage value. Return (rows, page info)."""
+    from . import paging
+
+    if lane not in LANES:
+        raise TaskError("lane must be personal or company", 400)
+    where, args = ["lane = ?"], [lane]
+    if statuses is not None:
+        where.append("status IN (%s)" % ",".join("?" * len(statuses)))
+        args += list(statuses)
+    if exclude:
+        where.append("status NOT IN (%s)" % ",".join("?" * len(exclude)))
+        args += list(exclude)
+    if triage == "none":
+        where.append("(triage IS NULL OR triage = '')")
+    elif triage:
+        where.append("triage = ?")
+        args.append(triage)
+    cond = " AND ".join(where)
+    conn = connect()
+    try:
+        total = conn.execute(f"SELECT COUNT(*) FROM tasks WHERE {cond}", args).fetchone()[0]
+        pg, pages, offset = paging.clamp(page, total)
+        rows = conn.execute(f"SELECT * FROM tasks WHERE {cond} ORDER BY created_at DESC, rowid DESC LIMIT ? OFFSET ?",
+                            (*args, paging.PAGE_SIZE, offset)).fetchall()
+    finally:
+        conn.close()
+    return [_row(r) for r in rows], {"page": pg, "pages": pages, "total": total}
 
 
 def update_task(task_id: str, fields: dict) -> dict:
@@ -623,9 +695,10 @@ def apply_poll(task_id: str, job_id: str | None, action: str, *, pr_url=None, no
         if action in ("done", "failed", "questions"):
             for text in questions or []:
                 conn.execute(
-                    "INSERT INTO questions (id, task_id, job_id, pr_url, text, created_at, status)"
-                    " VALUES (?, ?, ?, ?, ?, ?, 'open')",
-                    (uuid.uuid4().hex, task_id, job_id or None, pr_url or task["pr_url"], text, _now()))
+                    "INSERT INTO questions (id, task_id, job_id, pr_url, text, agent, lane, repo, created_at, status)"
+                    " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'open')",
+                    (uuid.uuid4().hex, task_id, job_id or None, pr_url or task["pr_url"], text,
+                     LANE_BOT.get(task["lane"], "lara"), task["lane"], task["repo"], _now()))
             waiting = action == "questions" or _open_count(conn, task_id) > 0
             _write_result(conn, task_id, "needs_answer" if waiting else action, None, pr_url, note)
             conn.execute(
@@ -691,24 +764,28 @@ def latest_personal_job_id() -> str | None:
 # ---- questions ------------------------------------------------------------
 
 QUESTION_STATUSES = ("open", "answered", "escalated")
+LIST_QUESTION_STATUSES = ("open", "answered", "escalated", "withdrawn")  # the MCP enum (withdrawn: owner questions only)
 _QUESTION_KEYS = ("id", "task_id", "job_id", "pr_url", "text", "created_at", "status", "answer", "answered_at",
                   "follow_up_job_id")
+AGENT_MAX, QUESTION_TITLE_MAX = 40, 1000
 
 
 def _question(r: sqlite3.Row) -> dict:
     out = {k: r[k] for k in _QUESTION_KEYS}
-    out.update(task_title=r["task_title"], lane=r["lane"], repo=r["repo"], task_status=r["task_status"])
+    out.update(task_title=r["task_title"], lane=r["q_lane"], repo=r["q_repo"], task_status=r["task_status"],
+               body=r["body"], agent=r["agent"] or "lara", pr=r["pr_url"])
     return out
 
 
-_Q_SELECT = ("SELECT q.*, t.title AS task_title, t.lane AS lane, t.repo AS repo, t.status AS task_status"
-             " FROM questions q JOIN tasks t ON t.id = q.task_id")
+_Q_SELECT = ("SELECT q.*, t.title AS task_title, COALESCE(q.lane, t.lane) AS q_lane,"
+             " COALESCE(q.repo, t.repo) AS q_repo, t.status AS task_status"
+             " FROM questions q LEFT JOIN tasks t ON t.id = q.task_id")
 
 
 def list_questions(status: str | None = "open", lanes: tuple[str, ...] = LANES) -> list[dict]:
-    """Questions of the given status (None = any), newest first, only for tasks in `lanes`."""
+    """Questions of the given status (None = any), newest first, only for questions in `lanes`."""
     if status is not None and status not in QUESTION_STATUSES:
-        raise TaskError("status must be open, answered, or escalated", 400)
+        raise TaskError("status must be open, answered, or escalated for questions to Lucy", 400)
     conn = connect()
     try:
         rows = conn.execute(
@@ -716,7 +793,89 @@ def list_questions(status: str | None = "open", lanes: tuple[str, ...] = LANES) 
             (status, status)).fetchall()
     finally:
         conn.close()
-    return [_question(r) for r in rows if r["lane"] in lanes]
+    return [_question(r) for r in rows if r["q_lane"] in lanes]
+
+
+def page_questions(statuses: tuple[str, ...], page=1) -> tuple[list[dict], int]:
+    """One page of questions (both lanes). Open: newest created first. Others: newest answer first.
+    Return (rows, total). The page is clamped by the caller through `page_info`."""
+    from . import paging
+
+    marks = ",".join("?" * len(statuses))
+    conn = connect()
+    try:
+        total = conn.execute(f"SELECT COUNT(*) FROM questions q WHERE q.status IN ({marks})", statuses).fetchone()[0]
+        _, _, offset = paging.clamp(page, total)
+        rows = conn.execute(_Q_SELECT + f" WHERE q.status IN ({marks})"
+                            " ORDER BY COALESCE(q.answered_at, q.created_at) DESC, q.rowid DESC LIMIT ? OFFSET ?",
+                            (*statuses, paging.PAGE_SIZE, offset)).fetchall()
+    finally:
+        conn.close()
+    return [_question(r) for r in rows], total
+
+
+def count_questions(statuses: tuple[str, ...]) -> int:
+    marks = ",".join("?" * len(statuses))
+    conn = connect()
+    try:
+        return conn.execute(f"SELECT COUNT(*) FROM questions WHERE status IN ({marks})", statuses).fetchone()[0]
+    finally:
+        conn.close()
+
+
+def count_owner_questions(statuses: tuple[str, ...]) -> int:
+    marks = ",".join("?" * len(statuses))
+    conn = connect()
+    try:
+        return conn.execute(f"SELECT COUNT(*) FROM owner_questions WHERE status IN ({marks})", statuses).fetchone()[0]
+    finally:
+        conn.close()
+
+
+def page_owner_questions(statuses: tuple[str, ...], page=1) -> tuple[list[dict], int]:
+    from . import paging
+
+    marks = ",".join("?" * len(statuses))
+    conn = connect()
+    try:
+        total = conn.execute(f"SELECT COUNT(*) FROM owner_questions WHERE status IN ({marks})", statuses).fetchone()[0]
+        _, _, offset = paging.clamp(page, total)
+        rows = conn.execute(_OQ_SELECT + f" WHERE q.status IN ({marks})"
+                            " ORDER BY COALESCE(q.withdrawn_at, q.answered_at, q.created_at) DESC, q.rowid DESC"
+                            " LIMIT ? OFFSET ?", (*statuses, paging.PAGE_SIZE, offset)).fetchall()
+    finally:
+        conn.close()
+    return [_owner_q(r) for r in rows], total
+
+
+def create_lucy_question(lane: str, agent: str, title: str, body: str | None, task_id: str | None,
+                         repo: str | None, pr: str | None) -> dict:
+    """A question for Lucy without a hook job (ask_lucy). The lane comes from the caller."""
+    if lane not in LANES:
+        raise TaskError("lane must be personal or company", 400)
+    title = " ".join((title or "").split())
+    if not title:
+        raise TaskError("title is required", 400)
+    if len(title) > QUESTION_TITLE_MAX:
+        raise TaskError(f"title is too long (max {QUESTION_TITLE_MAX})", 400)
+    body = (body or "").strip() or None
+    if body and len(body) > OWNER_BODY_MAX:
+        raise TaskError(f"body is too long (max {OWNER_BODY_MAX})", 400)
+    agent = " ".join((agent or "").split())[:AGENT_MAX] or "agent"
+    qid = uuid.uuid4().hex
+    with immediate() as conn:
+        if task_id:
+            t = conn.execute("SELECT lane FROM tasks WHERE id = ?", (task_id,)).fetchone()
+            if t is None:
+                raise TaskError("task not found", 404)
+            if t["lane"] != lane:
+                raise TaskError("task is in another lane", 403)
+        conn.execute(
+            "INSERT INTO questions (id, task_id, job_id, pr_url, text, body, agent, lane, repo, created_at, status)"
+            " VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, 'open')",
+            (qid, task_id or None, (pr or "").strip()[:300] or None, title, body, agent, lane,
+             (repo or "").strip()[:120] or None, _now()))
+    return get_question(qid)  # type: ignore[return-value]
 
 
 def get_question(question_id: str) -> dict | None:
@@ -730,13 +889,13 @@ def get_question(question_id: str) -> dict | None:
 
 # ---- owner questions (Lucy asks the owner) --------------------------------
 
-OWNER_QUESTION_STATUSES = ("open", "answered")
+OWNER_QUESTION_STATUSES = ("open", "answered", "withdrawn")
 OWNER_TITLE_MAX, OWNER_BODY_MAX, OWNER_ANSWER_MAX = 200, 5000, 5000
 
 
 def _owner_q(r: sqlite3.Row) -> dict:
     out = {k: r[k] for k in ("id", "task_id", "repo", "pr", "title", "body", "created_at", "status", "answer",
-                             "answered_at")}
+                             "answered_at", "withdrawn_note", "withdrawn_at")}
     out.update(task_title=r["task_title"], lane=r["lane"], direction="owner")
     return out
 
@@ -777,7 +936,7 @@ def get_owner_question(qid: str) -> dict | None:
 
 def list_owner_questions(status: str | None = "open") -> list[dict]:
     if status is not None and status not in OWNER_QUESTION_STATUSES:
-        raise TaskError("status must be open or answered for owner questions", 400)
+        raise TaskError("status must be open, answered, or withdrawn for owner questions", 400)
     conn = connect()
     try:
         rows = conn.execute(_OQ_SELECT + " WHERE (? IS NULL OR q.status = ?) ORDER BY q.created_at DESC, q.rowid DESC",
@@ -804,8 +963,24 @@ def answer_owner_question(qid: str, answer: str) -> dict:
     return get_owner_question(qid)  # type: ignore[return-value]
 
 
-def _settle(conn, task_id: str) -> None:
+def withdraw_owner_question(qid: str, note: str | None) -> dict:
+    """Lucy takes back an open owner question. It leaves the open list and stays in the archive with the note."""
+    note = " ".join((note or "").split())[:500] or None
+    with immediate() as conn:
+        q = conn.execute("SELECT status FROM owner_questions WHERE id = ?", (qid,)).fetchone()
+        if q is None:
+            raise TaskError("question not found", 404)
+        if q["status"] != "open":
+            raise TaskError("question is not open", 409)
+        conn.execute("UPDATE owner_questions SET status = 'withdrawn', withdrawn_note = ?, withdrawn_at = ?"
+                     " WHERE id = ?", (note, _now(), qid))
+    return get_owner_question(qid)  # type: ignore[return-value]
+
+
+def _settle(conn, task_id: str | None) -> None:
     """After a question closes: when none is open, give the task an honest end status."""
+    if not task_id:
+        return
     r = conn.execute("SELECT status, job_result FROM tasks WHERE id = ?", (task_id,)).fetchone()
     if r is None or r["status"] != "needs_answer" or _open_count(conn, task_id):
         return
@@ -831,27 +1006,29 @@ def close_question(question_id: str, answer: str | None) -> None:
 
 
 def escalate_question(question_id: str, answer: str | None) -> dict:
-    """Mark the question escalated and make one personal `[확인]` task. The new task is held, never sent."""
+    """Mark the question escalated and make one owner question (same list as ask_owner). Return the owner question."""
     with immediate() as conn:
         q = _open_question(conn, question_id)
-        t = conn.execute("SELECT * FROM tasks WHERE id = ?", (q["task_id"],)).fetchone()
-        short = " ".join(q["text"].split())
-        short = short[:60] + ("…" if len(short) > 60 else "")
-        lines = [f"질문: {q['text']}"]
+        t = conn.execute("SELECT * FROM tasks WHERE id = ?", (q["task_id"],)).fetchone() if q["task_id"] else None
+        title = " ".join(q["text"].split())
+        title = title[:OWNER_TITLE_MAX - 1] + ("…" if len(title) > OWNER_TITLE_MAX else "")
+        lines = []
+        if q["body"]:
+            lines.append(q["body"])
         if answer:
             lines.append(f"Lucy 답변: {answer}")
-        lines.append(f"원본 작업 id: {t['id']} ({t['title']})")
-        if q["pr_url"] or t["pr_url"]:
-            lines.append(f"PR: {q['pr_url'] or t['pr_url']}")
+        if q["agent"]:
+            lines.append(f"질문한 에이전트: {q['agent']}")
+        pr = q["pr_url"] or (t["pr_url"] if t else None)
         now, new_id = _now(), uuid.uuid4().hex
         conn.execute(
-            "INSERT INTO tasks (id, lane, title, body, status, triage, created_at, updated_at, repo)"
-            " VALUES (?, 'personal', ?, ?, 'held', 'later', ?, ?, ?)",
-            (new_id, f"[확인] {short}", "\n".join(lines), now, now, t["repo"]))
+            "INSERT INTO owner_questions (id, task_id, repo, pr, title, body, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (new_id, q["task_id"], q["repo"] or (t["repo"] if t else None), pr, title,
+             "\n".join(lines)[:OWNER_BODY_MAX] or None, now))
         conn.execute("UPDATE questions SET status = 'escalated', answer = ?, answered_at = ? WHERE id = ?",
                      (answer, now, question_id))
-        _settle(conn, t["id"])
-    return get_task(new_id)  # type: ignore[return-value]
+        _settle(conn, q["task_id"])
+    return get_owner_question(new_id)  # type: ignore[return-value]
 
 
 def reserve_follow_up(question_id: str) -> tuple[dict, dict]:

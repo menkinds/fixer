@@ -1,0 +1,6 @@
+{% macro pager(pg) %}{% if pg.pages > 1 %}
+<nav class="pager" aria-label="쪽 이동">
+  {% if pg.prev %}<a class="pg-btn" href="{{ pg.prev }}" rel="prev" aria-label="이전 쪽">{{ icon('chevron-left') }}</a>{% else %}<span class="pg-btn off" aria-hidden="true">{{ icon('chevron-left') }}</span>{% endif %}
+  <span class="pg-text" aria-current="page">{{ pg.page }} / {{ pg.pages }}</span>
+  {% if pg.next %}<a class="pg-btn" href="{{ pg.next }}" rel="next" aria-label="다음 쪽">{{ icon('chevron-right') }}</a>{% else %}<span class="pg-btn off" aria-hidden="true">{{ icon('chevron-right') }}</span>{% endif %}
+</nav>{% endif %}{% endmacro %}

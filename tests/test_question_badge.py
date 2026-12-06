@@ -68,6 +68,6 @@ def test_tab_names_order_and_default(client):
     nav = html.split('class="qtabs"')[1].split("</nav>")[0]
     assert nav.index("용용이 답할 질문") < nav.index("루시가 답할 질문")
     assert "용용이 답할 질문입니다" in html
-    assert "Lara가 작업을 멈추고" not in html
+    assert "모든 에이전트가 루시에게 남긴" not in html
     lucy = client.get("/questions?to=lucy").text
-    assert "Lara가 작업을 멈추고" in lucy and 'href="/questions?to=lucy" class="on"' in lucy
+    assert "모든 에이전트가 루시에게 남긴" in lucy and 'href="/questions?to=lucy" class="on"' in lucy
