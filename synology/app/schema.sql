@@ -64,8 +64,7 @@ CREATE TABLE IF NOT EXISTS questions (
     status           TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'answered', 'escalated')),
     answer           TEXT,
     answered_at      TEXT,
-    follow_up_job_id TEXT,
-    done_at          TEXT
+    follow_up_job_id TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_questions_status ON questions (status, created_at);
 CREATE INDEX IF NOT EXISTS idx_questions_task ON questions (task_id);

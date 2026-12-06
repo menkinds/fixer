@@ -12,18 +12,13 @@
 </div>
 {% else %}<p class="muted">열린 질문이 없습니다.</p>{% endfor %}
 <details class="sec" id="sec-archive"><summary>{{ icon('archive') }} 보관함 ({{ archive|length }})</summary>
-{% for q in archive %}
-<div class="card{% if q.done_at %} done{% endif %}">
+{% for q in archive|sort(attribute='answered_at', reverse=True) %}
+<div class="card">
   <p>{{ q.text }}</p>
   <p class="muted"><a href="/{{ q.lane }}/tasks/{{ q.task_id }}">{{ q.task_title }}</a>
   · 질문 {{ q.created_at|kst }}</p>
   <p><span class="badge">{{ '에스컬레이션' if q.status == 'escalated' else '답변 완료' }}</span>{% if q.answered_at %} <span class="muted">{{ q.answered_at|kst }}</span>{% endif %}</p>
   {% if q.answer %}<p class="answer">{{ icon('message-square') }} {{ q.answer }}</p>{% endif %}
-  <form method="post" action="/questions/{{ q.id }}/done">
-    {% if q.done_at %}<span class="badge s-done">{{ icon('circle-check') }} 완료 {{ q.done_at|kst }}</span>
-    <input type="hidden" name="done" value="0"><button type="submit">완료 취소</button>
-    {% else %}<input type="hidden" name="done" value="1"><button type="submit">{{ icon('circle-check') }} 완료 표시</button>{% endif %}
-  </form>
 </div>
 {% else %}<p class="muted">보관된 질문이 없습니다.</p>{% endfor %}
 </details>

@@ -62,9 +62,6 @@ def init_db() -> None:
         for name, decl in NEW_COLUMNS:
             if name not in have:
                 conn.execute(f"ALTER TABLE tasks ADD COLUMN {name} {decl}")
-        qhave = {r[1] for r in conn.execute("PRAGMA table_info(questions)")}
-        if "done_at" not in qhave:
-            conn.execute("ALTER TABLE questions ADD COLUMN done_at TEXT")
         conn.commit()
         _rebuild_tasks_if_old(conn)
     finally:
@@ -560,7 +557,7 @@ def latest_personal_job_id() -> str | None:
 
 QUESTION_STATUSES = ("open", "answered", "escalated")
 _QUESTION_KEYS = ("id", "task_id", "job_id", "pr_url", "text", "created_at", "status", "answer", "answered_at",
-                  "follow_up_job_id", "done_at")
+                  "follow_up_job_id")
 
 
 def _question(r: sqlite3.Row) -> dict:
@@ -594,17 +591,6 @@ def get_question(question_id: str) -> dict | None:
     finally:
         conn.close()
     return _question(r) if r else None
-
-
-def set_question_done(question_id: str, done: bool) -> None:
-    """Let the user mark a closed question as done (or undo it). An open question cannot be marked."""
-    with immediate() as conn:
-        q = conn.execute("SELECT status FROM questions WHERE id = ?", (question_id,)).fetchone()
-        if q is None:
-            raise TaskError("question not found", 404)
-        if q["status"] == "open":
-            raise TaskError("question is still open", 409)
-        conn.execute("UPDATE questions SET done_at = ? WHERE id = ?", (_now() if done else None, question_id))
 
 
 def _settle(conn, task_id: str) -> None:
