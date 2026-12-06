@@ -10,7 +10,7 @@ from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 
-from . import attachments, db, flow, flowsvg, tachikoma
+from . import attachments, db, events, flow, flowsvg, tachikoma
 from .config import load_settings
 from .icons import icon
 
@@ -129,6 +129,15 @@ def questions_page(request: Request):
     """Open questions from Lara, newest first. Read only. Lucy answers through MCP."""
     return _page(request, "questions.html", lane=None, active="questions",
                  questions=db.list_questions("open"))
+
+
+@router.get("/events", response_class=HTMLResponse)
+def events_page(request: Request, task: str = ""):
+    """문서함: what Lucy did and every MCP state change, by day and task. Read only."""
+    days: dict[str, list[dict]] = {}
+    for ev in events.list_events(task or None):
+        days.setdefault(ev["day"], []).append(ev)
+    return _page(request, "events.html", lane=None, active="events", days=days, task=task)
 
 
 @router.get("/{lane}", response_class=HTMLResponse)

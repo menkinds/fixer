@@ -1,5 +1,18 @@
 # README_CLAUDE (/save)
 
+## 최신 작업 (루시 행동 기록: report_event + 문서함, 2026-12-06)
+- 한 줄: MCP 도구 `report_event(kind,result,task_id?,repo?,pr?,note?)` 추가. 호출하면 텔레그램 한 줄 + `events` 테이블 기록. `/events`(문서함, 헤더 scroll-text 아이콘)에서 날짜별로 보고 `?task=<id>`로 작업별 필터.
+- kind: pr_merged, pr_closed, deploy, ci, task_closed, question_answered, plan_approved, priority_work, cloudflare, gbrain, repo, save, routine_failed, other. result: ok/fail/skipped/info. 두 레인 토큰(루시)만 허용, 라라·모토코 403, `READ_TOOLS`에 없음(읽기 OAuth 토큰 불가). 메모는 500자, 비밀 치환(`tachikoma._scrub`).
+- 자동 기록: `report_result`(텔레그램도 보냄), `answer_question`, `approve_plan`은 텔레그램+기록. `update_task`로 status가 바뀌면 기록만(텔레그램 없음). 기록 쓰기 실패는 도구 호출을 깨지 않음(`report_event`만 500).
+- 바뀐 파일: `synology/app/{events.py(새),mcp.py,ui.py,icons.py,schema.sql}`, `templates/{events,base}.html`(events 새), `tests/test_events.py`(새), `tests/test_oauth.py`(도구 수 11→12). 새 env 없음. NAS 재빌드 필요(새 테이블 `IF NOT EXISTS`).
+- 결정: "문서함" 화면이 코드에 없어서 `/events`를 새로 만들어 문서함으로 둠(추정). report_result/answer_question이 원래 텔레그램을 보내지 않았음(코드 확인) → 이번에 추가.
+- 안 한 것: 루틴 프롬프트 갱신(루시 담당). 루틴 실패 감지는 별도 검토 — `events.last_reported_at()`만 준비, 알림 로직 없음. UI 브라우저 렌더 미확인.
+- 재현: `env -u PYTHONPATH python3 -m pytest -q -n 4 tests/test_events.py`.
+- 충돌 해소(2026-12-06): PR #30 브랜치에 main(#29)을 병합. 충돌은 README_CLAUDE.md뿐, 두 기록 모두 유지. 코드 충돌 없음.
+
+---
+# 이전 기록
+
 ## 최신 작업 (라라에게 첨부 이미지 base64로 전달, 2026-12-06)
 - 증상: 라라가 서명 URL을 받으려 하면 Cloudflare Access 302 로그인 페이지가 와서 이미지를 못 봄(작업 20261206-002403-952306).
 - 고침: `hook`으로 보내는 payload의 prompt에 이미지를 base64 코드블록으로 직접 넣음(`attachments.prompt_section(task_id, inline=True)`). `/tmp/fixer-refs/<task_id>/`에 `base64 -d`로 풀어 보라는 안내 포함. 총 1 MiB(원본 바이트) 초과분은 기존 서명 URL로 남김.
