@@ -304,22 +304,59 @@ def strip_section(prompt: str) -> str:
     return _SECTION.sub("", prompt).rstrip()
 
 
-def prompt_section(task_id: str) -> str:
-    """The image section for the outgoing prompt. Empty text when the task has no image."""
+INLINE_DEFAULT = 1048576
+
+
+def inline_budget() -> int:
+    """Total raw bytes of images sent as base64 in one prompt. 0 turns inline off."""
+    raw = os.environ.get("FIXER_ATTACHMENT_INLINE_MAX_BYTES", "").strip()
+    try:
+        return max(0, int(raw)) if raw else INLINE_DEFAULT
+    except ValueError:
+        return INLINE_DEFAULT
+
+
+def prompt_section(task_id: str, inline: bool = False) -> str:
+    """The image section for the outgoing prompt. Empty text when the task has no image.
+
+    inline=True puts the image bytes in the text as base64 (the signed URL sits behind
+    Cloudflare Access and can answer 302). Images over the budget stay as URLs.
+    """
     items = with_urls(task_id)
     if not items:
         return ""
-    lines = [HEADING, "",
-             "Reference images for this task. Download each file with `curl` into a temporary folder "
-             f"outside the repository, for example `/tmp/fixer-refs/{task_id}/`. "
-             "View each image and use it as a visual reference. "
-             "Never commit the image, the temporary folder, or the signed URL.", ""]
-    lines += [f"- {a['filename']}: {a['url']}" for a in items]
-    return "\n".join(lines)
+    embedded: list[tuple[dict, str]] = []
+    if inline:
+        left = inline_budget()
+        for a in items:
+            if a["size"] > left:
+                continue
+            data = read_bytes({**a, "task_id": task_id})
+            if data is None:
+                continue
+            left -= a["size"]
+            embedded.append((a, base64.b64encode(data).decode()))
+    done = {a["id"] for a, _ in embedded}
+    rest = [a for a in items if a["id"] not in done]
+    folder = f"/tmp/fixer-refs/{task_id}/"
+    lines = [HEADING, ""]
+    if embedded:
+        lines += [f"Reference images for this task. Each image is below as base64. "
+                  f"Decode each one into `{folder}` with `base64 -d`, then view it and use it as a visual reference. "
+                  "Never commit the image or the temporary folder.", ""]
+        for n, (a, b64) in enumerate(embedded, 1):
+            lines += [f"### image {n}: {a['filename']} ({a['mime']})", "```base64", b64, "```", ""]
+    if rest:
+        lines += ["Reference images for this task. Download each file with `curl` into a temporary folder "
+                  f"outside the repository, for example `{folder}`. "
+                  "View each image and use it as a visual reference. "
+                  "Never commit the image, the temporary folder, or the signed URL.", ""]
+        lines += [f"- {a['filename']}: {a['url']}" for a in rest]
+    return "\n".join(lines).rstrip()
 
 
-def refresh_prompt(prompt: str, task_id: str) -> str:
+def refresh_prompt(prompt: str, task_id: str, inline: bool = False) -> str:
     """Drop any old image section and add a newly signed one when the task has images."""
     base = strip_section(prompt)
-    section = prompt_section(task_id)
+    section = prompt_section(task_id, inline)
     return f"{base}\n\n{section}\n" if section else base + ("\n" if prompt.endswith("\n") else "")

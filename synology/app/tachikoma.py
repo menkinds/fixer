@@ -134,7 +134,9 @@ def send_personal(task: dict) -> bool:
         if after["status"] == "escalated":
             telegram.alert_escalated(after)
         return False
-    payload = {"repo": claimed["repo"], "prompt": prompt, "create_pr": True, "thread": task_id,
+    # The stored prompt keeps URLs only. The sent prompt carries the image bytes (base64).
+    payload = {"repo": claimed["repo"], "prompt": attachments.refresh_prompt(prompt, task_id, inline=True),
+               "create_pr": True, "thread": task_id,
                "timeout_min": claimed["timeout_min"] or load_settings().hook_timeout_min,
                "base": claimed["base"] or spec_prompt.DEFAULT_BASE}
     try:
@@ -172,7 +174,8 @@ def send_follow_up(question_id: str, answer: str) -> dict:
                                              branch)
         prompt = attachments.refresh_prompt(_scrub(prompt), task_id)
         db.set_sent_prompt(task_id, prompt)
-        payload = {"repo": task["repo"], "prompt": prompt, "create_pr": True, "thread": task_id,
+        payload = {"repo": task["repo"], "prompt": attachments.refresh_prompt(prompt, task_id, inline=True),
+                   "create_pr": True, "thread": task_id,
                    "timeout_min": task["timeout_min"] or load_settings().hook_timeout_min,
                    "base": branch or task["base"] or spec_prompt.DEFAULT_BASE}
         data = _post_hook_data(url, secret, payload)
