@@ -13,7 +13,7 @@ header{position:sticky;top:0;z-index:5;background:var(--hdr);color:#fff;padding:
 header a{color:#c9d1e6;text-decoration:none;display:inline-flex;gap:6px;align-items:center;padding:7px 12px;border-radius:99px;font-size:.92rem;transition:background .15s}
 header a:hover{background:#ffffff14}
 header a.on{background:var(--brand);color:#fff}
-header .brand{font-weight:800;letter-spacing:.14em;margin-right:auto;font-size:1rem}
+header a.brand{color:#fff;font-weight:800;padding-left:4px;letter-spacing:.14em;margin-right:auto;font-size:1rem}
 main{max-width:720px;margin:0 auto;padding:18px 14px 48px}
 h1{font-size:1.4rem;margin:.2em 0 .7em;display:flex;gap:8px;align-items:center;letter-spacing:-.01em}
 h2{font-size:.82rem;margin:1.8em 0 .5em;color:var(--muted);text-transform:uppercase;letter-spacing:.06em;display:flex;gap:6px;align-items:center}
@@ -98,11 +98,10 @@ main.wide{max-width:1040px}
 </head>
 <body>
 <header>
-  <span class="brand">FIXER</span>
-  <a href="/">홈</a>
-  <a href="/personal" class="{{ 'on' if lane == 'personal' }}">{{ icon('user') }} 개인</a>
-  <a href="/company" class="{{ 'on' if lane == 'company' }}">{{ icon('building-2') }} 회사</a>
-  <a href="/questions" class="{{ 'on' if active == 'questions' }}">{{ icon('circle-help') }} 질문함</a>
+  <a href="/" class="brand" aria-label="홈">FIXER</a>
+  <a href="/personal" class="{{ 'on' if lane == 'personal' }}" aria-label="개인" title="개인">{{ icon('user') }}</a>
+  <a href="/company" class="{{ 'on' if lane == 'company' }}" aria-label="회사" title="회사">{{ icon('building-2') }}</a>
+  <a href="/questions" class="{{ 'on' if active == 'questions' }}" aria-label="질문함" title="질문함">{{ icon('circle-help') }}</a>
 </header>
 <main class="{% block mainclass %}{% endblock %}">{% block main %}{% endblock %}</main>
 <script>

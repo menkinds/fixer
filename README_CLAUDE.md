@@ -1,5 +1,15 @@
 # README_CLAUDE (/save)
 
+## 최신 작업 (Fixer 헤더 레이아웃, 2026-12-06)
+- 한 줄: 헤더에서 "홈" 링크 삭제, `FIXER` 글씨를 `/` 링크(홈 버튼)로 바꿈. 개인·회사·질문함은 Lucide 아이콘만 남김(`aria-label`+`title`로 이름 유지).
+- 바뀐 파일: `synology/app/templates/base.html`(헤더 마크업 + `header a.brand` CSS), `tests/test_flow.py`(테스트 1개 추가).
+- 결정: 참고 이미지 다운로드가 302(로그인 HTML)로 실패해 못 봄. 요청 글만 보고 구현(추정). 아이콘은 기존 `user`, `building-2`, `circle-help` 그대로.
+- 미확인: 실제 브라우저 렌더(간격·정렬).
+- 재현: `env -u PYTHONPATH python3 -m pytest -q -n 4 tests/test_flow.py -k header`.
+
+---
+# 이전 기록
+
 ## 최신 작업 (GBrain 에이전트 카드 타임아웃 수정, 2026-12-06)
 - 한 줄: `/api/agents` 타임아웃 4초→15초, 실패(타임아웃·HTTP 오류·네트워크·파싱·빈 목록)는 캐시하지 않고 다음 홈 로드에서 재시도, 실패 시 홈에 "GBrain 에이전트 목록을 불러오지 못해 기본 카드를 보여요." 한 줄 + 내장 4카드.
 - 원인(요청서 기준): 10여 개 토큰의 프로필 요약 읽기가 4초를 넘김 → `None`을 30초 캐시 → 4카드 고정. 토큰·Cloudflare 설정은 건드리지 않음.

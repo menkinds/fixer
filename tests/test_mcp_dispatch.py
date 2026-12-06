@@ -387,7 +387,7 @@ def test_init_db_migrates_old_schema(tmp_path, monkeypatch):
 def test_ui_brand_is_fixer(client):
     for path in ("/", "/personal"):
         html = client.get(path).text
-        assert "FIXER</title>" in html and 'class="brand">FIXER<' in html
+        assert "FIXER</title>" in html and 'class="brand" aria-label="홈">FIXER<' in html
         if path != "/":  # the home page shows the 타치코마 agent card
             assert "타치코마" not in html
 
