@@ -1,5 +1,18 @@
 # README_CLAUDE (/save)
 
+## 최신 작업 (개인 레인 보관 → 종료 이전, 2026-12-06)
+- 한 일: 개인 레인 `archived` 작업을 모두 `closed`(완료·종료 섹션)로 바꾸는 멱등 이전 `db.migrate_personal_archived_to_closed`. 앱 시작 때 `run_startup_migrations`에서 [확인] 이전 다음에 실행.
+- 규칙: status와 updated_at(now)만 바뀜. 회사 레인과 `edff030628c841a096330af1c7145575`는 제외. 한 트랜잭션. 재실행은 0건(archived가 없으므로).
+- 문서함: 1건 이상 옮기면 `other/info`, actor `system` 한 줄(텔레그램 없음). 0건이면 기록 없음.
+- UI: 빈 섹션은 템플릿이 이미 숨김(인박스만 예외)이라 '보관'이 비어도 정상. `archived` 상태 코드는 그대로 둠.
+- 바뀐 파일: `synology/app/db.py`, `tests/test_archived_to_closed.py`(새). 새 env 없음. NAS 재빌드 필요.
+- 확인: 전체 pytest 273 passed.
+- 주의: [확인] 이전이 먼저 돌아 개인 레인 `[확인]` 보관 작업은 질문함으로 가고, 나머지만 closed가 됨. 그래서 실제 이동 수는 45보다 적을 수 있음.
+- 질문: 없음.
+
+---
+# 이전 기록
+
 ## 최신 작업 (용진이 답할 질문 탭 500 수정, 2026-12-06)
 - 증상: `/questions?to=owner`가 Internal Server Error.
 - 원인: 템플릿 `owner_archive|sort(attribute='answered_at')`. #38로 이전된 done/archived 행은 `answered_at`이 NULL이라 NULL과 문자열을 비교하다 `TypeError`. 보관함에 이전 행이 1건 + 답한 행이 1건 이상이면 터짐(탭 열린 질문 수와 무관, 페이지 전체 500). 루시 탭 보관함도 같은 정렬이라 같은 위험이 있어 함께 고침. MCP `list_questions`는 이 정렬을 안 써서 정상이었음.
