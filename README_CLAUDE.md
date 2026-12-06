@@ -1,5 +1,21 @@
 # README_CLAUDE (/save)
 
+## 최신 작업 (작업 흐름 도표를 지휘 체계로 다시 그림, 2026-12-06)
+- 한 일: 메인 화면 '작업 흐름'을 위에서 아래로 계급이 보이게 새로 그림. 주인(YongJin) → 대장(루시) → 운영(FIXER: 작업함·질문함·문서함 + 안에 타치코마) → 에이전트(개인/회사 두 그룹, 색 다름) → 저장소·배포(GitHub 레포 → GitHub PR → nas-runner). 왼쪽에 계급 라벨, 높은 계급일수록 큰 노드·밝은 테두리.
+- 선: 직선과 직각 꺾임만 사용(곡선 없음). 그룹마다 선 한 줄(오른쪽 줄기 = 타치코마 → 두 그룹, 왼쪽 줄기 = 두 그룹 → GitHub 레포). 루시 검토는 오른쪽 가장자리 되돌림 선(점선, PR→nas-runner 사이에서 루시로). 질문 화살표 두 개('라라 → 루시', '루시 → 용진')는 FIXER 칸 안 작은 칩. 옛 [확인]·루시 웹훅 상자 삭제.
+- 에이전트 목록 = 고정 목록(라라, Codex, 탈리아, 키위, 레베카 / 모토코, 쿠사나기, 바토) + 메인 카드와 같은 `flow.state()["agents"]`(루시·타치코마 제외), 이름/별칭으로 중복 제거. 새 에이전트는 코드 수정 없이 '개인' 그룹에 나타남(회사로 보내려면 `flowsvg.FIXED_COMPANY`에 추가).
+- 숫자 배지: 질문함(열린 질문), YongJin(용진이 답할 질문 = escalated), 라라(실행 수·사용량), 루시(사용량). sub id는 그대로라 home.html 폴링 스크립트 호환.
+- 글로우 키 정리: `flow.state` glow의 `hook`/`webhook`/`confirm` 제거(노드 없음) → lara/inbox/you.
+- 분리 규칙: 도표는 개인 메인(`/`)에만 있음. 회사 화면에는 넣지 않음(테스트로 확인).
+- 바뀐 파일: `synology/app/{flowsvg,flow,icons}.py`(crown·github 아이콘 추가), `templates/{base,home}.html`(옛 wide/narrow CSS 삭제), `tests/test_flow.py`.
+- 브라우저 렌더는 이 환경에 렌더러가 없어 직접 못 봄(SVG XML 유효성과 문자열 테스트만). NAS 배포 후 400px/데스크톱 눈으로 확인 필요. 새 env 없음, 재빌드 필요.
+
+## 질문
+none
+
+---
+# 이전 기록
+
 ## 최신 작업 (훅 HTTP 400: 이미지 첨부 작업, 2026-12-06)
 - 원인(추정, 훅 쪽 로그는 못 봄): #29가 1 MiB까지 이미지를 base64로 프롬프트에 넣음. 643 KB JPEG → 약 860 KB 프롬프트가 훅에 가서 400. 그걸 재시도 3번 → `escalated`.
 - 고침: (1) 이미지는 먼저 긴 변 1280px·JPEG q80으로 줄이고, 안 되면 1024/800/640으로 더 줄임(`attachments.shrink_image`, Pillow). 기본 inline 한도 1 MiB → 60 KiB(`FIXER_ATTACHMENT_INLINE_MAX_BYTES`, .env.example 갱신). 그래도 크면 inline 안 하고 링크 + 짧은 안내문. 전체 프롬프트가 100 KB 넘으면 링크로 대체(`tachikoma._outgoing_prompt`). (2) 훅 4xx(408·429 제외)는 재시도 없이 바로 `escalated`(`db.release_failed_send(final=True)`). (3) dispatch_note에 요청 크기와 짧은 오류 본문 기록(URL·비밀값 제거). (4) 작업 상세·목록에 '상위 전달' 옆 한국어 사유(`ui.dispatch_reason`).

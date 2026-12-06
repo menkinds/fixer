@@ -138,11 +138,11 @@ def state() -> dict:
     on = {a["key"] for a in agents if a["active"]}
     glow = set()
     if "lara" in running_by:
-        glow |= {"lara", "hook"}
+        glow.add("lara")
     if c["open_q"]:
-        glow |= {"inbox", "webhook"}
+        glow.add("inbox")
     if c["esc"]:
-        glow |= {"confirm", "you"}
+        glow.add("you")
     glow |= on & {"tachikoma", "lucy", "motoko", "lara"}
     glow = {"tachi" if g == "tachikoma" else g for g in glow}
     return {

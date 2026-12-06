@@ -66,26 +66,44 @@ main.wide{max-width:1040px}
 .pill{display:inline-flex;gap:6px;align-items:center;font-size:.78rem;border-radius:99px;padding:2px 10px;border:1px solid rgba(255,255,255,.25);color:#d9dcf7}
 .pill.on{color:#0b2a1f;background:#4ff0b0;border-color:#4ff0b0}
 .flowwrap{display:flex;justify-content:center}
-.flowsvg{width:100%;height:auto;display:block}
-.flowsvg.narrow{display:none;max-width:460px}
+.flowsvg{width:100%;max-width:520px;height:auto;display:block;margin:0 auto}
 .flowsvg .panel{stroke:rgba(255,255,255,.22);stroke-width:1}
-.flowsvg .ptitle{fill:#bfc3ee;font-size:12px}
-.flowsvg .edge{fill:none;stroke:rgba(255,255,255,.3);stroke-width:1}
+.flowsvg .panel.personal{stroke:#8b9cff;stroke-opacity:.6}
+.flowsvg .panel.company{stroke:#ffb86b;stroke-opacity:.6}
+.flowsvg .panel.ops{stroke:#fff;stroke-opacity:.5}
+.flowsvg .ptitle{fill:#bfc3ee;font-size:12px;font-weight:600}
+.flowsvg .ptitle.personal,.flowsvg .pic.personal{fill:none;color:#8b9cff;stroke:#8b9cff}.flowsvg .ptitle.personal{fill:#8b9cff;stroke:none}
+.flowsvg .ptitle.company{fill:#ffb86b}.flowsvg .pic.company{color:#ffb86b;stroke:#ffb86b}
+.flowsvg .tier{fill:#bfc3ee;font-size:11px;letter-spacing:.04em}
+.flowsvg .tline{stroke:rgba(255,255,255,.3);stroke-width:1}
+.flowsvg .tier.t0,.flowsvg .tier.t1{fill:#fff;font-weight:700}.flowsvg .tline.t0,.flowsvg .tline.t1{stroke:rgba(255,255,255,.8)}
+.flowsvg .edge{fill:none;stroke:rgba(255,255,255,.34);stroke-width:1.2}
+.flowsvg .edge.personal{stroke:#8b9cff;stroke-opacity:.6}.flowsvg .edge.company{stroke:#ffb86b;stroke-opacity:.6}
+.flowsvg .edge.review{stroke-dasharray:3 3}
+.flowsvg .junction{fill:rgba(255,255,255,.7)}
+.flowsvg .rlabel{fill:#d9dcf7;font-size:10px}
 .flowsvg .dot{fill:#fff;opacity:.85}
-.flowsvg .port{fill:rgba(255,255,255,.6)}
-.flowsvg .sq{stroke:rgba(255,255,255,.25);stroke-width:1}
-.flowsvg .nlabel{fill:#eceeff;font-size:13px}
-.flowsvg .node.dispatch .sq{stroke:#4ff0b0;stroke-opacity:.7}
-.flowsvg .node.on .sq{stroke:rgba(255,255,255,.85);stroke-width:1.6}
+.flowsvg .sq{stroke-width:1}
+.flowsvg .t0 .sq{stroke:#fff;stroke-opacity:1;stroke-width:2}
+.flowsvg .t1 .sq{stroke:#ffd36b;stroke-opacity:.95;stroke-width:1.8}
+.flowsvg .t2 .sq{stroke:#fff;stroke-opacity:.6}
+.flowsvg .t3 .sq{stroke:rgba(255,255,255,.35)}
+.flowsvg .t3.personal .sq{stroke:#8b9cff;stroke-opacity:.7}.flowsvg .t3.company .sq{stroke:#ffb86b;stroke-opacity:.7}
+.flowsvg .t4 .sq{stroke:rgba(255,255,255,.3)}
+.flowsvg .nlabel{fill:#eceeff;font-size:11.5px}
+.flowsvg .nlabel.big{font-size:15px;font-weight:700;fill:#fff}
+.flowsvg .nsub{fill:#bfc3ee;font-size:11px}
+.flowsvg .chip rect{fill:rgba(255,255,255,.1);stroke:rgba(255,255,255,.3)}
+.flowsvg .chip text{fill:#fff;font-size:10px}.flowsvg .chip .cdesc{fill:#bfc3ee}
+.flowsvg .node.dispatch .sq{stroke:#4ff0b0;stroke-opacity:.8}
+.flowsvg .node.on .sq{stroke:rgba(255,255,255,.9);stroke-width:2}
 .flowsvg .node.on{filter:drop-shadow(0 0 8px rgba(190,160,255,.95))}
 .flowsvg .node.dispatch.on{filter:drop-shadow(0 0 10px rgba(79,240,176,.95));animation:fxpulse 1.8s ease-in-out infinite}
-.flowsvg .sub line{stroke:rgba(255,255,255,.3)}
-.flowsvg .sub circle{fill:rgba(255,255,255,.1);stroke:rgba(255,255,255,.3)}
-.flowsvg .sub text{fill:#e8eaff;font-size:10px}
+.flowsvg .sub circle{fill:#5b3aa8;stroke:rgba(255,255,255,.6)}
+.flowsvg .sub text{fill:#fff;font-size:9px}
 .flowsvg .sub.off{display:none}
 @keyframes fxpulse{50%{opacity:.7}}
-@media(max-width:860px){.flowsvg.wide{display:none}.flowsvg.narrow{display:block}}
-@media(prefers-reduced-motion:reduce){.flowsvg .dot,.flowsvg .dots{display:none}.flowsvg .node.dispatch.on{animation:none}.gcard,.card{transition:none}}
+@media(prefers-reduced-motion:reduce){.flowsvg .dot{display:none}.flowsvg .node.dispatch.on{animation:none}.gcard,.card{transition:none}}
 </style>
 <link rel="manifest" href="/static/manifest.webmanifest" crossorigin="use-credentials">
 <link rel="icon" type="image/png" sizes="192x192" href="/static/icons/icon-192.png">
