@@ -1,10 +1,11 @@
 {% extends "base.html" %}
+{% from "_pager.html" import pager with context %}
 {% block title %}질문함{% endblock %}
 {% block main %}
 <h1>{{ icon('circle-help') }} 질문함</h1>
 <nav class="qtabs" aria-label="질문 종류">
-  <a href="/questions?to=lucy" class="{{ 'on' if to == 'lucy' }}">{{ icon('bot') }} 루시가 답할 질문 ({{ questions|length }})</a>
-  <a href="/questions?to=owner" class="{{ 'on' if to == 'owner' }}">{{ icon('user-round-check') }} 용진이 답할 질문 ({{ owner_open|length }})</a>
+  <a href="/questions?to=lucy" class="{{ 'on' if to == 'lucy' }}">{{ icon('bot') }} 루시가 답할 질문 ({{ open_count }})</a>
+  <a href="/questions?to=owner" class="{{ 'on' if to == 'owner' }}">{{ icon('user-round-check') }} 용진이 답할 질문 ({{ owner_open_count }})</a>
 </nav>
 {% if error %}<p class="err">{{ icon('triangle-alert') }} {{ error }}</p>{% endif %}
 {% if to == 'lucy' %}
@@ -17,7 +18,8 @@
   · {{ q.created_at|kst }}</p>
 </div>
 {% else %}<p class="muted">열린 질문이 없습니다.</p>{% endfor %}
-<details class="sec" id="sec-archive"><summary>{{ icon('archive') }} 보관함 ({{ archive|length }})</summary>
+{{ pager(open_pg) }}
+<details class="sec" id="sec-archive"{% if request.query_params.get('page_archive') %} open{% endif %}><summary>{{ icon('archive') }} 보관함 ({{ archive_count }})</summary>
 {% for q in archive %}
 <div class="card">
   <p>{{ q.text }}</p>
@@ -27,6 +29,7 @@
   {% if q.answer %}<p class="answer">{{ icon('message-square') }} {{ q.answer }}</p>{% endif %}
 </div>
 {% else %}<p class="muted">보관된 질문이 없습니다.</p>{% endfor %}
+{{ pager(archive_pg) }}
 </details>
 {% else %}
 <p class="muted">Lucy가 혼자 정할 수 없어 남긴 질문입니다(머지 OK, 권한·데이터 삭제, NAS 수동 작업 등). 답을 적으면 보관함으로 가고 Lucy에게 전달됩니다.</p>
@@ -41,7 +44,8 @@
   </form>
 </div>
 {% else %}<p class="muted">열린 질문이 없습니다.</p>{% endfor %}
-<details class="sec" id="sec-owner-archive"><summary>{{ icon('archive') }} 보관함 ({{ owner_archive|length }})</summary>
+{{ pager(open_pg) }}
+<details class="sec" id="sec-owner-archive"{% if request.query_params.get('page_archive') %} open{% endif %}><summary>{{ icon('archive') }} 보관함 ({{ archive_count }})</summary>
 {% for q in owner_archive %}
 <div class="card">
   <p><strong>{{ q.title }}</strong></p>
@@ -51,6 +55,7 @@
   {% if q.answer %}<p class="answer">{{ icon('message-square') }} {{ q.answer }}</p>{% endif %}
 </div>
 {% else %}<p class="muted">보관된 질문이 없습니다.</p>{% endfor %}
+{{ pager(archive_pg) }}
 </details>
 {% endif %}
 {% endblock %}

@@ -1,5 +1,22 @@
 # README_CLAUDE (/save)
 
+## 최신 작업 (목록 100개씩 쪽 나누기, 2026-12-06)
+- 한 일: 문서함·레인 목록(섹션별)·질문함(열린/보관)을 한 쪽 100개로 나눔. 서버가 SQL `LIMIT/OFFSET`으로 자름(전부 읽고 브라우저에서 자르지 않음). 무한 스크롤은 원래 없었음(문서함은 300개 상한이었음 → 쪽 나누기로 대체).
+- 화면: 이전/다음 버튼(Lucide `chevron-left`/`chevron-right` 인라인 SVG, 44px 터치 영역)과 `현재 / 전체` 글자. 쪽이 2개 이상일 때만 보임. 400px에서도 가운데 한 줄.
+- URL: 문서함 `?page=N`. 질문함 열린 목록 `?page=N`, 보관함 `?page_archive=N`. 레인 목록은 섹션이 여러 개라서 섹션마다 `?page_<섹션키>=N`(내 판단: 한 `page`로 여러 섹션을 같이 넘기면 쪽 수가 달라 혼란). 키: inbox, answer, ready, active, held, finished, archived, other. 쪽 번호가 있는 섹션은 열린 채로 보임.
+- 필터·검색: 우선순위 탭(`p`)과 문서함 작업 필터(`task`)는 SQL 조건. 탭·필터 링크는 쪽 값을 버려서 1쪽으로 감. 쪽 링크는 다른 쿼리 값을 유지. 잘못된 값(글자, 0, 음수)은 1쪽, 끝 넘는 값은 마지막 쪽.
+- 바뀐 파일: `synology/app/{paging(새),db,events,ui,icons}.py`, `templates/{_pager(새),events,lane,questions,base}.html`, `tests/test_paging.py`(새).
+- 검색창은 앱에 없음(필터는 우선순위 탭·작업 필터만).
+- 확인: tests/test_paging.py 통과(101개 → 2쪽, 경계 100/101/200, 잘못된 쪽 값, 필터+쪽). 전체 pytest 315개 통과. 실제 브라우저 400px 렌더는 못 봄(CSS·HTML 문자열만 테스트). 새 env 없음, 재빌드 필요.
+- 남은 일: NAS 배포 후 400px/데스크톱 눈 확인. MCP `list_tasks`/`list_questions`와 `/api` 목록은 그대로(전부 반환) — 필요하면 따로 쪽 나누기.
+- 재현: `env -u PYTHONPATH python3 -m pytest -q -n 4`.
+
+## 질문
+none
+
+---
+# 이전 기록
+
 ## 최신 작업 (홈 에이전트 카드 숨김 + 도표 노드로 열기, 2026-12-06)
 - 한 일: 홈(`/`)의 에이전트 섹션(`#agent-panel`)을 기본 숨김(`hidden`)으로 바꿈. 작업 흐름 도표에서 에이전트 노드(개인/회사 그룹의 모든 에이전트 + 루시 + 타치코마)를 누르면 도표 위에 그 에이전트 카드가 보임. 다른 노드 → 카드 교체, 같은 노드 다시 누르기 또는 닫기 버튼(Lucide `x`) → 숨김.
 - 키보드: 노드는 `tabindex=0 role=button aria-expanded`, Enter/Space로 토글. 눌림 영역은 투명 `rect.hit`(폭 ≥ 48).

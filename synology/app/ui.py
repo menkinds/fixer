@@ -11,7 +11,7 @@ from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 
-from . import attachments, db, events, flow, flowsvg, lucy_webhook, tachikoma
+from . import attachments, db, events, flow, flowsvg, lucy_webhook, paging, tachikoma
 from .config import load_settings
 from .icons import icon
 
@@ -148,9 +148,28 @@ def _usage_view() -> dict | None:
     return usage.view(usage.latest())
 
 
-def _archive_order(rows: list[dict]) -> list[dict]:
-    """Newest answer first. Migrated rows have answered_at NULL, so fall back to created_at."""
-    return sorted(rows, key=lambda q: q.get("answered_at") or q.get("created_at") or "", reverse=True)
+def _questions_ctx(request: Request, to: str) -> dict:
+    """Context of 질문함. Each list is sliced in SQL, 100 per page. open list: ?page=N. archive: ?page_archive=N."""
+    q = request.query_params
+    if to == "lucy":
+        open_n, arch_n = db.count_questions(("open",)), db.count_questions(("answered", "escalated"))
+        open_pg, arch_pg = paging.build(request, "page", q.get("page"), open_n), paging.build(request, "page_archive", q.get("page_archive"), arch_n)
+        questions, _ = db.page_questions(("open",), open_pg["page"])
+        archive, _ = db.page_questions(("answered", "escalated"), arch_pg["page"])
+        owner_open_n, owner_open, owner_archive, owner_arch_pg = db.count_owner_questions(("open",)), [], [], None
+    else:
+        owner_open_n = db.count_owner_questions(("open",))
+        open_n = db.count_questions(("open",))
+        open_pg = paging.build(request, "page", q.get("page"), owner_open_n)
+        owner_arch_n = db.count_owner_questions(("answered",))
+        owner_arch_pg = paging.build(request, "page_archive", q.get("page_archive"), owner_arch_n)
+        owner_open, _ = db.page_owner_questions(("open",), open_pg["page"])
+        owner_archive, _ = db.page_owner_questions(("answered",), owner_arch_pg["page"])
+        questions, archive, arch_n, arch_pg = [], [], 0, None
+    return dict(lane=None, active="questions", to=to, questions=questions, archive=archive, owner_open=owner_open,
+                owner_archive=owner_archive, open_count=open_n, owner_open_count=owner_open_n, open_pg=open_pg,
+                archive_pg=arch_pg if to == "lucy" else owner_arch_pg,
+                archive_count=arch_n if to == "lucy" else owner_arch_n)
 
 
 @router.get("/questions", response_class=HTMLResponse)
@@ -158,11 +177,7 @@ def questions_page(request: Request, to: str = "lucy"):
     """질문함 with two parts. lucy: questions from Lara, Lucy answers by MCP. owner: questions from Lucy, the owner answers here."""
     if to not in ("lucy", "owner"):
         to = "lucy"
-    oq_open = db.list_owner_questions("open")
-    return _page(request, "questions.html", lane=None, active="questions", to=to,
-                 questions=db.list_questions("open"),
-                 archive=_archive_order(db.list_questions("answered") + db.list_questions("escalated")),
-                 owner_open=oq_open, owner_archive=_archive_order(db.list_owner_questions("answered")))
+    return _page(request, "questions.html", **_questions_ctx(request, to))
 
 
 @router.post("/questions/owner/{qid}/answer")
@@ -173,11 +188,8 @@ def owner_answer(request: Request, qid: str, answer: str = Form("")):
     except db.TaskError as e:
         if e.code == 404:
             raise HTTPException(status_code=404)
-        return _page(request, "questions.html", status_code=e.code, lane=None, active="questions", to="owner",
-                     questions=db.list_questions("open"),
-                     archive=_archive_order(db.list_questions("answered") + db.list_questions("escalated")),
-                     owner_open=db.list_owner_questions("open"), owner_archive=_archive_order(db.list_owner_questions("answered")),
-                     error="답변이 비었거나 너무 길거나 이미 답한 질문입니다.")
+        return _page(request, "questions.html", status_code=e.code, error="답변이 비었거나 너무 길거나 이미 답한 질문입니다.",
+                     **_questions_ctx(request, "owner"))
     events.record("owner_answered", "ok", actor="owner", task_id=q["task_id"], repo=q["repo"], pr=q["pr"],
                   note=f"{q['title']}: {q['answer'][:150]}", notify=False)
     lucy_webhook.notify_owner_answered(q)
@@ -186,26 +198,31 @@ def owner_answer(request: Request, qid: str, answer: str = Form("")):
 
 @router.get("/events", response_class=HTMLResponse)
 def events_page(request: Request, task: str = ""):
-    """문서함: what Lucy did and every MCP state change, by day and task. Read only."""
+    """문서함: what Lucy did and every MCP state change, by day and task. Read only. 100 per page, newest first (?page=N)."""
+    pg = paging.build(request, "page", request.query_params.get("page"), events.count_events(task or None))
     days: dict[str, list[dict]] = {}
-    for ev in events.list_events(task or None):
+    for ev in events.list_events(task or None, pg["limit"], pg["offset"]):
         days.setdefault(ev["day"], []).append(ev)
-    return _page(request, "events.html", lane=None, active="events", days=days, task=task)
+    return _page(request, "events.html", lane=None, active="events", days=days, task=task, pg=pg)
 
 
 @router.get("/{lane}", response_class=HTMLResponse)
 def lane_page(request: Request, lane: str, p: str = ""):
+    """Lane list. Each section is sliced in SQL, 100 per page. Section page: ?page_<key>=N. Priority tab `p` is a filter."""
     _lane(lane)
-    tasks = db.list_tasks(lane)
     # Priority tab = triage value. "" is all, "none" is tasks without triage.
     if p not in PRIORITY_TABS_KEYS:
         p = ""
-    if p:
-        tasks = [t for t in tasks if (t["triage"] or "none") == p]
-    named = {st for sec in SECTIONS for st in sec[3]}
-    groups = [(key, label, ic, [t for t in tasks if t["status"] in sts], opened)
-              for key, label, ic, sts, opened in SECTIONS]
-    groups.append(("other", "기타", "ellipsis", [t for t in tasks if t["status"] not in named], False))
+    named = tuple(st for sec in SECTIONS for st in sec[3])
+    specs = [(key, label, ic, sts, None, opened) for key, label, ic, sts, opened in SECTIONS]
+    specs.append(("other", "기타", "ellipsis", None, named, False))
+    groups = []
+    for key, label, ic, sts, excl, opened in specs:
+        pname = f"page_{key}"
+        raw = request.query_params.get(pname)
+        items, info = db.page_tasks(lane, sts, excl or (), p, raw)
+        pg = paging.build(request, pname, raw, info["total"])
+        groups.append((key, label, ic, items, opened or raw is not None, pg))
     return _page(request, "lane.html", lane=lane, groups=groups, tab=p, usage=_usage_view() if lane == "personal" else None)
 
 
