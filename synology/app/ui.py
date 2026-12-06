@@ -306,3 +306,23 @@ def approve(request: Request, lane: str, task_id: str):
         return _task_page(request, lane, task, "기획서 승인은 준비 상태에서만 할 수 있습니다.", e.code)
     tachikoma.kick()
     return RedirectResponse(f"/{lane}/tasks/{task_id}", status_code=303)
+
+
+_CLOSE_NOTE = {"done": "완료", "closed": "종료", "new": "다시 열기"}
+
+
+@router.post("/{lane}/tasks/{task_id}/status")
+def change_status(request: Request, lane: str, task_id: str, status: str = Form("")):
+    """Owner closes (done, closed) or reopens (new) a task. One 문서함 entry. A running job is not stopped."""
+    _lane(lane)
+    task = _task(lane, task_id)
+    if status not in db.CLOSE_TARGETS:
+        return _task_page(request, lane, task, "상태는 완료, 종료, 다시 열기만 고를 수 있습니다.", 400)
+    try:
+        new, before = db.set_task_status(task_id, status)
+    except db.TaskError as e:
+        return _task_page(request, lane, task, e.message, e.code)
+    events.record("task_closed", "info", actor="owner", task_id=task_id, repo=new["repo"],
+                  note=f"{_CLOSE_NOTE[status]}: {before} -> {new['status']} · {new['title']}", notify=False)
+    tachikoma.kick()
+    return RedirectResponse(f"/{lane}", status_code=303)
