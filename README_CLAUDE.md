@@ -1,5 +1,27 @@
 # README_CLAUDE (/save)
 
+## 최신 작업 (PR #46 충돌 해결, 2026-12-06)
+- 한 일: PR #46(작업 닫기·다시 열기, #44 대체)에 origin/main(#45 도표 다시 그림)을 병합. 충돌은 README_CLAUDE.md뿐, icons.py는 자동 병합(양쪽 아이콘 모두 유지: crown·github + circle-x·rotate-ccw).
+- MCP 도구 수 `len(mcp.TOOLS)` = 14, tests/test_oauth.py도 14.
+- 코드 변경 없음(병합만).
+
+## 최신 작업 (작업 닫기·다시 열기, 2026-12-06)
+- 한 일: 작업 상세에 '완료'(done)·'종료'(closed) 버튼(Lucide `check`, `circle-x`)과 done/closed 작업용 '다시 열기'(`rotate-ccw`). 각각 confirm 한 번. 닫으면 목록의 '완료·종료'로 감. 상태가 done/closed가 아닌 모든 작업(new/held/failed/escalated/running 등)에 보임.
+- 실행 중(`running`)이면 경고 문구만 보이고 닫기는 허용. 라라 작업은 멈추지 않음(job_id·claimed_by 그대로).
+- 다시 열기: status `new`, dispatch_status·retry_count·next_attempt_at 비움. dispatcher가 job_id가 남아 있으면 다시 안 집으므로 job_id·claimed_by도 비움(내 판단). triage가 `now`가 아니면 인박스에서 대기.
+- 코드: `db.set_task_status`(done/closed는 done/closed가 아닌 곳에서만, new는 done/closed에서만, 아니면 409), UI `POST /{lane}/tasks/{id}/status`(form `status`), MCP `close_task(id, status done|closed|new, note?)`(update_task는 안 바꿈). 레인 권한은 `_task_for` 그대로(다른 레인 403). 도구 수 13→14.
+- 문서함: 닫기·다시 열기마다 `task_closed` 한 줄(actor owner/lucy/lara/motoko, 텔레그램 없음).
+- 바뀐 파일: `synology/app/{db,ui,mcp,icons}.py`, `templates/task.html`, `tests/{test_close_task.py(새),test_oauth.py(도구 수)}`. 새 env 없음. NAS 재빌드 필요.
+- 확인: 새 테스트 7개 통과. 전체 pytest 281 passed. 브라우저 렌더·confirm 창은 직접 못 봄.
+- 병합: PR #44를 origin/main(#43 포함)과 합침. 충돌은 README_CLAUDE.md뿐이라 양쪽 기록을 모두 남김. MCP 도구 수 14(실제 `len(mcp.TOOLS)`)와 test_oauth 일치. 병합 후 전체 pytest 287 passed. 이 브랜치가 #44를 대체하면 PR 본문에 'replaces #44' 표기.
+- 재현: `env -u PYTHONPATH python3 -m pytest -q -n 4`(느림, 몇 분).
+
+## 질문
+none
+
+---
+# 이전 기록
+
 ## 최신 작업 (작업 흐름 도표를 지휘 체계로 다시 그림, 2026-12-06)
 - 한 일: 메인 화면 '작업 흐름'을 위에서 아래로 계급이 보이게 새로 그림. 주인(YongJin) → 대장(루시) → 운영(FIXER: 작업함·질문함·문서함 + 안에 타치코마) → 에이전트(개인/회사 두 그룹, 색 다름) → 저장소·배포(GitHub 레포 → GitHub PR → nas-runner). 왼쪽에 계급 라벨, 높은 계급일수록 큰 노드·밝은 테두리.
 - 선: 직선과 직각 꺾임만 사용(곡선 없음). 그룹마다 선 한 줄(오른쪽 줄기 = 타치코마 → 두 그룹, 왼쪽 줄기 = 두 그룹 → GitHub 레포). 루시 검토는 오른쪽 가장자리 되돌림 선(점선, PR→nas-runner 사이에서 루시로). 질문 화살표 두 개('라라 → 루시', '루시 → 용진')는 FIXER 칸 안 작은 칩. 옛 [확인]·루시 웹훅 상자 삭제.
