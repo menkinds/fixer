@@ -264,3 +264,32 @@ def test_old_db_gets_table(env):
     db.init_db()
     c = sqlite3.connect(env / "fixer.db")
     assert c.execute("SELECT name FROM sqlite_master WHERE name='attachments'").fetchone()
+
+
+def test_inline_prompt_has_bytes_and_budget(client, monkeypatch):
+    tid = mk()
+    a = attachments.add_many(tid, [("a.jpg", JPG)])[0]
+    p = attachments.prompt_section(tid, inline=True)
+    assert base64.b64encode(JPG).decode() in p and "base64 -d" in p and "/api/attachments/" not in p
+    # the stored (non-inline) section keeps only the URL
+    assert base64.b64encode(JPG).decode() not in attachments.prompt_section(tid)
+    # over budget: falls back to the URL
+    monkeypatch.setenv("FIXER_ATTACHMENT_INLINE_MAX_BYTES", "1")
+    p = attachments.prompt_section(tid, inline=True)
+    assert base64.b64encode(JPG).decode() not in p and f"/api/attachments/{a['id']}" in p
+    monkeypatch.setenv("FIXER_ATTACHMENT_INLINE_MAX_BYTES", "0")
+    assert "base64 -d" not in attachments.prompt_section(tid, inline=True)
+
+
+def test_send_personal_payload_carries_image(client, monkeypatch):
+    monkeypatch.setenv("FIXER_HOOK_SECRET", "s")
+    monkeypatch.setenv("FIXER_DISPATCH", "1")
+    t = db.create_task("personal", "goal", "ctx", "now", "menkinds/fixer")
+    attachments.add_many(t["id"], [("a.jpg", JPG)])
+    sent = {}
+    monkeypatch.setattr(tachikoma, "_post_hook", lambda url, secret, payload: sent.update(payload) or "job1")
+    db.claim_task  # noqa: B018 - claim happens inside send_personal
+    assert tachikoma.send_personal(db.get_task(t["id"])) is True
+    b64 = base64.b64encode(JPG).decode()
+    assert b64 in sent["prompt"]
+    assert b64 not in db.get_task(t["id"])["sent_prompt"]

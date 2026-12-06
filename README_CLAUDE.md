@@ -1,5 +1,18 @@
 # README_CLAUDE (/save)
 
+## 최신 작업 (라라에게 첨부 이미지 base64로 전달, 2026-12-06)
+- 증상: 라라가 서명 URL을 받으려 하면 Cloudflare Access 302 로그인 페이지가 와서 이미지를 못 봄(작업 20261206-002403-952306).
+- 고침: `hook`으로 보내는 payload의 prompt에 이미지를 base64 코드블록으로 직접 넣음(`attachments.prompt_section(task_id, inline=True)`). `/tmp/fixer-refs/<task_id>/`에 `base64 -d`로 풀어 보라는 안내 포함. 총 1 MiB(원본 바이트) 초과분은 기존 서명 URL로 남김.
+- DB의 `sent_prompt`에는 URL 버전만 저장(base64로 DB·웹이 부풀지 않게). `send_personal`, `send_follow_up` 둘 다 적용.
+- 새 env(optional): `FIXER_ATTACHMENT_INLINE_MAX_BYTES`(기본 1048576, 0이면 끔). `.env.example`에 추가.
+- Cloudflare Access 설정은 건드리지 않음(변경이 필요하면 용진 OK 후에만). 토큰·인증·compose·Dockerfile 변경 없음.
+- 바뀐 파일: `synology/app/{attachments,tachikoma,config}.py`, `synology/.env.example`, `tests/test_attachments.py`(테스트 2개 추가).
+- 미확인: claude-hook이 큰 prompt(수백 KB)를 받는지, 러너가 prompt를 argv로 넘기면 길이 한도(약 128KB)에 걸릴 수 있음(추정). 실제 라라 작업으로 확인 필요. 안 되면 예산을 줄이거나 hook 작업 파일 방식 필요.
+- 재현: `env -u PYTHONPATH python3 -m pytest -q -n 4 tests/test_attachments.py`.
+
+---
+# 이전 기록
+
 ## 최신 작업 (개인·회사 목록 정리 + 새 작업 저장 버튼, 2026-12-06)
 - 한 줄: 목록 섹션을 `<details class="sec">`로 접을 수 있게 하고, 상태를 흐름 순서로 재정의. 새 작업 화면의 저장 버튼을 우상단(제목 줄)으로 옮김.
 - 섹션(`ui.SECTIONS`: key, 라벨, Lucide 아이콘, 상태들, 기본 열림): 인박스(new, 열림·항상 표시) / 답변 대기(needs_answer, 열림) / 준비·승인(prep, approved, 열림) / 진행 중(queued, running, 열림) / 보류(held, 접힘) / 완료·종료(done, failed, escalated, closed, 접힘) / 보관(archived, 접힘) / 기타(나머지, 접힘). 빈 섹션은 인박스 외 숨김. 예전엔 queued·running·done 등이 모두 "기타"였음.
