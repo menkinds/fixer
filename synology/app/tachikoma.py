@@ -21,6 +21,7 @@ DEFAULT_HOOK_URL = "https://claude-hook.effortlesslab.com/hooks/run"
 TICK_SECONDS = 15.0
 HOOK_TIMEOUT = 20.0
 USER_AGENT = "fixer-tachikoma/0.3"
+PROMPT_MAX_BYTES = 100_000  # the hook gets a prompt at most this big; over it, images go as links
 
 _pass_lock = threading.Lock()
 _wake = threading.Event()
@@ -80,8 +81,29 @@ def _post_hook(url: str, secret: str, payload: dict) -> str | None:
 _CODE_RE = re.compile(r"error code:?\s*(\d{3,5})", re.I)
 
 
-def _failure_note(e: Exception) -> str:
-    """Short note for dispatch_note. Has the HTTP status and a short error code. No secret, no long body."""
+_URL_RE = re.compile(r"https?://\S+")
+
+
+def _outgoing_prompt(prompt: str, task_id: str) -> str:
+    """The prompt for the hook: images inline when the whole thing stays small, else as links."""
+    full = attachments.refresh_prompt(prompt, task_id, inline=True)
+    if len(full.encode()) <= PROMPT_MAX_BYTES:
+        return full
+    log.info("task %s prompt too big for inline images (%s bytes); sending links", task_id, len(full.encode()))
+    return attachments.refresh_prompt(prompt, task_id)
+
+
+def _is_client_error(e: Exception) -> bool:
+    """A 4xx from the hook (not 408/429). Sending the same request again cannot work."""
+    code = getattr(e, "code", None)
+    return isinstance(code, int) and 400 <= code < 500 and code not in (408, 429)
+
+
+def _failure_note(e: Exception, size: int | None = None) -> str:
+    """Short note for dispatch_note. Has the HTTP status, a short error code, the request size.
+
+    No secret, no signed URL, no long body.
+    """
     note = f"hook call failed: {type(e).__name__}"
     code = getattr(e, "code", None)
     if isinstance(code, int):
@@ -100,7 +122,11 @@ def _failure_note(e: Exception) -> str:
                 if isinstance(err, (str, int)) and len(str(err)) <= 40 and "<" not in str(err):
                     note += f" ({err})"
             except ValueError:
-                pass
+                text = " ".join(_URL_RE.sub("", body).split())
+                if text and "<" not in text and len(text) <= 80:
+                    note += f" ({text})"
+    if size is not None:
+        note += f" [request {size} bytes]"
     return _scrub(note)
 
 
@@ -135,16 +161,17 @@ def send_personal(task: dict) -> bool:
             telegram.alert_escalated(after)
         return False
     # The stored prompt keeps URLs only. The sent prompt carries the image bytes (base64).
-    payload = {"repo": claimed["repo"], "prompt": attachments.refresh_prompt(prompt, task_id, inline=True),
+    payload = {"repo": claimed["repo"], "prompt": _outgoing_prompt(prompt, task_id),
                "create_pr": True, "thread": task_id,
                "timeout_min": claimed["timeout_min"] or load_settings().hook_timeout_min,
                "base": claimed["base"] or spec_prompt.DEFAULT_BASE}
     try:
         job_id = _post_hook(url, secret, payload)
     except Exception as e:  # noqa: BLE001 - any failure frees the slot
-        after = db.release_failed_send(task_id, prev, _failure_note(e))
-        log.warning("task %s send failed (%s); retry_count=%s status=%s", task_id, type(e).__name__,
-                    after["retry_count"], after["status"])
+        final = _is_client_error(e)
+        after = db.release_failed_send(task_id, prev, _failure_note(e, len(json.dumps(payload).encode())), final)
+        log.warning("task %s send failed (%s%s); retry_count=%s status=%s", task_id, type(e).__name__,
+                    " 4xx, no retry" if final else "", after["retry_count"], after["status"])
         if after["status"] == "escalated":
             telegram.alert_escalated(after)
         return False
@@ -174,7 +201,7 @@ def send_follow_up(question_id: str, answer: str) -> dict:
                                              branch)
         prompt = attachments.refresh_prompt(_scrub(prompt), task_id)
         db.set_sent_prompt(task_id, prompt)
-        payload = {"repo": task["repo"], "prompt": attachments.refresh_prompt(prompt, task_id, inline=True),
+        payload = {"repo": task["repo"], "prompt": _outgoing_prompt(prompt, task_id),
                    "create_pr": True, "thread": task_id,
                    "timeout_min": task["timeout_min"] or load_settings().hook_timeout_min,
                    "base": branch or task["base"] or spec_prompt.DEFAULT_BASE}

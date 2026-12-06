@@ -316,7 +316,7 @@ def test_403_note_without_code(client, env, hook, monkeypatch):
     hook.body = b"<html>forbidden</html>"
     tid = make(client)
     tachikoma.run_pass()
-    assert row(env, tid)["dispatch_note"] == "hook call failed: HTTPError 403"
+    assert row(env, tid)["dispatch_note"].startswith("hook call failed: HTTPError 403 [request ")
 
 
 def test_company_is_stub(client, env, hook, monkeypatch):

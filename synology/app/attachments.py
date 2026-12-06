@@ -304,7 +304,43 @@ def strip_section(prompt: str) -> str:
     return _SECTION.sub("", prompt).rstrip()
 
 
-INLINE_DEFAULT = 1048576
+INLINE_DEFAULT = 61440  # 60 KiB raw -> about 82 KB of base64, so the whole prompt stays under 100 KB
+_SHRINK_STEPS = ((1280, 80), (1024, 70), (800, 60), (640, 50))  # (max long side px, JPEG quality)
+_KEEP_BELOW = 20480  # small files are sent as they are
+
+
+def shrink_image(data: bytes, mime: str, limit: int) -> tuple[bytes, str] | None:
+    """Return (bytes, mime) of at most `limit` bytes, or None when the image cannot be made that small.
+
+    Small files stay as they are. Bigger ones are resized and re-encoded as JPEG (needs Pillow;
+    without it only a file that already fits is returned). GIF is never re-encoded (it may be animated).
+    """
+    if len(data) <= min(limit, _KEEP_BELOW) or mime == "image/gif":
+        return (data, mime) if len(data) <= limit else None
+    best: tuple[bytes, str] | None = (data, mime) if len(data) <= limit else None
+    try:
+        import io
+
+        from PIL import Image, ImageOps
+        with Image.open(io.BytesIO(data)) as im0:
+            im0 = ImageOps.exif_transpose(im0)
+            if im0.mode in ("RGBA", "LA", "P"):
+                im0 = im0.convert("RGBA")
+                bg = Image.new("RGB", im0.size, "white")
+                bg.paste(im0, mask=im0.split()[-1])
+                im0 = bg
+            elif im0.mode != "RGB":
+                im0 = im0.convert("RGB")
+            for side, quality in _SHRINK_STEPS:
+                im = im0.copy()
+                im.thumbnail((side, side))
+                out = io.BytesIO()
+                im.save(out, "JPEG", quality=quality, optimize=True)
+                if len(out.getvalue()) <= limit:
+                    return out.getvalue(), "image/jpeg"
+    except Exception as e:  # noqa: BLE001 - a bad image must not stop the send
+        log.info("image re-encode skipped (%s)", type(e).__name__)
+    return best
 
 
 def inline_budget() -> int:
@@ -329,13 +365,15 @@ def prompt_section(task_id: str, inline: bool = False) -> str:
     if inline:
         left = inline_budget()
         for a in items:
-            if a["size"] > left:
-                continue
             data = read_bytes({**a, "task_id": task_id})
             if data is None:
                 continue
-            left -= a["size"]
-            embedded.append((a, base64.b64encode(data).decode()))
+            small = shrink_image(data, a["mime"], left)
+            if small is None:
+                continue
+            data, mime = small
+            left -= len(data)
+            embedded.append(({**a, "mime": mime}, base64.b64encode(data).decode()))
     done = {a["id"] for a, _ in embedded}
     rest = [a for a in items if a["id"] not in done]
     folder = f"/tmp/fixer-refs/{task_id}/"
@@ -352,6 +390,9 @@ def prompt_section(task_id: str, inline: bool = False) -> str:
                   "View each image and use it as a visual reference. "
                   "Never commit the image, the temporary folder, or the signed URL.", ""]
         lines += [f"- {a['filename']}: {a['url']}" for a in rest]
+        if inline:
+            lines += ["", "Note: the image above was too large to put in this prompt, so it is not inline. "
+                          "Use the link, or continue without it."]
     return "\n".join(lines).rstrip()
 
 

@@ -529,10 +529,12 @@ def _open_count(conn, task_id: str) -> int:
                         (task_id,)).fetchone()[0]
 
 
-def _release(conn, task_id: str, note: str) -> None:
+def _release(conn, task_id: str, note: str, final: bool = False) -> None:
     """Free the slot after a failed job. Count it, wait with backoff, escalate after MAX_SENDS."""
     task = _row(conn.execute("SELECT * FROM tasks WHERE id = ?", (task_id,)).fetchone())
     count = task["retry_count"] + 1
+    if final:  # a permanent failure: retrying cannot help
+        count = max(count, MAX_SENDS)
     if count >= MAX_SENDS:
         status, next_at = "escalated", None
     else:
@@ -545,11 +547,11 @@ def _release(conn, task_id: str, note: str) -> None:
         (status, note[:500], count, next_at, _now(), task_id))
 
 
-def release_failed_send(task_id: str, prev_status: str, note: str) -> dict:
-    """The hook call failed. Free the slot. Count the failure. Escalate after MAX_SENDS."""
+def release_failed_send(task_id: str, prev_status: str, note: str, final: bool = False) -> dict:
+    """The hook call failed. Free the slot. Count the failure. Escalate after MAX_SENDS (at once when final)."""
     with immediate() as conn:
         conn.execute("UPDATE tasks SET resume_status = ? WHERE id = ?", (prev_status, task_id))
-        _release(conn, task_id, note)
+        _release(conn, task_id, note, final)
     return get_task(task_id)  # type: ignore[return-value]
 
 

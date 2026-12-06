@@ -3,6 +3,7 @@
 Every route has the lane in the URL. A route never reads or writes another lane.
 """
 
+import re
 from datetime import timedelta, timezone
 from pathlib import Path
 
@@ -55,6 +56,27 @@ templates.env.globals.update(PRIORITY_TABS=PRIORITY_TABS)
 templates.env.globals.update(
     TRIAGE_LABEL=dict(TRIAGE_CHOICES), LANE_LABEL=LANE_LABEL, LANE_ICON=LANE_ICON, STATUS_LABEL=STATUS_LABEL, TRIAGE_CHOICES=TRIAGE_CHOICES
 )
+
+
+def dispatch_reason(task: dict) -> str:
+    """Short Korean reason why a task went up to the owner (from dispatch_note). Empty when none."""
+    if task.get("status") != "escalated":
+        return ""
+    note = task.get("dispatch_note") or ""
+    m = re.search(r"HTTPError (\d{3})", note)
+    if m:
+        code = int(m.group(1))
+        if code == 413 or "too large" in note.lower():
+            return "요청이 너무 커서 훅이 거부했어요 (HTTP 413). 첨부 이미지를 줄여 보세요."
+        if 400 <= code < 500:
+            return f"훅이 요청을 거부했어요 (HTTP {code}). 다시 보내도 같아서 재시도하지 않았어요."
+        return f"훅 호출이 {task.get('retry_count') or 0}번 실패했어요 (HTTP {code})."
+    if "hook call failed" in note:
+        return f"훅 호출이 {task.get('retry_count') or 0}번 실패했어요."
+    return "자동 전달이 실패해서 확인이 필요해요." if note else ""
+
+
+templates.env.globals.update(dispatch_reason=dispatch_reason)
 
 router = APIRouter()
 
