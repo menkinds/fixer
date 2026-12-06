@@ -1,5 +1,16 @@
 # README_CLAUDE (/save)
 
+## 최신 작업 (용진이 답할 질문 탭 500 수정, 2026-12-06)
+- 증상: `/questions?to=owner`가 Internal Server Error.
+- 원인: 템플릿 `owner_archive|sort(attribute='answered_at')`. #38로 이전된 done/archived 행은 `answered_at`이 NULL이라 NULL과 문자열을 비교하다 `TypeError`. 보관함에 이전 행이 1건 + 답한 행이 1건 이상이면 터짐(탭 열린 질문 수와 무관, 페이지 전체 500). 루시 탭 보관함도 같은 정렬이라 같은 위험이 있어 함께 고침. MCP `list_questions`는 이 정렬을 안 써서 정상이었음.
+- 고침: 정렬을 `ui._archive_order`(Python, answered_at 없으면 created_at 기준 최신순)로 옮기고 템플릿 sort 제거. 이전 행은 답변/답변시각이 비면 그 줄을 숨김. try/except 없음.
+- 바뀐 파일: `synology/app/{ui.py,templates/questions.html}`, `tests/test_owner_tab_migrated.py`(새). 새 env·아이콘 없음. NAS 재빌드 필요.
+- 확인: 새 테스트(이전 행으로 두 탭·루시 탭 200, 답변 후 보관함 이동) + 전체 pytest 270 passed.
+- 질문: 없음.
+
+---
+# 이전 기록
+
 ## 최신 작업 ([확인] 작업 → 용진이 답할 질문 이전, 2026-12-06)
 - 한 일: 개인 레인 `[확인]`으로 시작하는 작업을 `owner_questions`로 옮기고 원본 작업을 삭제(용진 승인 2026-12-06 11:41 KST). `db.migrate_confirm_tasks`, 앱 시작 때 `db.run_startup_migrations`(app.py lifespan, init_db 직후).
 - 규칙: 상태가 done/archived면 `answered`(보관함, answer 비움), 아니면 `open`. title/body/repo/pr(=pr_url)/created_at 유지, task_id NULL. 제외 id `edff030628c841a096330af1c7145575`, 회사 레인 안 건드림. 한 트랜잭션.
