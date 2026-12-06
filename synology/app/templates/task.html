@@ -54,5 +54,21 @@
   <button type="submit" class="ok">{{ icon('circle-check') }} 기획서 승인</button>
 </form>
 {% endif %}
+{% if task.status in ('done', 'closed') %}
+<form method="post" action="/{{ lane }}/tasks/{{ task.id }}/status" onsubmit="return confirm('이 작업을 다시 열까요? (인박스로 돌아갑니다)')">
+  <input type="hidden" name="status" value="new">
+  <button type="submit">{{ icon('rotate-ccw') }} 다시 열기</button>
+</form>
+{% else %}
+{% if task.status == 'running' %}<p class="err">{{ icon('triangle-alert') }} 실행 중입니다. 닫아도 라라 작업은 강제로 멈추지 않습니다.</p>{% endif %}
+<form method="post" action="/{{ lane }}/tasks/{{ task.id }}/status" onsubmit="return confirm('이 작업을 완료로 바꿀까요?{{ ' (실행 중인 작업은 멈추지 않습니다)' if task.status == 'running' }}')">
+  <input type="hidden" name="status" value="done">
+  <button type="submit" class="ok">{{ icon('check') }} 완료</button>
+</form>
+<form method="post" action="/{{ lane }}/tasks/{{ task.id }}/status" onsubmit="return confirm('이 작업을 종료할까요?{{ ' (실행 중인 작업은 멈추지 않습니다)' if task.status == 'running' }}')">
+  <input type="hidden" name="status" value="closed">
+  <button type="submit">{{ icon('circle-x') }} 종료</button>
+</form>
+{% endif %}
 <p><a href="/{{ lane }}">{{ icon('arrow-left') }} 인박스로</a></p>
 {% endblock %}

@@ -1,5 +1,22 @@
 # README_CLAUDE (/save)
 
+## 최신 작업 (작업 닫기·다시 열기, 2026-12-06)
+- 한 일: 작업 상세에 '완료'(done)·'종료'(closed) 버튼(Lucide `check`, `circle-x`)과 done/closed 작업용 '다시 열기'(`rotate-ccw`). 각각 confirm 한 번. 닫으면 목록의 '완료·종료'로 감. 상태가 done/closed가 아닌 모든 작업(new/held/failed/escalated/running 등)에 보임.
+- 실행 중(`running`)이면 경고 문구만 보이고 닫기는 허용. 라라 작업은 멈추지 않음(job_id·claimed_by 그대로).
+- 다시 열기: status `new`, dispatch_status·retry_count·next_attempt_at 비움. dispatcher가 job_id가 남아 있으면 다시 안 집으므로 job_id·claimed_by도 비움(내 판단). triage가 `now`가 아니면 인박스에서 대기.
+- 코드: `db.set_task_status`(done/closed는 done/closed가 아닌 곳에서만, new는 done/closed에서만, 아니면 409), UI `POST /{lane}/tasks/{id}/status`(form `status`), MCP `close_task(id, status done|closed|new, note?)`(update_task는 안 바꿈). 레인 권한은 `_task_for` 그대로(다른 레인 403). 도구 수 13→14.
+- 문서함: 닫기·다시 열기마다 `task_closed` 한 줄(actor owner/lucy/lara/motoko, 텔레그램 없음).
+- 바뀐 파일: `synology/app/{db,ui,mcp,icons}.py`, `templates/task.html`, `tests/{test_close_task.py(새),test_oauth.py(도구 수)}`. 새 env 없음. NAS 재빌드 필요.
+- 확인: 새 테스트 7개 통과. 전체 pytest 281 passed. 브라우저 렌더·confirm 창은 직접 못 봄.
+- 병합: PR #44를 origin/main(#43 포함)과 합침. 충돌은 README_CLAUDE.md뿐이라 양쪽 기록을 모두 남김. MCP 도구 수 14(실제 `len(mcp.TOOLS)`)와 test_oauth 일치. 병합 후 전체 pytest 287 passed. 이 브랜치가 #44를 대체하면 PR 본문에 'replaces #44' 표기.
+- 재현: `env -u PYTHONPATH python3 -m pytest -q -n 4`(느림, 몇 분).
+
+## 질문
+none
+
+---
+# 이전 기록
+
 ## 최신 작업 (훅 HTTP 400: 이미지 첨부 작업, 2026-12-06)
 - 원인(추정, 훅 쪽 로그는 못 봄): #29가 1 MiB까지 이미지를 base64로 프롬프트에 넣음. 643 KB JPEG → 약 860 KB 프롬프트가 훅에 가서 400. 그걸 재시도 3번 → `escalated`.
 - 고침: (1) 이미지는 먼저 긴 변 1280px·JPEG q80으로 줄이고, 안 되면 1024/800/640으로 더 줄임(`attachments.shrink_image`, Pillow). 기본 inline 한도 1 MiB → 60 KiB(`FIXER_ATTACHMENT_INLINE_MAX_BYTES`, .env.example 갱신). 그래도 크면 inline 안 하고 링크 + 짧은 안내문. 전체 프롬프트가 100 KB 넘으면 링크로 대체(`tachikoma._outgoing_prompt`). (2) 훅 4xx(408·429 제외)는 재시도 없이 바로 `escalated`(`db.release_failed_send(final=True)`). (3) dispatch_note에 요청 크기와 짧은 오류 본문 기록(URL·비밀값 제거). (4) 작업 상세·목록에 '상위 전달' 옆 한국어 사유(`ui.dispatch_reason`).
