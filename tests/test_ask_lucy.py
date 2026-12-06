@@ -15,7 +15,7 @@ def test_lane_follows_token_and_agent_is_shown(client):
     assert code == 200 and q["lane"] == "personal" and q["agent"] == "Lara" and q["status"] == "open"
     code, c = ask(client, MOTOKO, title="회사 질문")
     assert c["lane"] == "company" and c["agent"] == "motoko"
-    page = client.get("/questions").text
+    page = client.get("/questions?to=lucy").text
     assert "어느 DB를 쓸까요?" in page and "Lara" in page and "회사 질문" in page
 
 
@@ -124,18 +124,18 @@ def test_withdraw_only_lucy_and_archive(client):
 def test_lucy_archive_link_and_list(client):
     _, q = ask(client, LARA, title="보관될 질문")
     mcp(client, LUCY, "answer_question", id=q["id"], action="close", answer="답")
-    assert "보관될 질문" not in client.get("/questions").text
-    page = client.get("/questions?view=archive").text
-    assert "보관될 질문" in page and "답변 완료" in page and 'href="/questions?to=lucy&view=archive"' in client.get("/questions").text
+    assert "보관될 질문" not in client.get("/questions?to=lucy").text
+    page = client.get("/questions?to=lucy&view=archive").text
+    assert "보관될 질문" in page and "답변 완료" in page and 'href="/questions?to=lucy&view=archive"' in client.get("/questions?to=lucy").text
 
 
 def test_archive_pagination(client):
     for i in range(101):
         _, q = ask(client, LARA, title=f"AQ{i:03d}")
         db.close_question(q["id"], "ok")
-    p1 = client.get("/questions?view=archive").text
+    p1 = client.get("/questions?to=lucy&view=archive").text
     assert len(set(re.findall(r"AQ\d{3}", p1))) == 100 and 'data-lucide="chevron-right"' in p1
-    p2 = client.get("/questions?view=archive&page=2").text
+    p2 = client.get("/questions?to=lucy&view=archive&page=2").text
     assert len(set(re.findall(r"AQ\d{3}", p2))) == 1 and 'data-lucide="chevron-left"' in p2 and "view=archive" in p2
 
 

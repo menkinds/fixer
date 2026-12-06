@@ -385,7 +385,7 @@ def test_flow_diagram_tiers_and_nodes(client, env):
     for name in FIXED_NAMES + ["YongJin", "루시", "FIXER", "작업함", "질문함", "문서함", "타치코마", "GitHub 레포", "GitHub PR", "nas-runner"]:
         assert name in svg
     assert 'data-lucide' not in svg and "라라 -&gt; 루시" in svg and "루시 -&gt; 용진" in svg
-    assert "용진이 답할 질문" in svg and "루시가 답할 질문" in svg
+    assert "용용이 답할 질문" in svg and "루시가 답할 질문" in svg
     assert "[확인]" not in svg and "루시 웹훅" not in svg and "업스트림" not in svg
     assert 'data-node="repo"' in svg and 'data-node="tachi"' in svg
     # one personal and one company group, company agents only in the company group
