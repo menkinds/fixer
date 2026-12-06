@@ -10,7 +10,8 @@ def test_owner_tab_renders_migrated_rows_and_answer_archives(client, env):
         r = client.get(url)
         assert r.status_code == 200, (url, r.text[:300])
     page = client.get("/questions?to=owner").text
-    assert "[확인] 열린 것" in page and "[확인] 끝난 것" in page
+    assert "[확인] 열린 것" in page and "[확인] 끝난 것" not in page
+    assert "[확인] 끝난 것" in client.get("/questions?to=owner&view=archive").text
     qid = db.list_owner_questions("open")[0]["id"]
     r = client.post(f"/questions/owner/{qid}/answer", data={"answer": "OK"}, follow_redirects=False)
     assert r.status_code == 303

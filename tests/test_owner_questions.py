@@ -23,8 +23,8 @@ def test_ask_owner_creates_question_sends_one_telegram_line_and_shows_in_tab(cli
     page = client.get("/questions?to=owner").text
     assert "머지해도 될까요?" in page and f"/questions/owner/{q['id']}/answer" in page and "PR 확인 필요" in page
     # the other tab does not show it, and the tab counts show on both
-    assert "머지해도" not in client.get("/questions").text
-    assert "용진이 답할 질문 (1)" in client.get("/questions").text
+    assert "머지해도" not in client.get("/questions?to=lucy").text
+    assert "용용이 답할 질문 (1)" in client.get("/questions").text
     assert 'data-lucide="user-round-check"' in page
 
 
@@ -35,8 +35,9 @@ def test_owner_answer_moves_to_archive_and_mcp_reads_it(client):
     assert mcp(client, LUCY, "list_questions", to="owner")[1] == []  # open list is empty
     code, rows = mcp(client, LUCY, "list_questions", to="owner", status="answered")
     assert code == 200 and rows[0]["answer"] == "OK 머지" and rows[0]["answered_at"]
-    page = client.get("/questions?to=owner").text
-    assert "보관함 (1)" in page and "OK 머지" in page and "답변 완료" in page
+    assert "보관함 보기 (1)" in client.get("/questions?to=owner").text
+    page = client.get("/questions?to=owner&view=archive").text
+    assert "OK 머지" in page and "답변 완료" in page
     # a second answer is refused and the first one stays
     r = client.post(f"/questions/owner/{q['id']}/answer", data={"answer": "다시"})
     assert r.status_code == 409

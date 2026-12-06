@@ -9,7 +9,7 @@ import json
 from fastapi import APIRouter, Depends, Request, Response
 from fastapi.responses import JSONResponse
 
-from . import attachments, db, events, oauth, tachikoma
+from . import attachments, db, events, lucy_webhook, oauth, tachikoma
 from .auth import mcp_caller
 from .logging_setup import get_logger
 
@@ -60,19 +60,29 @@ TOOLS = [
      _schema({"id": _S, "result": {"type": "string", "enum": ["done", "failed"]},
               "job_id": _S, "pr_url": _S, "note": _S}, ["id", "result"])),
     ("list_questions",
-     "List questions. to=lucy (default): questions that Lara asked under `## 질문`, status open|answered|escalated. "
-     "to=owner: questions that Lucy asked the owner with ask_owner, status open|answered; includes the owner answer. "
+     "List questions. to=lucy (default): questions for Lucy (Lara `## 질문` items and ask_lucy), status open|answered|escalated; "
+     "a token sees only its own lanes. "
+     "to=owner: questions that Lucy asked the owner with ask_owner, status open|answered|withdrawn; includes the owner answer. "
      "to=owner needs a token with both lanes (Lucy). Default status is open.",
-     _schema({"status": {"type": "string", "enum": list(db.QUESTION_STATUSES)},
+     _schema({"status": {"type": "string", "enum": list(db.LIST_QUESTION_STATUSES)},
               "to": {"type": "string", "enum": ["lucy", "owner"]}})),
+    ("ask_lucy",
+     "Ask Lucy a question. Any agent token can use it. The lane is the lane of the token (Lucy's token: the lane of task_id, "
+     "else personal). Lucy answers with answer_question. Sends a question_asked webhook event to Lucy.",
+     _schema({"title": _S, "body": _S, "agent": {"type": "string", "description": "Name of the asking agent. Default: the token agent."},
+              "task_id": _S, "repo": _S, "pr": _S}, ["title"])),
+    ("withdraw_owner_question",
+     "Take back an open owner question that is no longer needed. It leaves the open list and stays in the archive "
+     "with the note. Needs a token with both lanes (Lucy).",
+     _schema({"id": _S, "note": _S}, ["id"])),
     ("ask_owner",
      "Ask the owner a question that Lucy cannot decide alone (merge OK, permission, data delete, manual NAS work). "
      "Sends one Telegram line and shows the question on the 질문함 page. The owner answer comes as an owner_answered "
      "webhook event and through list_questions(to=owner). Needs a token with both lanes (Lucy).",
      _schema({"title": _S, "body": _S, "task_id": _S, "repo": _S, "pr": _S}, ["title"])),
     ("answer_question",
-     "Answer one open question. action: follow_up (start a hook job on the same branch and PR), "
-     "close (store the answer, start no job), escalate (make a personal [확인] task for the owner).",
+     "Answer one open question. action: follow_up (start a hook job on the same branch and PR; only for a question "
+     "that has a hook job), close (store the answer, start no job), escalate (make an owner question, like ask_owner).",
      _schema({"id": _S, "answer": _S, "action": {"type": "string", "enum": ["follow_up", "close", "escalate"]}},
              ["id", "action"])),
     ("report_usage",
@@ -164,16 +174,57 @@ def _answer_question(args: dict, lanes: tuple[str, ...]) -> dict:
     if q is None:
         raise ToolFail(404, "question not found")
     _need_lane(lanes, q["lane"])
+    if action == "follow_up" and not (q["job_id"] and q["task_id"]):
+        raise ToolFail(400, "follow_up needs a question from a hook job; use close or escalate for this question")
     out: dict = {}
     if action == "follow_up":
         out["task"] = tachikoma.send_follow_up(qid, answer)  # type: ignore[arg-type]
     elif action == "close":
         db.close_question(qid, answer)
     else:
-        out["escalation_task"] = db.escalate_question(qid, answer)
+        oq = db.escalate_question(qid, answer)
+        out["owner_question"] = oq
+        events.record("ask_owner", "info", actor=_actor(lanes), task_id=oq["task_id"], repo=oq["repo"], pr=oq["pr"],
+                      note=oq["title"])  # one Telegram line, like ask_owner
     out["question"] = db.get_question(qid)
-    out.setdefault("task", db.get_task(q["task_id"]))
+    out.setdefault("task", db.get_task(q["task_id"]) if q["task_id"] else None)
     return out
+
+
+def ask_lucy(args: dict, lanes: tuple[str, ...]) -> dict:
+    """Create one question for Lucy. Shared by the MCP tool and POST /api/questions."""
+    for k in ("title", "body", "agent", "task_id", "repo", "pr"):
+        if args.get(k) is not None and not isinstance(args[k], str):
+            raise ToolFail(400, f"{k} must be text")
+    task_id = args.get("task_id") or None
+    if len(lanes) == 1:
+        lane = lanes[0]
+    else:  # a token with both lanes: the lane of the task, else personal
+        task = db.get_task(task_id) if task_id else None
+        lane = task["lane"] if task else "personal"
+    try:
+        q = db.create_lucy_question(lane, args.get("agent") or _actor(lanes), args.get("title"), args.get("body"),  # type: ignore[arg-type]
+                                    task_id, args.get("repo"), args.get("pr"))
+    except db.TaskError as e:
+        raise ToolFail(e.code, e.message)
+    lucy_webhook.notify_question_asked(q)
+    return q
+
+
+def _withdraw_owner_question(args: dict, lanes: tuple[str, ...]) -> dict:
+    if not set(db.LANES) <= set(lanes):
+        raise ToolFail(403, "withdraw_owner_question needs a token with both lanes")
+    if not isinstance(args.get("id"), str):
+        raise ToolFail(400, "id is required")
+    if args.get("note") is not None and not isinstance(args["note"], str):
+        raise ToolFail(400, "note must be text")
+    try:
+        q = db.withdraw_owner_question(args["id"], args.get("note"))
+    except db.TaskError as e:
+        raise ToolFail(e.code, e.message)
+    events.record("withdraw_owner_question", "info", actor="lucy", task_id=q["task_id"], repo=q["repo"], pr=q["pr"],
+                  note=f"{q['title']}: {q['withdrawn_note'] or ''}"[:200], notify=False)
+    return q
 
 
 def _report_usage(args: dict, lanes: tuple[str, ...]) -> dict:
@@ -384,6 +435,10 @@ def call_tool(name: str, args: dict, lanes: tuple[str, ...]):
         return db.list_questions(args.get("status", "open"), lanes)
     if name == "ask_owner":
         return _ask_owner(args, lanes)
+    if name == "ask_lucy":
+        return ask_lucy(args, lanes)
+    if name == "withdraw_owner_question":
+        return _withdraw_owner_question(args, lanes)
     if name == "answer_question":
         out = _answer_question(args, lanes)
         q = out["question"]

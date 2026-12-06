@@ -41,6 +41,7 @@
   var cards = document.getElementById("agent-cards");
   var panel = document.getElementById("agent-panel");
   var shown = "";
+  var opener = null;
   function show(id) {
     shown = id;
     var any = false;
@@ -51,9 +52,15 @@
   }
   document.getElementById("agent-close").addEventListener("click", function () { show(""); });
   document.querySelectorAll(".flowsvg .node.clickable").forEach(function (n) {
-    function go() { show(shown === n.dataset.agent ? "" : n.dataset.agent); }
+    function go() { opener = n; show(shown === n.dataset.agent ? "" : n.dataset.agent); }
     n.addEventListener("click", go);
     n.addEventListener("keydown", function (e) { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(); } });
+  });
+  document.addEventListener("keydown", function (e) {
+    if (e.key !== "Escape" || panel.hidden) return;
+    var back = opener;
+    show("");
+    if (back && document.contains(back)) back.focus();
   });
   function set(el, sel, text) { var n = el.querySelector(sel); if (n) n.textContent = text; }
   function apply(d) {
@@ -83,7 +90,7 @@
     document.querySelectorAll(".flowsvg .sub").forEach(function (s) {
       var v = String(subs[s.dataset.sub] || ""); s.classList.toggle("off", !v); s.querySelector("text").textContent = v;
     });
-    document.getElementById("flow-note").textContent = "열린 질문 " + d.open_questions + " · 용진이 답할 질문 " + d.escalated +
+    document.getElementById("flow-note").textContent = "열린 질문 " + d.open_questions + " · 용용이 답할 질문 " + d.escalated +
       (d.scheduler_tick_text ? " · 스케줄러 " + d.scheduler_tick_text : "");
   }
   function poll() {
