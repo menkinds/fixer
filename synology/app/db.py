@@ -125,9 +125,42 @@ def migrate_confirm_tasks(conn: sqlite3.Connection | None = None) -> dict:
     return {"opened": opened, "closed": closed, "total": opened + closed}
 
 
+def migrate_personal_archived_to_closed(conn: sqlite3.Connection | None = None) -> int:
+    """Set status 'closed' on every personal-lane 'archived' task. Idempotent: a second run changes 0 rows.
+
+    Only status and updated_at change. Company tasks and CONFIRM_KEEP are never touched. One transaction.
+    """
+    own = conn is None
+    if own:
+        conn = sqlite3.connect(db_path())
+    try:
+        conn.isolation_level = None
+        conn.execute("BEGIN IMMEDIATE")
+        try:
+            marks = ",".join("?" for _ in CONFIRM_KEEP)
+            cur = conn.execute(
+                "UPDATE tasks SET status = 'closed', updated_at = ? WHERE lane = 'personal'"
+                f" AND status = 'archived' AND id NOT IN ({marks})", (_now(), *CONFIRM_KEEP))
+            n = cur.rowcount
+            conn.execute("COMMIT")
+        except BaseException:
+            conn.execute("ROLLBACK")
+            raise
+    finally:
+        if own:
+            conn.close()
+    return n
+
+
 def run_startup_migrations() -> dict:
     """Run after init_db at app start. Writes one 문서함 record only when something moved."""
     res = migrate_confirm_tasks()
+    moved = migrate_personal_archived_to_closed()
+    if moved:
+        from . import events
+
+        events.record("other", "info", actor="system", notify=False,
+                      note=f"개인 레인 보관 작업 {moved}건을 '종료'(완료·종료)로 옮김")
     if res["total"]:
         from . import events
 
