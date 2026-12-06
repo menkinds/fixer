@@ -65,6 +65,10 @@ def init_db() -> None:
         conn.commit()
         _rebuild_tasks_if_old(conn)
         _rebuild_questions_if_old(conn)
+        qcols = {r[1] for r in conn.execute("PRAGMA table_info(questions)")}
+        for col in ("route_to", "hermes_sent_at"):
+            if col not in qcols:
+                conn.execute(f"ALTER TABLE questions ADD COLUMN {col} TEXT")
         if "source_task_id" not in {r[1] for r in conn.execute("PRAGMA table_info(owner_questions)")}:
             conn.execute("ALTER TABLE owner_questions ADD COLUMN source_task_id TEXT")
         conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_owner_questions_source ON owner_questions (source_task_id)"
@@ -796,7 +800,7 @@ def latest_personal_job_id() -> str | None:
 QUESTION_STATUSES = ("open", "answered", "escalated")
 LIST_QUESTION_STATUSES = ("open", "answered", "escalated", "withdrawn")  # the MCP enum (withdrawn: owner questions only)
 _QUESTION_KEYS = ("id", "task_id", "job_id", "pr_url", "text", "created_at", "status", "answer", "answered_at",
-                  "follow_up_job_id")
+                  "follow_up_job_id", "route_to", "hermes_sent_at")
 AGENT_MAX, QUESTION_TITLE_MAX = 40, 1000
 
 
@@ -1059,6 +1063,44 @@ def escalate_question(question_id: str, answer: str | None) -> dict:
                      (answer, now, question_id))
         _settle(conn, q["task_id"])
     return get_owner_question(new_id)  # type: ignore[return-value]
+
+
+def mark_sent_to_hermes(question_id: str) -> bool:
+    """Record that the question went to Hermes first. Only for an open question not yet routed."""
+    with immediate() as conn:
+        cur = conn.execute("UPDATE questions SET route_to = 'hermes', hermes_sent_at = ?"
+                           " WHERE id = ? AND status = 'open' AND route_to IS NULL", (_now(), question_id))
+        return cur.rowcount == 1
+
+
+def hand_to_lucy(question_id: str, note: str | None = None) -> dict | None:
+    """Move an open question that sits with Hermes to Lucy. Return it, or None when it is not (or no more) with Hermes.
+
+    One caller wins: the UPDATE only matches route_to 'hermes'. Hermes escalate and the 10-minute fallback both use it.
+    """
+    with immediate() as conn:
+        q = conn.execute("SELECT body FROM questions WHERE id = ?", (question_id,)).fetchone()
+        if q is None:
+            raise TaskError("question not found", 404)
+        body = q["body"]
+        if note:
+            body = ((body + "\n\n") if body else "") + f"Hermes 메모: {note}"
+        cur = conn.execute("UPDATE questions SET route_to = 'lucy', body = ? WHERE id = ? AND status = 'open'"
+                           " AND route_to = 'hermes'", (body[:OWNER_BODY_MAX] if body else None, question_id))
+        if cur.rowcount != 1:
+            return None
+    return get_question(question_id)
+
+
+def hermes_timed_out(cutoff: str) -> list[str]:
+    """Ids of open questions that went to Hermes at or before `cutoff` (UTC ISO) and are still with Hermes."""
+    conn = connect()
+    try:
+        rows = conn.execute("SELECT id FROM questions WHERE status = 'open' AND route_to = 'hermes'"
+                            " AND hermes_sent_at <= ? ORDER BY hermes_sent_at", (cutoff,)).fetchall()
+    finally:
+        conn.close()
+    return [r["id"] for r in rows]
 
 
 def reserve_follow_up(question_id: str) -> tuple[dict, dict]:

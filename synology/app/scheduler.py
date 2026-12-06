@@ -14,7 +14,7 @@ import urllib.error
 import urllib.request
 from urllib.parse import urlsplit
 
-from . import db, lucy_webhook, questions, tachikoma, telegram, usage
+from . import db, lucy_webhook, question_route, questions, tachikoma, telegram, usage
 from .config import Settings, load_settings
 from .logging_setup import get_logger
 
@@ -122,7 +122,7 @@ def apply_job(task: dict, data: dict, settings: Settings) -> str:
                 lucy_webhook.notify(after, task["job_id"], _text(data, "summary"))
                 for q in db.job_questions(task["id"], task["job_id"]):
                     if db.claim_webhook("q:" + q["id"]):  # one question_asked per question
-                        lucy_webhook.notify_question_asked(db.get_question(q["id"]))
+                        question_route.notify_asked(db.get_question(q["id"]))
         except Exception as e:  # noqa: BLE001 - the webhook must not stop the scheduler
             log.warning("lucy webhook step failed: %s", type(e).__name__)
     return result
@@ -219,6 +219,7 @@ def tick() -> None:
             db.touch_agent("tachikoma")
         except Exception as e:  # noqa: BLE001 - presence is best effort
             log.warning("tick mark failed: %s", type(e).__name__)
+        question_route.fallback_pass()
         poll_once()
         if not _observed:
             observe_idle()
@@ -235,6 +236,23 @@ def _loop(interval: int) -> None:
         _stop.wait(interval)
 
 
+FALLBACK_INTERVAL = 60  # seconds. The 10-minute Hermes timeout must not wait for a slow scheduler tick.
+_fallback_thread: threading.Thread | None = None
+
+
+def _fallback_loop() -> None:
+    while not _stop.wait(FALLBACK_INTERVAL):
+        question_route.fallback_pass()
+
+
+def _start_fallback() -> None:
+    global _fallback_thread
+    if question_route.hermes_config() is None or (_fallback_thread and _fallback_thread.is_alive()):
+        return
+    _fallback_thread = threading.Thread(target=_fallback_loop, name="hermes-fallback", daemon=True)
+    _fallback_thread.start()
+
+
 def start(settings: Settings) -> bool:
     """Start the loop when FIXER_ENABLED=1. Return True when a loop runs."""
     global _thread
@@ -245,13 +263,15 @@ def start(settings: Settings) -> bool:
     _stop.clear()
     _thread = threading.Thread(target=_loop, args=(settings.scheduler_interval,), name="scheduler", daemon=True)
     _thread.start()
+    _start_fallback()
     log.info("scheduler started interval=%ss", settings.scheduler_interval)
     return True
 
 
 def stop() -> None:
-    global _thread
+    global _thread, _fallback_thread
     _stop.set()
+    _fallback_thread = None
     if _thread:
         _thread.join(timeout=5)
     _thread = None
