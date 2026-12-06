@@ -111,6 +111,7 @@ def _counts() -> dict:
         esc = conn.execute(
             "SELECT COUNT(*) FROM tasks WHERE status = 'escalated'"
             " OR (title LIKE '[확인]%' AND status NOT IN ('done', 'closed', 'archived'))").fetchone()[0]
+        esc += conn.execute("SELECT COUNT(*) FROM owner_questions WHERE status = 'open'").fetchone()[0]
     finally:
         conn.close()
     return {"running": running, "open_q": open_q, "esc": esc}

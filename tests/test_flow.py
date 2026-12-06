@@ -83,7 +83,7 @@ def test_webhook_done_with_pr_posts_once(client, env, hook, wh, on, monkeypatch)
 def test_webhook_two_questions(client, env, hook, wh, on, monkeypatch):
     webhook_on(monkeypatch, wh)
     tid = end_job(client, hook, on, summary="Stopped.\n\n## 질문\n1. First?\n2. Second?")
-    assert len(wh.calls) == 1
+    assert [c["body"]["event"] for c in wh.calls] == ["job_ended", "question_asked", "question_asked"]
     b = wh.calls[0]["body"]
     assert b["status"] == "needs_answer"
     assert [q["text"] for q in b["questions"]] == ["First?", "Second?"]
@@ -104,7 +104,7 @@ def test_webhook_500_still_saves_and_hides_secret(client, env, hook, on, monkeyp
         webhook_on(monkeypatch, bad)
         with caplog.at_level(logging.DEBUG):
             tid = end_job(client, hook, on, summary="x\n\n## 질문\n1. Q one?\n2. Q two?")
-        assert len(bad.calls) == 1
+        assert len(bad.calls) == 3  # job_ended + 2 question_asked, each tried once
         assert row(env, tid)["status"] == "needs_answer" and len(db.list_questions("open")) == 2
         assert WH_SECRET not in caplog.text and bad.url not in caplog.text
     finally:

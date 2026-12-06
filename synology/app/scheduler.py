@@ -120,6 +120,9 @@ def apply_job(task: dict, data: dict, settings: Settings) -> str:
             after = db.get_task(task["id"])
             if after is not None:
                 lucy_webhook.notify(after, task["job_id"], _text(data, "summary"))
+                for q in db.job_questions(task["id"], task["job_id"]):
+                    if db.claim_webhook("q:" + q["id"]):  # one question_asked per question
+                        lucy_webhook.notify_question_asked(db.get_question(q["id"]))
         except Exception as e:  # noqa: BLE001 - the webhook must not stop the scheduler
             log.warning("lucy webhook step failed: %s", type(e).__name__)
     return result

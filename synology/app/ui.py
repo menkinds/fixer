@@ -149,27 +149,20 @@ def _usage_view() -> dict | None:
 
 
 def _questions_ctx(request: Request, to: str) -> dict:
-    """Context of 질문함. Each list is sliced in SQL, 100 per page. open list: ?page=N. archive: ?page_archive=N."""
+    """Context of 질문함. Lists are sliced in SQL, 100 per page (?page=N). ?view=archive shows answered and withdrawn ones."""
     q = request.query_params
-    if to == "lucy":
-        open_n, arch_n = db.count_questions(("open",)), db.count_questions(("answered", "escalated"))
-        open_pg, arch_pg = paging.build(request, "page", q.get("page"), open_n), paging.build(request, "page_archive", q.get("page_archive"), arch_n)
-        questions, _ = db.page_questions(("open",), open_pg["page"])
-        archive, _ = db.page_questions(("answered", "escalated"), arch_pg["page"])
-        owner_open_n, owner_open, owner_archive, owner_arch_pg = db.count_owner_questions(("open",)), [], [], None
-    else:
-        owner_open_n = db.count_owner_questions(("open",))
-        open_n = db.count_questions(("open",))
-        open_pg = paging.build(request, "page", q.get("page"), owner_open_n)
-        owner_arch_n = db.count_owner_questions(("answered",))
-        owner_arch_pg = paging.build(request, "page_archive", q.get("page_archive"), owner_arch_n)
-        owner_open, _ = db.page_owner_questions(("open",), open_pg["page"])
-        owner_archive, _ = db.page_owner_questions(("answered",), owner_arch_pg["page"])
-        questions, archive, arch_n, arch_pg = [], [], 0, None
-    return dict(lane=None, active="questions", to=to, questions=questions, archive=archive, owner_open=owner_open,
-                owner_archive=owner_archive, open_count=open_n, owner_open_count=owner_open_n, open_pg=open_pg,
-                archive_pg=arch_pg if to == "lucy" else owner_arch_pg,
-                archive_count=arch_n if to == "lucy" else owner_arch_n)
+    archive_view = q.get("view") == "archive"
+    owner = to == "owner"
+    count = db.count_owner_questions if owner else db.count_questions
+    page = db.page_owner_questions if owner else db.page_questions
+    open_st, arch_st = ("open",), (("answered", "withdrawn") if owner else ("answered", "escalated"))
+    open_n, arch_n = count(open_st), count(arch_st)
+    pg = paging.build(request, "page", q.get("page"), arch_n if archive_view else open_n)
+    rows, _ = page(arch_st if archive_view else open_st, pg["page"])
+    other_n = db.count_questions(open_st) if owner else db.count_owner_questions(open_st)
+    return dict(lane=None, active="questions", to=to, archive_view=archive_view, rows=rows, pg=pg,
+                archive_count=arch_n, open_count=other_n if owner else open_n,
+                owner_open_count=open_n if owner else other_n)
 
 
 @router.get("/questions", response_class=HTMLResponse)
