@@ -593,6 +593,82 @@ def get_question(question_id: str) -> dict | None:
     return _question(r) if r else None
 
 
+# ---- owner questions (Lucy asks the owner) --------------------------------
+
+OWNER_QUESTION_STATUSES = ("open", "answered")
+OWNER_TITLE_MAX, OWNER_BODY_MAX, OWNER_ANSWER_MAX = 200, 5000, 5000
+
+
+def _owner_q(r: sqlite3.Row) -> dict:
+    out = {k: r[k] for k in ("id", "task_id", "repo", "pr", "title", "body", "created_at", "status", "answer",
+                             "answered_at")}
+    out.update(task_title=r["task_title"], lane=r["lane"], direction="owner")
+    return out
+
+
+_OQ_SELECT = ("SELECT q.*, t.title AS task_title, t.lane AS lane FROM owner_questions q"
+              " LEFT JOIN tasks t ON t.id = q.task_id")
+
+
+def create_owner_question(title: str, body: str | None, task_id: str | None, repo: str | None,
+                          pr: str | None) -> dict:
+    title = " ".join((title or "").split())
+    if not title:
+        raise TaskError("title is required", 400)
+    if len(title) > OWNER_TITLE_MAX:
+        raise TaskError(f"title is too long (max {OWNER_TITLE_MAX})", 400)
+    body = (body or "").strip() or None
+    if body and len(body) > OWNER_BODY_MAX:
+        raise TaskError(f"body is too long (max {OWNER_BODY_MAX})", 400)
+    qid = uuid.uuid4().hex
+    with immediate() as conn:
+        if task_id and conn.execute("SELECT 1 FROM tasks WHERE id = ?", (task_id,)).fetchone() is None:
+            raise TaskError("task not found", 404)
+        conn.execute("INSERT INTO owner_questions (id, task_id, repo, pr, title, body, created_at)"
+                     " VALUES (?, ?, ?, ?, ?, ?, ?)",
+                     (qid, task_id or None, (repo or "").strip()[:120] or None, (pr or "").strip()[:300] or None,
+                      title, body, _now()))
+    return get_owner_question(qid)  # type: ignore[return-value]
+
+
+def get_owner_question(qid: str) -> dict | None:
+    conn = connect()
+    try:
+        r = conn.execute(_OQ_SELECT + " WHERE q.id = ?", (qid,)).fetchone()
+    finally:
+        conn.close()
+    return _owner_q(r) if r else None
+
+
+def list_owner_questions(status: str | None = "open") -> list[dict]:
+    if status is not None and status not in OWNER_QUESTION_STATUSES:
+        raise TaskError("status must be open or answered for owner questions", 400)
+    conn = connect()
+    try:
+        rows = conn.execute(_OQ_SELECT + " WHERE (? IS NULL OR q.status = ?) ORDER BY q.created_at DESC, q.rowid DESC",
+                            (status, status)).fetchall()
+    finally:
+        conn.close()
+    return [_owner_q(r) for r in rows]
+
+
+def answer_owner_question(qid: str, answer: str) -> dict:
+    answer = (answer or "").strip()
+    if not answer:
+        raise TaskError("answer is required", 400)
+    if len(answer) > OWNER_ANSWER_MAX:
+        raise TaskError(f"answer is too long (max {OWNER_ANSWER_MAX})", 400)
+    with immediate() as conn:
+        q = conn.execute("SELECT status FROM owner_questions WHERE id = ?", (qid,)).fetchone()
+        if q is None:
+            raise TaskError("question not found", 404)
+        if q["status"] != "open":
+            raise TaskError("question is not open", 409)
+        conn.execute("UPDATE owner_questions SET status = 'answered', answer = ?, answered_at = ? WHERE id = ?",
+                     (answer, _now(), qid))
+    return get_owner_question(qid)  # type: ignore[return-value]
+
+
 def _settle(conn, task_id: str) -> None:
     """After a question closes: when none is open, give the task an honest end status."""
     r = conn.execute("SELECT status, job_result FROM tasks WHERE id = ?", (task_id,)).fetchone()

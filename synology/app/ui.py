@@ -10,7 +10,7 @@ from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 
-from . import attachments, db, events, flow, flowsvg, tachikoma
+from . import attachments, db, events, flow, flowsvg, lucy_webhook, tachikoma
 from .config import load_settings
 from .icons import icon
 
@@ -125,11 +125,34 @@ def _usage_view() -> dict | None:
 
 
 @router.get("/questions", response_class=HTMLResponse)
-def questions_page(request: Request):
-    """Open questions from Lara, plus an archive of closed ones with their answers. Read only."""
-    return _page(request, "questions.html", lane=None, active="questions",
+def questions_page(request: Request, to: str = "lucy"):
+    """질문함 with two parts. lucy: questions from Lara, Lucy answers by MCP. owner: questions from Lucy, the owner answers here."""
+    if to not in ("lucy", "owner"):
+        to = "lucy"
+    oq_open = db.list_owner_questions("open")
+    return _page(request, "questions.html", lane=None, active="questions", to=to,
                  questions=db.list_questions("open"),
-                 archive=db.list_questions("answered") + db.list_questions("escalated"))
+                 archive=db.list_questions("answered") + db.list_questions("escalated"),
+                 owner_open=oq_open, owner_archive=db.list_owner_questions("answered"))
+
+
+@router.post("/questions/owner/{qid}/answer")
+def owner_answer(request: Request, qid: str, answer: str = Form("")):
+    """The owner answers one question from Lucy. It goes to the archive. Lucy gets an owner_answered webhook."""
+    try:
+        q = db.answer_owner_question(qid, answer)
+    except db.TaskError as e:
+        if e.code == 404:
+            raise HTTPException(status_code=404)
+        return _page(request, "questions.html", status_code=e.code, lane=None, active="questions", to="owner",
+                     questions=db.list_questions("open"),
+                     archive=db.list_questions("answered") + db.list_questions("escalated"),
+                     owner_open=db.list_owner_questions("open"), owner_archive=db.list_owner_questions("answered"),
+                     error="답변이 비었거나 너무 길거나 이미 답한 질문입니다.")
+    events.record("owner_answered", "ok", actor="owner", task_id=q["task_id"], repo=q["repo"], pr=q["pr"],
+                  note=f"{q['title']}: {q['answer'][:150]}", notify=False)
+    lucy_webhook.notify_owner_answered(q)
+    return RedirectResponse("/questions?to=owner", status_code=303)
 
 
 @router.get("/events", response_class=HTMLResponse)

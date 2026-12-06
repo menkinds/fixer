@@ -53,8 +53,17 @@ TOOLS = [
     ("report_result", "Set a task to done or failed.",
      _schema({"id": _S, "result": {"type": "string", "enum": ["done", "failed"]},
               "job_id": _S, "pr_url": _S, "note": _S}, ["id", "result"])),
-    ("list_questions", "List questions that Lara asked under `## 질문`. Default status is open.",
-     _schema({"status": {"type": "string", "enum": list(db.QUESTION_STATUSES)}})),
+    ("list_questions",
+     "List questions. to=lucy (default): questions that Lara asked under `## 질문`, status open|answered|escalated. "
+     "to=owner: questions that Lucy asked the owner with ask_owner, status open|answered; includes the owner answer. "
+     "to=owner needs a token with both lanes (Lucy). Default status is open.",
+     _schema({"status": {"type": "string", "enum": list(db.QUESTION_STATUSES)},
+              "to": {"type": "string", "enum": ["lucy", "owner"]}})),
+    ("ask_owner",
+     "Ask the owner a question that Lucy cannot decide alone (merge OK, permission, data delete, manual NAS work). "
+     "Sends one Telegram line and shows the question on the 질문함 page. The owner answer comes as an owner_answered "
+     "webhook event and through list_questions(to=owner). Needs a token with both lanes (Lucy).",
+     _schema({"title": _S, "body": _S, "task_id": _S, "repo": _S, "pr": _S}, ["title"])),
     ("answer_question",
      "Answer one open question. action: follow_up (start a hook job on the same branch and PR), "
      "close (store the answer, start no job), escalate (make a personal [확인] task for the owner).",
@@ -197,6 +206,19 @@ def _report_event(args: dict, lanes: tuple[str, ...]) -> dict:
     return ev
 
 
+def _ask_owner(args: dict, lanes: tuple[str, ...]) -> dict:
+    if not set(db.LANES) <= set(lanes):
+        raise ToolFail(403, "ask_owner needs a token with both lanes")
+    for k in ("title", "body", "task_id", "repo", "pr"):
+        if args.get(k) is not None and not isinstance(args[k], str):
+            raise ToolFail(400, f"{k} must be text")
+    q = db.create_owner_question(args.get("title"), args.get("body"), args.get("task_id"), args.get("repo"),  # type: ignore[arg-type]
+                                 args.get("pr"))
+    events.record("ask_owner", "info", actor=_actor(lanes), task_id=q["task_id"], repo=q["repo"], pr=q["pr"],
+                  note=q["title"])  # one Telegram line
+    return q
+
+
 def _actor(lanes: tuple[str, ...]) -> str:
     return "lucy" if set(db.LANES) <= set(lanes) else ("lara" if lanes == ("personal",) else "motoko")
 
@@ -321,7 +343,16 @@ def call_tool(name: str, args: dict, lanes: tuple[str, ...]):
                       task_id=out["id"], pr=out.get("pr_url"), note=f"{out['title']}: {out.get('result_note') or ''}")
         return out
     if name == "list_questions":
+        to = args.get("to", "lucy")
+        if to == "owner":
+            if not set(db.LANES) <= set(lanes):
+                raise ToolFail(403, "to=owner needs a token with both lanes")
+            return db.list_owner_questions(args.get("status", "open"))
+        if to != "lucy":
+            raise ToolFail(400, "to must be lucy or owner")
         return db.list_questions(args.get("status", "open"), lanes)
+    if name == "ask_owner":
+        return _ask_owner(args, lanes)
     if name == "answer_question":
         out = _answer_question(args, lanes)
         q = out["question"]

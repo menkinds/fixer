@@ -71,3 +71,31 @@ def notify(task: dict, job_id: str, summary: str) -> bool:
         except Exception:  # noqa: BLE001
             pass
         return False
+
+
+def notify_owner_answered(question: dict) -> bool:
+    """Post one owner_answered event to the Lucy webhook. Return True on a 2xx answer. Never raise."""
+    try:
+        cfg = config()
+        if cfg is None:
+            return False
+        url, secret = cfg
+        body = {
+            "event": "owner_answered", "question_id": question["id"], "title": question["title"],
+            "task_id": question.get("task_id"), "repo": question.get("repo"), "pr": question.get("pr"),
+            "answer": _clean(question.get("answer") or "", secret), "answered_at": question.get("answered_at"),
+        }
+        req = urllib.request.Request(
+            url, data=json.dumps(body, ensure_ascii=False).encode("utf-8"), method="POST",
+            headers={"Content-Type": "application/json", "Authorization": f"Bearer {secret}",
+                     "User-Agent": USER_AGENT})
+        opener = urllib.request.build_opener(_NoRedirect)
+        with opener.open(req, timeout=TIMEOUT) as resp:  # noqa: S310 - URL comes from .env
+            resp.read(1024)
+            return 200 <= resp.status < 300
+    except Exception as e:  # noqa: BLE001
+        try:
+            log.warning("lucy webhook failed: %s", type(e).__name__)
+        except Exception:  # noqa: BLE001
+            pass
+        return False

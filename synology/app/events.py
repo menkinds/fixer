@@ -12,7 +12,7 @@ log = get_logger("fixer.events")
 KINDS = ("pr_merged", "pr_closed", "deploy", "ci", "task_closed", "question_answered", "plan_approved",
          "priority_work", "cloudflare", "gbrain", "repo", "save", "routine_failed", "other")
 # Kinds that FIXER writes by itself from MCP calls.
-AUTO_KINDS = ("report_result", "answer_question", "approve_plan", "status_change")
+AUTO_KINDS = ("report_result", "answer_question", "approve_plan", "ask_owner", "owner_answered", "status_change")
 RESULTS = ("ok", "fail", "skipped", "info")
 NOTE_MAX = 500
 
