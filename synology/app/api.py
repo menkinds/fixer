@@ -2,7 +2,7 @@
 
 from fastapi import APIRouter, Body, Depends, Header, HTTPException, Response
 
-from . import attachments, db, gtasks_import, tachikoma
+from . import attachments, db, gtasks_import, mcp, tachikoma
 from .auth import agent_lanes, require_lane
 
 router = APIRouter(prefix="/api", dependencies=[Depends(agent_lanes)])
@@ -76,6 +76,17 @@ def approve(task_id: str, lanes: tuple[str, ...] = Depends(agent_lanes)) -> dict
         return task
     except db.TaskError as e:
         raise _fail(e)
+
+
+@router.post("/questions", status_code=201)
+def ask_lucy(payload: dict = Body(...), lanes: tuple[str, ...] = Depends(agent_lanes)) -> dict:
+    """Ask Lucy a question (same as the MCP tool ask_lucy). The lane comes from the token."""
+    if set(payload) - {"title", "body", "agent", "task_id", "repo", "pr"}:
+        raise HTTPException(status_code=400, detail="unknown field")
+    try:
+        return mcp.ask_lucy(payload, lanes)
+    except mcp.ToolFail as e:
+        raise HTTPException(status_code=e.code, detail=e.message)
 
 
 @router.post("/import")

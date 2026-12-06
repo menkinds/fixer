@@ -53,13 +53,17 @@ CREATE TABLE IF NOT EXISTS opinions (
     created_at TEXT NOT NULL
 );
 
--- Questions that Lara wrote under `## 질문` when a hook job ended. Lucy answers them through MCP.
+-- Questions for Lucy: Lara `## 질문` items from a hook job, or ask_lucy from any agent (no job, task_id may be empty).
 CREATE TABLE IF NOT EXISTS questions (
     id               TEXT PRIMARY KEY,
-    task_id          TEXT NOT NULL REFERENCES tasks (id),
+    task_id          TEXT REFERENCES tasks (id),
     job_id           TEXT,
     pr_url           TEXT,
     text             TEXT NOT NULL,
+    body             TEXT,
+    agent            TEXT,
+    lane             TEXT,
+    repo             TEXT,
     created_at       TEXT NOT NULL,
     status           TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'answered', 'escalated')),
     answer           TEXT,
@@ -78,10 +82,12 @@ CREATE TABLE IF NOT EXISTS owner_questions (
     title       TEXT NOT NULL,
     body        TEXT,
     created_at  TEXT NOT NULL,
-    status      TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'answered')),
+    status      TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'answered', 'withdrawn')),
     answer      TEXT,
     answered_at TEXT,
-    source_task_id TEXT
+    source_task_id TEXT,
+    withdrawn_note TEXT,
+    withdrawn_at   TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_owner_questions_status ON owner_questions (status, created_at);
 
