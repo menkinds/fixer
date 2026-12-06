@@ -401,6 +401,35 @@ def update_task(task_id: str, fields: dict) -> dict:
     return get_task(task_id)  # type: ignore[return-value]
 
 
+CLOSE_TARGETS = ("done", "closed", "new")
+
+
+def set_task_status(task_id: str, target: str) -> tuple[dict, str]:
+    """Close (done or closed) or reopen (new) a task. Return (task, previous status).
+
+    done/closed: allowed from any other status. A running job is not stopped.
+    new: allowed only from done or closed. It clears the dispatch state so the dispatcher may try again.
+    """
+    if target not in CLOSE_TARGETS:
+        raise TaskError("status must be done, closed or new", 400)
+    with immediate() as conn:
+        r = conn.execute("SELECT status FROM tasks WHERE id = ?", (task_id,)).fetchone()
+        if r is None:
+            raise TaskError("task not found", 404)
+        before = r["status"]
+        if target == "new":
+            if before not in ("done", "closed"):
+                raise TaskError("reopen is valid only when status is done or closed", 409)
+            conn.execute(
+                "UPDATE tasks SET status = 'new', dispatch_status = NULL, retry_count = 0, next_attempt_at = NULL,"
+                " job_id = NULL, claimed_by = NULL, updated_at = ? WHERE id = ?", (_now(), task_id))
+        else:
+            if before in ("done", "closed"):
+                raise TaskError("task is already done or closed", 409)
+            conn.execute("UPDATE tasks SET status = ?, updated_at = ? WHERE id = ?", (target, _now(), task_id))
+    return get_task(task_id), before  # type: ignore[return-value]
+
+
 def approve_task(task_id: str) -> dict:
     with connect() as conn:
         cur = conn.execute(

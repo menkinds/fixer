@@ -1,5 +1,21 @@
 # README_CLAUDE (/save)
 
+## 최신 작업 (작업 닫기·다시 열기, 2026-12-06)
+- 한 일: 작업 상세에 '완료'(done)·'종료'(closed) 버튼(Lucide `check`, `circle-x`)과 done/closed 작업용 '다시 열기'(`rotate-ccw`). 각각 confirm 한 번. 닫으면 목록의 '완료·종료'로 감. 상태가 done/closed가 아닌 모든 작업(new/held/failed/escalated/running 등)에 보임.
+- 실행 중(`running`)이면 경고 문구만 보이고 닫기는 허용. 라라 작업은 멈추지 않음(job_id·claimed_by 그대로).
+- 다시 열기: status `new`, dispatch_status·retry_count·next_attempt_at 비움. dispatcher가 job_id가 남아 있으면 다시 안 집으므로 job_id·claimed_by도 비움(내 판단). triage가 `now`가 아니면 인박스에서 대기.
+- 코드: `db.set_task_status`(done/closed는 done/closed가 아닌 곳에서만, new는 done/closed에서만, 아니면 409), UI `POST /{lane}/tasks/{id}/status`(form `status`), MCP `close_task(id, status done|closed|new, note?)`(update_task는 안 바꿈). 레인 권한은 `_task_for` 그대로(다른 레인 403). 도구 수 13→14.
+- 문서함: 닫기·다시 열기마다 `task_closed` 한 줄(actor owner/lucy/lara/motoko, 텔레그램 없음).
+- 바뀐 파일: `synology/app/{db,ui,mcp,icons}.py`, `templates/task.html`, `tests/{test_close_task.py(새),test_oauth.py(도구 수)}`. 새 env 없음. NAS 재빌드 필요.
+- 확인: 새 테스트 7개 통과. 전체 pytest 281 passed. 브라우저 렌더·confirm 창은 직접 못 봄.
+- 재현: `env -u PYTHONPATH python3 -m pytest -q -n 4`(느림, 몇 분).
+
+## 질문
+none
+
+---
+# 이전 기록
+
 ## 최신 작업 (메인 화면 공간 선택 블록 제거, 2026-12-06)
 - 한 일: 메인(`/`) 위쪽의 'FIXER' 제목, '공간을 고르세요…' 문구, 큰 파란 개인/회사 버튼 블록을 지움. 에이전트 섹션이 맨 위로 올라옴. 헤더(로고+아이콘)의 개인/회사 링크는 그대로.
 - 정리: 이 블록만 쓰던 CSS `.homebtns*`(base.html) 삭제. JS는 이 블록 전용이 없어 그대로.

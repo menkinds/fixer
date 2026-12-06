@@ -46,6 +46,9 @@ TOOLS = [
     ("create_task", "Create a task.", _schema({"lane": _LANE, **_TASK_FIELDS, "attachments": _ATT_IN}, ["lane", "title"])),
     ("update_task", "Edit a task. A lane change is not allowed.", _schema({"id": _S, **_TASK_FIELDS, "attachments": _ATT_IN,
                                                                  "remove_attachment_ids": {"type": "array", "items": _S}}, ["id"])),
+    ("close_task", "Close a task (status done or closed) or reopen it (status new, only from done/closed; clears dispatch state). "
+     "A running job is not stopped. Writes one 문서함 entry.",
+     _schema({"id": _S, "status": {"type": "string", "enum": list(db.CLOSE_TARGETS)}, "note": _S}, ["id", "status"])),
     ("get_attachment", "Get one attached image by id. Returns image content.", _schema({"id": _S}, ["id"])),
     ("approve_plan", "Approve the plan of a task. Valid when status is prep.", _schema({"id": _S}, ["id"])),
     ("claim_task", "The bot of the lane takes an eligible task, or confirms its claim.",
@@ -325,6 +328,21 @@ def call_tool(name: str, args: dict, lanes: tuple[str, ...]):
             attachments.store(args["id"], checked)
         tachikoma.kick()
         return _with_attachments(task) if (new or remove) else task
+    if name == "close_task":
+        _task_for(args, lanes)
+        status = args.get("status")
+        if status not in db.CLOSE_TARGETS:
+            raise ToolFail(400, "status must be done, closed or new")
+        try:
+            task, before = db.set_task_status(args["id"], status)
+        except db.TaskError as e:
+            raise ToolFail(e.code, e.message)
+        note = " ".join(str(args.get("note") or "").split())[:200]
+        events.record("task_closed", "info", actor=_actor(lanes), task_id=task["id"], repo=task["repo"],
+                      note=f"{'reopen' if status == 'new' else status}: {before} -> {task['status']}"
+                           + (f" · {note}" if note else ""), notify=False)
+        tachikoma.kick()
+        return task
     if name == "get_attachment":
         return _get_attachment(args, lanes)
     if name == "approve_plan":
