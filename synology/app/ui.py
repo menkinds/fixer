@@ -124,6 +124,11 @@ def _usage_view() -> dict | None:
     return usage.view(usage.latest())
 
 
+def _archive_order(rows: list[dict]) -> list[dict]:
+    """Newest answer first. Migrated rows have answered_at NULL, so fall back to created_at."""
+    return sorted(rows, key=lambda q: q.get("answered_at") or q.get("created_at") or "", reverse=True)
+
+
 @router.get("/questions", response_class=HTMLResponse)
 def questions_page(request: Request, to: str = "lucy"):
     """질문함 with two parts. lucy: questions from Lara, Lucy answers by MCP. owner: questions from Lucy, the owner answers here."""
@@ -132,8 +137,8 @@ def questions_page(request: Request, to: str = "lucy"):
     oq_open = db.list_owner_questions("open")
     return _page(request, "questions.html", lane=None, active="questions", to=to,
                  questions=db.list_questions("open"),
-                 archive=db.list_questions("answered") + db.list_questions("escalated"),
-                 owner_open=oq_open, owner_archive=db.list_owner_questions("answered"))
+                 archive=_archive_order(db.list_questions("answered") + db.list_questions("escalated")),
+                 owner_open=oq_open, owner_archive=_archive_order(db.list_owner_questions("answered")))
 
 
 @router.post("/questions/owner/{qid}/answer")
@@ -146,8 +151,8 @@ def owner_answer(request: Request, qid: str, answer: str = Form("")):
             raise HTTPException(status_code=404)
         return _page(request, "questions.html", status_code=e.code, lane=None, active="questions", to="owner",
                      questions=db.list_questions("open"),
-                     archive=db.list_questions("answered") + db.list_questions("escalated"),
-                     owner_open=db.list_owner_questions("open"), owner_archive=db.list_owner_questions("answered"),
+                     archive=_archive_order(db.list_questions("answered") + db.list_questions("escalated")),
+                     owner_open=db.list_owner_questions("open"), owner_archive=_archive_order(db.list_owner_questions("answered")),
                      error="답변이 비었거나 너무 길거나 이미 답한 질문입니다.")
     events.record("owner_answered", "ok", actor="owner", task_id=q["task_id"], repo=q["repo"], pr=q["pr"],
                   note=f"{q['title']}: {q['answer'][:150]}", notify=False)

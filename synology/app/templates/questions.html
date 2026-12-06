@@ -18,7 +18,7 @@
 </div>
 {% else %}<p class="muted">열린 질문이 없습니다.</p>{% endfor %}
 <details class="sec" id="sec-archive"><summary>{{ icon('archive') }} 보관함 ({{ archive|length }})</summary>
-{% for q in archive|sort(attribute='answered_at', reverse=True) %}
+{% for q in archive %}
 <div class="card">
   <p>{{ q.text }}</p>
   <p class="muted"><a href="/{{ q.lane }}/tasks/{{ q.task_id }}">{{ q.task_title }}</a>
@@ -42,13 +42,13 @@
 </div>
 {% else %}<p class="muted">열린 질문이 없습니다.</p>{% endfor %}
 <details class="sec" id="sec-owner-archive"><summary>{{ icon('archive') }} 보관함 ({{ owner_archive|length }})</summary>
-{% for q in owner_archive|sort(attribute='answered_at', reverse=True) %}
+{% for q in owner_archive %}
 <div class="card">
   <p><strong>{{ q.title }}</strong></p>
   {% if q.body %}<p style="white-space:pre-wrap">{{ q.body }}</p>{% endif %}
   <p class="muted">{% if q.task_id and q.lane %}<a href="/{{ q.lane }}/tasks/{{ q.task_id }}">{{ q.task_title }}</a> · {% endif %}질문 {{ q.created_at|kst }}</p>
-  <p><span class="badge">답변 완료</span> <span class="muted">{{ q.answered_at|kst }}</span></p>
-  <p class="answer">{{ icon('message-square') }} {{ q.answer }}</p>
+  <p><span class="badge">답변 완료</span>{% if q.answered_at %} <span class="muted">{{ q.answered_at|kst }}</span>{% endif %}</p>
+  {% if q.answer %}<p class="answer">{{ icon('message-square') }} {{ q.answer }}</p>{% endif %}
 </div>
 {% else %}<p class="muted">보관된 질문이 없습니다.</p>{% endfor %}
 </details>
