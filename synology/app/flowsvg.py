@@ -57,6 +57,13 @@ def agent_groups(state: dict) -> tuple[list[tuple], list[tuple]]:
     return personal, company
 
 
+def stub_cards(state: dict) -> list[tuple]:
+    """Agent nodes without a home card get a plain card (ident, label, role), so every clickable node opens something."""
+    have = {_ident(a["name"]) for a in state.get("agents", [])}
+    personal, company = agent_groups(state)
+    return [(i, l, r, g) for g, items in (("personal", personal), ("company", company)) for i, l, r in items if i not in have]
+
+
 def _icon(name: str, cx: float, cy: float, size: float, color: str = "#fff") -> str:
     s = size / 24
     return (f'<g transform="translate({cx - size / 2:g},{cy - size / 2:g}) scale({s:g})" fill="none" stroke="{color}" '
@@ -82,10 +89,17 @@ class _Svg:
                              f'begin="{i * .4:g}s" repeatCount="indefinite"><mpath href="#e{i}"/></animateMotion></circle>')
 
     def node(self, key: str, cx: float, cy: float, size: float, icon: str, label: str, tier: int, *,
-             title: str = "", kind: str = "", side: str = "", sub: str = "", accent: str = "") -> None:
+             title: str = "", kind: str = "", side: str = "", sub: str = "", accent: str = "",
+             agent: str = "") -> None:
         on = " on" if key in self.glow else ""
         acc = f" {accent}" if accent else ""
-        out = [f'<g class="node t{tier} {kind}{acc}{on}" data-node="{escape(key)}">']
+        if agent:  # clickable: opens the agent card (tap target at least 48 units wide)
+            out = [f'<g class="node t{tier} {kind}{acc}{on} clickable" data-node="{escape(key)}" data-agent="{escape(agent)}" '
+                   f'tabindex="0" role="button" aria-expanded="false" aria-label="{escape(label)} 카드 보기">']
+            hit = max(size, 48)
+            out.append(f'<rect class="hit" x="{cx - hit / 2:g}" y="{cy - hit / 2:g}" width="{hit}" height="{hit + 16}" fill="transparent"/>')
+        else:
+            out = [f'<g class="node t{tier} {kind}{acc}{on}" data-node="{escape(key)}">']
         if title:
             out.append(f"<title>{escape(title)}</title>")
         out.append(f'<rect class="sq" x="{cx - size / 2:g}" y="{cy - size / 2:g}" width="{size}" height="{size}" rx="{size // 3.2:g}" fill="url(#nf)"/>')
@@ -126,7 +140,7 @@ def _group(svg: _Svg, y: float, title: str, cls: str, items: list[tuple]) -> tup
     for i, (ident, label, role) in enumerate(items):
         r, c = divmod(i, 4)
         svg.node(ident, COLS[c], y + 34 + r * 74 + 24, 44, "bot", label, 3, title=f"{label} · {role}" if role else label,
-                 kind="agent", accent=cls)
+                 kind="agent", accent=cls, agent=ident)
     return y + h, y + h / 2
 
 
@@ -141,7 +155,7 @@ def _layout(state: dict, glow: set[str], subs: dict[str, str]) -> str:
     # tier 1: 대장
     c1 = 148
     svg.edge(f"M{CX},{c0 + 36} V{c1 - 32}", arrow=True)
-    svg.node("lucy", CX, c1, 64, "bot", "루시", 1, title="대장 · 검토, 머지, 질문 답변", side="l", sub="대장 · 검토", kind="lead")
+    svg.node("lucy", CX, c1, 64, "bot", "루시", 1, title="대장 · 검토, 머지, 질문 답변", side="l", sub="대장 · 검토", kind="lead", agent="lucy")
     svg.body.append(f'<g class="crown">{_icon("crown", CX + 26, c1 - 28, 16, "#ffd36b")}</g>')
     svg.tier_label(1, 104, 192)
     # tier 2: 운영 (FIXER with 타치코마 inside)
@@ -152,7 +166,7 @@ def _layout(state: dict, glow: set[str], subs: dict[str, str]) -> str:
     for key, cx, ic, label, ttl in (("tasks", COLS[0], "list-checks", "작업함", "작업함"), ("inbox", COLS[1], "circle-help", "질문함", "질문함"),
                                     ("docs", COLS[2], "scroll-text", "문서함", "문서함")):
         svg.node(key, cx, ny, 52, ic, label, 2, title=ttl, kind="ops")
-    svg.node("tachi", COLS[3], ny, 56, "signpost", "타치코마", 2, title="타치코마 · FIXER 안의 스케줄러(디스패처)", kind="dispatch")
+    svg.node("tachi", COLS[3], ny, 56, "signpost", "타치코마", 2, title="타치코마 · FIXER 안의 스케줄러(디스패처)", kind="dispatch", agent="tachikoma")
     for j, (a, b, tip) in enumerate((("라라 → 루시", "루시가 답할 질문", "라라 -> 루시"), ("루시 → 용진", "용진이 답할 질문", "루시 -> 용진"))):
         yy = fy + 104 + j * 20
         svg.body.append(f'<g class="chip"><title>{escape(tip)}</title><rect x="{LX + 14}" y="{yy:g}" width="92" height="16" rx="8"/>'

@@ -2,11 +2,13 @@
 {% block mainclass %}wide{% endblock %}
 {% block main %}
 <div class="fx">
-<h2>{{ icon('bot') }} 에이전트</h2>
+<section id="agent-panel" hidden aria-live="polite">
+<div class="aphead"><h2>{{ icon('bot') }} 에이전트</h2>
+<button type="button" class="apclose" id="agent-close" aria-label="닫기" title="닫기">{{ icon('x') }}</button></div>
 {% if st.agents_error %}<p class="muted agents-error" role="status">{{ icon('triangle-alert') }} {{ st.agents_error }}</p>{% endif %}
 <div class="gcards" id="agent-cards">
 {% for a in st.agents %}
-  <article class="gcard{{ ' on' if a.active }}" data-agent="{{ a.key }}">
+  <article class="gcard{{ ' on' if a.active }}" data-agent="{{ a.key }}" data-ident="{{ idents[a.key] }}" hidden>
     <div class="gh">
       <span class="gic{{ ' disp' if a.key == 'tachikoma' }}">{{ icon('signpost' if a.key == 'tachikoma' else 'bot') }}</span>
       <h3>{{ a.name }}</h3>
@@ -20,7 +22,15 @@
     </dl>
   </article>
 {% endfor %}
+{% for ident, label, role, grp in stubs %}
+  <article class="gcard stub" data-ident="{{ ident }}" hidden>
+    <div class="gh"><span class="gic">{{ icon('bot') }}</span><h4>{{ label }}</h4><span class="pill">{{ '회사' if grp == 'company' else '개인' }}</span></div>
+    <p class="prof">{{ role }}</p>
+    <dl><div><dt>상태</dt><dd>FIXER에 기록 없음</dd></div></dl>
+  </article>
+{% endfor %}
 </div>
+</section>
 
 <h2>{{ icon('activity') }} 작업 흐름</h2>
 <div class="flowwrap" id="flow">{{ flow_svg }}</div>
@@ -29,10 +39,26 @@
 <script>
 (function () {
   var cards = document.getElementById("agent-cards");
+  var panel = document.getElementById("agent-panel");
+  var shown = "";
+  function show(id) {
+    shown = id;
+    var any = false;
+    cards.querySelectorAll(".gcard").forEach(function (c) { var m = !!id && c.dataset.ident === id; c.hidden = !m; any = any || m; });
+    panel.hidden = !any; if (!any) shown = "";
+    document.querySelectorAll(".flowsvg .node.clickable").forEach(function (n) { n.setAttribute("aria-expanded", String(n.dataset.agent === shown)); n.classList.toggle("sel", n.dataset.agent === shown); });
+    if (shown) panel.scrollIntoView({block: "nearest", behavior: "smooth"});
+  }
+  document.getElementById("agent-close").addEventListener("click", function () { show(""); });
+  document.querySelectorAll(".flowsvg .node.clickable").forEach(function (n) {
+    function go() { show(shown === n.dataset.agent ? "" : n.dataset.agent); }
+    n.addEventListener("click", go);
+    n.addEventListener("keydown", function (e) { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(); } });
+  });
   function set(el, sel, text) { var n = el.querySelector(sel); if (n) n.textContent = text; }
   function apply(d) {
     var known = {};
-    cards.querySelectorAll(".gcard").forEach(function (c) { known[c.dataset.agent] = c; });
+    cards.querySelectorAll(".gcard:not(.stub)").forEach(function (c) { known[c.dataset.agent] = c; });
     var keys = d.agents.map(function (a) { return a.key; });
     if (keys.length !== Object.keys(known).length || keys.some(function (k) { return !known[k]; })) { location.reload(); return; }
     d.agents.forEach(function (a) {
