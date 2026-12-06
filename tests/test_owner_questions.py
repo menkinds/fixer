@@ -23,8 +23,8 @@ def test_ask_owner_creates_question_sends_one_telegram_line_and_shows_in_tab(cli
     page = client.get("/questions?to=owner").text
     assert "머지해도 될까요?" in page and f"/questions/owner/{q['id']}/answer" in page and "PR 확인 필요" in page
     # the other tab does not show it, and the tab counts show on both
-    assert "머지해도" not in client.get("/questions").text
-    assert "용진이 답할 질문 (1)" in client.get("/questions").text
+    assert "머지해도" not in client.get("/questions?to=lucy").text
+    assert "용용이 답할 질문 (1)" in client.get("/questions").text
     assert 'data-lucide="user-round-check"' in page
 
 

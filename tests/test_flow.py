@@ -385,7 +385,7 @@ def test_flow_diagram_tiers_and_nodes(client, env):
     for name in FIXED_NAMES + ["YongJin", "루시", "FIXER", "작업함", "질문함", "문서함", "타치코마", "GitHub 레포", "GitHub PR", "nas-runner"]:
         assert name in svg
     assert 'data-lucide' not in svg and "라라 -&gt; 루시" in svg and "루시 -&gt; 용진" in svg
-    assert "용진이 답할 질문" in svg and "루시가 답할 질문" in svg
+    assert "용용이 답할 질문" in svg and "루시가 답할 질문" in svg
     assert "[확인]" not in svg and "루시 웹훅" not in svg and "업스트림" not in svg
     assert 'data-node="repo"' in svg and 'data-node="tachi"' in svg
     # one personal and one company group, company agents only in the company group
@@ -468,3 +468,13 @@ def test_close_button_and_toggle_script(client, env):
 def test_company_lane_has_no_flow_or_personal_tasks(client, env):
     html = _main(client.get("/company").text)
     assert 'id="agent-panel"' not in html and "<svg class=\"flowsvg\"" not in html and "gcard" not in html
+
+
+def test_home_script_closes_modal_on_escape(client, env):
+    html = client.get("/").text
+    # One Escape handler only (the old inline-panel handler is gone).
+    assert html.count('e.key === "Escape"') == 1 and "panel.hidden" not in html
+    assert "if (modal.hidden) return;" in html
+    # Escape closes the modal and returns focus to the node that opened it.
+    assert "shown = id; opener = node || opener;" in html
+    assert "if (opener && document.contains(opener)) opener.focus();" in html

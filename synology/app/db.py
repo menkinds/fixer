@@ -169,7 +169,7 @@ def run_startup_migrations() -> dict:
         from . import events
 
         events.record("other", "info", actor="system", notify=False,
-                      note=f"[확인] 작업 {res['total']}건을 '용진이 답할 질문'으로 옮김"
+                      note=f"[확인] 작업 {res['total']}건을 '용용이 답할 질문'으로 옮김"
                            f" (열린 {res['opened']}건, 보관 {res['closed']}건)")
     return res
 
