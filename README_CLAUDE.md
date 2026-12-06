@@ -1,5 +1,18 @@
 # README_CLAUDE (/save)
 
+## 최신 작업 (질문함 두 꼭지: 루시가 답할 / 용진이 답할, 2026-12-06)
+- 한 일: `/questions`를 탭 두 개로 나눔. `?to=lucy`(기본, 기존 Lara 질문 + 보관함) / `?to=owner`(Lucy가 용진에게 남긴 질문, 답 입력 폼 + 보관함). 탭에 열린 질문 수 표시. 아이콘 Lucide `bot`, `user-round-check`(새).
+- 새 테이블 `owner_questions`(id, task_id?, repo, pr, title, body, status open|answered, answer, answered_at). 기존 `questions` 테이블은 안 건드림. `IF NOT EXISTS`라 NAS 재빌드만 하면 됨.
+- MCP `ask_owner(title, body?, task_id?, repo?, pr?)`: 두 레인 토큰(Lucy)만(라라 403). 텔레그램 한 줄(`events.record` 경유) + 문서함 기록(kind `ask_owner`). `list_questions`에 `to=lucy|owner` 추가(기본 lucy, 동작 그대로). `to=owner`는 Lucy 토큰만, status는 open|answered(escalated는 400), 답변 포함. 도구 수 12→13.
+- 용진 답변: `POST /questions/owner/{id}/answer`(form `answer`). 보관함으로 이동, 문서함에 `owner_answered` 기록(텔레그램 없음), Lucy 웹훅(`FIXER_LUCY_WEBHOOK_*`, job-end와 같은 URL·secret)에 `{"event":"owner_answered","question_id","title","task_id","repo","pr","answer","answered_at"}` POST. 웹훅이 꺼졌거나 실패해도 답은 저장됨. 이미 답한 질문은 409, 빈 답은 400.
+- 바뀐 파일: `synology/app/{schema.sql,db.py,mcp.py,ui.py,events.py,lucy_webhook.py,icons.py}`, `templates/{questions,base}.html`, `tests/{test_owner_questions.py(새),test_oauth.py}`. 새 env 없음.
+- 기존 '[확인]' 작업 제안(코드 안 바꿈, 삭제 안 함): (1) 두기를 권장. `escalate_question`(answer_question action=escalate)은 지금도 개인 레인 '[확인]' 작업을 만듦. (2) 이후 Lucy 루틴이 '[확인]' 작업 대신 `ask_owner`를 쓰게 프롬프트를 바꾸면 새 '[확인]'은 안 생김. (3) 이미 있는 '[확인]' 작업은 용진이 확인한 뒤 직접 닫거나, 원하면 `ask_owner`로 옮기고 원본을 닫음. 자동 이전·삭제는 용진 OK 후에만. `escalate`를 `ask_owner`로 바꿀지는 용진이 정할 일.
+- 안 한 것/미확인: 브라우저 렌더 확인 안 함(템플릿 렌더는 테스트로만). 루시 루틴 프롬프트 갱신은 루시 담당. 웹훅 수신 쪽(owner_answered 처리)은 루시 루틴 설정 필요.
+- 재현: `env -u PYTHONPATH python3 -m pytest -q -n 4 tests/test_owner_questions.py`.
+
+---
+# 이전 기록
+
 ## 최신 작업 (MCP list_tasks 잘림 수정, 2026-12-06)
 - 증상: 루시 토큰 `list_tasks`가 4개만 보임.
 - 원인 조사(코드 확인): 서버는 레인별 작업을 전부 돌려줌. 토큰 소유자·생성자·개수·상태 필터 없음(`db.list_tasks`는 lane만 조건). 가장 유력한 원인(추정): 각 행에 `sent_prompt`(base64 이미지 포함 가능, 최대 수 MB)와 긴 `body`가 들어가 응답이 매우 커져 MCP 클라이언트가 중간에서 자름. 실제 NAS 데이터로는 미확인.

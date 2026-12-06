@@ -69,6 +69,21 @@ CREATE TABLE IF NOT EXISTS questions (
 CREATE INDEX IF NOT EXISTS idx_questions_status ON questions (status, created_at);
 CREATE INDEX IF NOT EXISTS idx_questions_task ON questions (task_id);
 
+-- Questions that Lucy asks the owner (Yongjin) with ask_owner. The owner answers on the 질문함 page.
+CREATE TABLE IF NOT EXISTS owner_questions (
+    id          TEXT PRIMARY KEY,
+    task_id     TEXT REFERENCES tasks (id),
+    repo        TEXT,
+    pr          TEXT,
+    title       TEXT NOT NULL,
+    body        TEXT,
+    created_at  TEXT NOT NULL,
+    status      TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'answered')),
+    answer      TEXT,
+    answered_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_owner_questions_status ON owner_questions (status, created_at);
+
 -- OAuth connector. Tokens, codes, and requests are stored as SHA-256 hashes or random ids. No raw token.
 CREATE TABLE IF NOT EXISTS oauth_clients (
     client_id     TEXT PRIMARY KEY,

@@ -2,6 +2,12 @@
 {% block title %}질문함{% endblock %}
 {% block main %}
 <h1>{{ icon('circle-help') }} 질문함</h1>
+<nav class="qtabs" aria-label="질문 종류">
+  <a href="/questions?to=lucy" class="{{ 'on' if to == 'lucy' }}">{{ icon('bot') }} 루시가 답할 질문 ({{ questions|length }})</a>
+  <a href="/questions?to=owner" class="{{ 'on' if to == 'owner' }}">{{ icon('user-round-check') }} 용진이 답할 질문 ({{ owner_open|length }})</a>
+</nav>
+{% if error %}<p class="err">{{ icon('triangle-alert') }} {{ error }}</p>{% endif %}
+{% if to == 'lucy' %}
 <p class="muted">Lara가 작업을 멈추고 남긴 열린 질문입니다. 답변은 Lucy가 MCP로 합니다.</p>
 {% for q in questions %}
 <div class="card">
@@ -22,4 +28,29 @@
 </div>
 {% else %}<p class="muted">보관된 질문이 없습니다.</p>{% endfor %}
 </details>
+{% else %}
+<p class="muted">Lucy가 혼자 정할 수 없어 남긴 질문입니다(머지 OK, 권한·데이터 삭제, NAS 수동 작업 등). 답을 적으면 보관함으로 가고 Lucy에게 전달됩니다.</p>
+{% for q in owner_open %}
+<div class="card">
+  <p><strong>{{ q.title }}</strong></p>
+  {% if q.body %}<p style="white-space:pre-wrap">{{ q.body }}</p>{% endif %}
+  <p class="muted">{% if q.task_id %}{% if q.lane %}<a href="/{{ q.lane }}/tasks/{{ q.task_id }}">{{ q.task_title }}</a>{% else %}{{ q.task_id }}{% endif %} · {% endif %}{% if q.repo %}{{ q.repo }} · {% endif %}{% if q.pr %}{% if q.pr.startswith("https://") %}<a href="{{ q.pr }}" rel="noopener">{{ q.pr }}</a>{% else %}{{ q.pr }}{% endif %} · {% endif %}{{ q.created_at|kst }}</p>
+  <form method="post" action="/questions/owner/{{ q.id }}/answer">
+    <textarea name="answer" required maxlength="5000" placeholder="답변" aria-label="답변"></textarea>
+    <button type="submit">{{ icon('send') }} 답변 보내기</button>
+  </form>
+</div>
+{% else %}<p class="muted">열린 질문이 없습니다.</p>{% endfor %}
+<details class="sec" id="sec-owner-archive"><summary>{{ icon('archive') }} 보관함 ({{ owner_archive|length }})</summary>
+{% for q in owner_archive|sort(attribute='answered_at', reverse=True) %}
+<div class="card">
+  <p><strong>{{ q.title }}</strong></p>
+  {% if q.body %}<p style="white-space:pre-wrap">{{ q.body }}</p>{% endif %}
+  <p class="muted">{% if q.task_id and q.lane %}<a href="/{{ q.lane }}/tasks/{{ q.task_id }}">{{ q.task_title }}</a> · {% endif %}질문 {{ q.created_at|kst }}</p>
+  <p><span class="badge">답변 완료</span> <span class="muted">{{ q.answered_at|kst }}</span></p>
+  <p class="answer">{{ icon('message-square') }} {{ q.answer }}</p>
+</div>
+{% else %}<p class="muted">보관된 질문이 없습니다.</p>{% endfor %}
+</details>
+{% endif %}
 {% endblock %}
