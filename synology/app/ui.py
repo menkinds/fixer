@@ -126,9 +126,10 @@ def _usage_view() -> dict | None:
 
 @router.get("/questions", response_class=HTMLResponse)
 def questions_page(request: Request):
-    """Open questions from Lara, newest first. Read only. Lucy answers through MCP."""
+    """Open questions from Lara, plus an archive of closed ones with their answers. Read only."""
     return _page(request, "questions.html", lane=None, active="questions",
-                 questions=db.list_questions("open"))
+                 questions=db.list_questions("open"),
+                 archive=db.list_questions("answered") + db.list_questions("escalated"))
 
 
 @router.get("/events", response_class=HTMLResponse)
