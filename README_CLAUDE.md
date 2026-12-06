@@ -1,5 +1,18 @@
 # README_CLAUDE (/save)
 
+## 최신 작업 (훅 HTTP 400: 이미지 첨부 작업, 2026-12-06)
+- 원인(추정, 훅 쪽 로그는 못 봄): #29가 1 MiB까지 이미지를 base64로 프롬프트에 넣음. 643 KB JPEG → 약 860 KB 프롬프트가 훅에 가서 400. 그걸 재시도 3번 → `escalated`.
+- 고침: (1) 이미지는 먼저 긴 변 1280px·JPEG q80으로 줄이고, 안 되면 1024/800/640으로 더 줄임(`attachments.shrink_image`, Pillow). 기본 inline 한도 1 MiB → 60 KiB(`FIXER_ATTACHMENT_INLINE_MAX_BYTES`, .env.example 갱신). 그래도 크면 inline 안 하고 링크 + 짧은 안내문. 전체 프롬프트가 100 KB 넘으면 링크로 대체(`tachikoma._outgoing_prompt`). (2) 훅 4xx(408·429 제외)는 재시도 없이 바로 `escalated`(`db.release_failed_send(final=True)`). (3) dispatch_note에 요청 크기와 짧은 오류 본문 기록(URL·비밀값 제거). (4) 작업 상세·목록에 '상위 전달' 옆 한국어 사유(`ui.dispatch_reason`).
+- pyproject 의존성에 `pillow>=10` 추가(Dockerfile은 그대로, `pip install .`로 설치됨). NAS 재빌드 필요.
+- 바뀐 파일: `synology/app/{attachments,tachikoma,db,ui}.py`, `templates/{task,lane}.html`, `synology/.env.example`, `synology/pyproject.toml`, `tests/test_hook_attachment_limits.py`(새), `tests/test_mcp_dispatch.py`(403 노트 기대값).
+- 작업 9c8680c1…은 이미 escalated. 새 코드가 배포된 뒤 사람이 다시 보내야 함(자동 재시도 없음).
+
+## 질문
+none
+
+---
+# 이전 기록
+
 ## 최신 작업 (메인 화면 공간 선택 블록 제거, 2026-12-06)
 - 한 일: 메인(`/`) 위쪽의 'FIXER' 제목, '공간을 고르세요…' 문구, 큰 파란 개인/회사 버튼 블록을 지움. 에이전트 섹션이 맨 위로 올라옴. 헤더(로고+아이콘)의 개인/회사 링크는 그대로.
 - 정리: 이 블록만 쓰던 CSS `.homebtns*`(base.html) 삭제. JS는 이 블록 전용이 없어 그대로.

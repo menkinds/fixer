@@ -4,6 +4,7 @@
 <h1>{{ LANE_LABEL[lane] }} · 작업</h1>
 <p>상태: <span class="badge s-{{ task.status }}">{{ STATUS_LABEL[task.status] }}</span></p>
 <p>저장소: {% if task.repo %}<span class="badge">{{ task.repo }}</span>{% else %}<span class="muted">없음</span>{% endif %}</p>
+{% if dispatch_reason(task) %}<p class="err">{{ dispatch_reason(task) }}</p>{% endif %}
 {% if task.dispatch_status == 'waiting_limit' %}<p>{{ icon('clock') }} <span class="badge">한도 대기</span>{% if task.next_attempt_at %} 다음 시도: {{ task.next_attempt_at|kst }}{% endif %}</p>{% endif %}
 {% if task.created_at %}<p class="muted">{{ icon('clock') }} 작성 {{ task.created_at|kst }}{% if task.updated_at and task.updated_at != task.created_at %} · 수정 {{ task.updated_at|kst }}{% endif %}</p>{% endif %}
 {% if task.due %}<p>기한: {{ task.due|kst }}</p>{% endif %}
