@@ -1,5 +1,19 @@
 # README_CLAUDE (/save)
 
+## 최신 작업 (질문함 배지·탭 이름·탭 순서, 2026-12-06)
+- 한 일: (1) 헤더 질문함 아이콘(Lucide `circle-help`)에 빨간 배지(`.qbadge`). 열린 질문 수(루시 탭 + 용용이 탭), 9 넘으면 `9+`, 0이면 배지 없음. 모든 페이지 헤더에 보임. (2) 탭 '용진이 답할 질문' → '용용이 답할 질문', 안내문도 맞춤. (3) 탭 순서: 용용이(왼쪽) · 루시(오른쪽). `/questions` 기본 탭 = owner(용용이). 잘못된 `to` 값도 owner.
+- 분리 규칙(내 판단): 회사 화면 `/company/*`는 회사 질문만 센다. 개인 화면은 개인 + 작업에 안 묶인 질문. 레인 없는 페이지(홈·질문함·문서함)는 전체(질문함 목록과 같은 수).
+- 코드: `ui.open_question_badge(lane)`(Jinja 전역), `templates/base.html` 헤더, `templates/questions.html`.
+- 바뀐 파일: `synology/app/ui.py`, `templates/{base,questions}.html`, `tests/test_question_badge.py`(새), `tests/test_owner_questions.py`·`tests/test_questions.py`(탭 이름·기본 탭 기대값).
+- 테스트: `env -u PYTHONPATH python3 -m pytest -q -n 4`. 배지 보임/숨김·숫자·9+·탭 이름·순서·기본 탭 확인.
+- 남은 일: 400px·데스크톱 눈으로 확인(브라우저 없음). 홈 도표의 '용진이 답할 질문' 문구(flowsvg·home.html)는 요청 범위 밖이라 그대로 둠. 다른 PR(질문 라우팅)과 같은 파일이 겹치면 main 병합 필요(이 환경에서 열린 PR 목록은 못 봄; origin/main은 #48 그대로였음).
+
+## 질문
+none
+
+---
+# 이전 기록
+
 ## 최신 작업 (홈 에이전트 카드 숨김 + 도표 노드로 열기, 2026-12-06)
 - 한 일: 홈(`/`)의 에이전트 섹션(`#agent-panel`)을 기본 숨김(`hidden`)으로 바꿈. 작업 흐름 도표에서 에이전트 노드(개인/회사 그룹의 모든 에이전트 + 루시 + 타치코마)를 누르면 도표 위에 그 에이전트 카드가 보임. 다른 노드 → 카드 교체, 같은 노드 다시 누르기 또는 닫기 버튼(Lucide `x`) → 숨김.
 - 키보드: 노드는 `tabindex=0 role=button aria-expanded`, Enter/Space로 토글. 눌림 영역은 투명 `rect.hit`(폭 ≥ 48).

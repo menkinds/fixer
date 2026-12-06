@@ -78,6 +78,24 @@ def dispatch_reason(task: dict) -> str:
 
 templates.env.globals.update(dispatch_reason=dispatch_reason)
 
+
+def open_question_badge(lane: str | None) -> str:
+    """Header badge text: open questions of both tabs. "" = none. "9+" above 9.
+    Company view counts company questions only. Personal view counts personal and unlinked ones.
+    Pages with no lane count all."""
+    def keep(q: dict) -> bool:
+        if lane == "company":
+            return q.get("lane") == "company"
+        if lane == "personal":
+            return q.get("lane") != "company"
+        return True
+
+    n = sum(1 for q in db.list_questions("open") if keep(q)) + sum(1 for q in db.list_owner_questions("open") if keep(q))
+    return "" if n <= 0 else ("9+" if n > 9 else str(n))
+
+
+templates.env.globals.update(open_question_badge=open_question_badge)
+
 router = APIRouter()
 
 
@@ -154,10 +172,10 @@ def _archive_order(rows: list[dict]) -> list[dict]:
 
 
 @router.get("/questions", response_class=HTMLResponse)
-def questions_page(request: Request, to: str = "lucy"):
+def questions_page(request: Request, to: str = "owner"):
     """질문함 with two parts. lucy: questions from Lara, Lucy answers by MCP. owner: questions from Lucy, the owner answers here."""
     if to not in ("lucy", "owner"):
-        to = "lucy"
+        to = "owner"
     oq_open = db.list_owner_questions("open")
     return _page(request, "questions.html", lane=None, active="questions", to=to,
                  questions=db.list_questions("open"),
