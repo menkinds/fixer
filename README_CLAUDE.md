@@ -1,5 +1,11 @@
 # README_CLAUDE (/save)
 
+## 최신 작업 (PR #54 충돌 해결 2차: main 병합, 2026-12-07)
+- 충돌 파일 1개: `README_CLAUDE.md`만(가설 맞음). 원인: PR #52(f9fc829, 다시 보내기)가 main에 들어왔고 양쪽이 맨 위에 새 항목을 추가함. 코드 파일(`db.py`, `mcp.py`, `task.html`, `ui.py`, 테스트)은 자동 병합됨.
+- 해결: README는 양쪽 항목 모두 유지, 최신이 위. 모달 코드와 `resend_task`·다시 보내기 버튼 모두 유지.
+- 확인: 전체 pytest 343개 통과(`-n 4`, 약 7분).
+- 푸시: runner가 함. 이 세션의 작업 브랜치는 claude/hook-20261206-161941-b3d71f(시작 때 c1b7cc6).
+
 ## 최신 작업 (PR #54 충돌 해결: main 병합, 2026-12-07)
 - 충돌 파일 2개: `README_CLAUDE.md`, `synology/app/templates/home.html`. 원인: main에 PR #53(Esc로 카드 닫기, 2609a67)과 #55가 들어왔고, 이 브랜치는 같은 스크립트를 모달로 바꿨음.
 - 해결: `home.html`은 모달 코드(`show(id,node)`/`hide()`, opener 포커스 복귀)를 유지. #53의 인라인 패널용 Esc 핸들러와 `#agent-panel` 코드는 뺌(모달 keydown 핸들러 하나만 남음). README는 양쪽 항목 모두 유지, 최신이 위.
@@ -20,7 +26,20 @@
 - 카드의 '레인 배지': 실제 에이전트 카드는 활성/대기 배지만 있고 개인/회사 배지는 stub 카드에만 있음. '내용 그대로' 요구에 따라 바꾸지 않음.
 
 ---
+
 # 이전 기록
+## 최신 작업 (PR #52 충돌 해결: main 병합, 2026-12-07)
+- 한 일: origin/main(df65220)을 병합(rebase·force 아님). 충돌 파일 2개: `README_CLAUDE.md`(다시 보내기·PR #50 기록 둘 다 유지), `tests/test_oauth.py`(도구 수 단언 2곳을 main의 숫자 16 대신 `len(mcp.TOOLS)`로 유지). db/mcp/ui.py는 자동 병합. 기능 동작은 바꾸지 않음.
+- 판단: 작업 브랜치는 claude/hook-20261206-155756-4fc23d(PR 브랜치 145123-57d5e2와 같은 커밋 fd2f0e3에서 시작). push는 runner가 하므로 직접 push 안 함. PR #52 브랜치로의 반영은 runner 확인 필요(미확인).
+- 확인: 전체 pytest 343개 통과.
+- 재현: `git merge origin/main` → 위 2개 충돌. 테스트 `env -u PYTHONPATH python3 -m pytest -q -n 4`.
+
+## 이전 작업 (다시 보내기, 2026-12-06)
+- 한 일: 작업 상세에 '다시 보내기'(Lucide `send`, confirm 한 번)와 MCP `resend_task(id)`. 둘 다 `db.resend_task` 한 함수를 씀. status `escalated`/`failed` 이거나 dispatch_status `failed`일 때만(running·queued·done·closed는 409). 리셋: status `new`, triage 비면 `now`, dispatch_status·retry_count·next_attempt_at·dispatch_note·job_id(+claimed_by) 비움. 제목·본문·prompt·repo·base·timeout·첨부는 그대로. 훅은 직접 안 부르고 `tachikoma.kick()`만.
+- 문서함: 보낼 때마다 kind `other`, note `다시 보내기: 이전상태 -> new · 제목` 한 줄(UI actor owner, MCP actor는 토큰). 레인 권한은 `_task_for` 그대로. UI는 `POST /{lane}/tasks/{id}/resend`.
+- 판단: triage가 `later`/`prep`이어도 `now`가 아니면 그대로 두는 대신 status를 `new`로 하므로 triage가 `later`면 dispatcher가 안 집음(필요 시 triage 수정).
+- 바뀐 파일: `synology/app/{db,ui,mcp}.py`, `templates/task.html`, `tests/{test_resend_task.py(새),test_oauth.py}`(도구 수 `len(mcp.TOOLS)`=15).
+- 확인: 전체 pytest 322개 통과. 브라우저 확인은 못 함. 새 env 없음, 재빌드 필요. 작업 9c8680c1은 배포 후 이 버튼으로 다시 보내면 됨.
 
 ## 최신 작업 (PR #50 충돌 해결: main 병합, 2026-12-07)
 - 충돌 파일 4개: `README_CLAUDE.md`, `synology/app/ui.py`, `templates/questions.html`, `tests/test_questions.py`. 원인: 쪽 나누기(#49)·루시 질문함 통합(#51)이 같은 질문함 코드를 바꿈(가설 맞음).
@@ -29,6 +48,7 @@
 - 테스트 수정: `tests/test_questions.py` 보관함 URL에 `to=lucy` 추가(기본 탭이 owner라서). 새 테스트: `test_paging.py::test_question_pager_keeps_tab_and_badge_matches_list`(쪽 링크가 `to` 유지, 배지 9+ = 목록 101개).
 - 테스트 수정 추가: 기본 탭이 owner라서 `tests/test_ask_lucy.py`의 루시 탭 URL에 `to=lucy` 추가, `test_question_badge.py`는 루시 탭 안내문을 main 문구('모든 에이전트가 루시에게 남긴')로 맞춤.
 - 확인: 전체 pytest 336개 통과(`-n 4`, 약 7분). 병합 직후 첫 실행은 4개 실패(위 기본 탭·문구 기대값) → 수정 후 통과. 브라우저 눈 확인 안 함(미확인).
+- 확인: 전체 pytest 343개 통과.
 - 재현: `git merge origin/main` 후 위 4개 파일 충돌, `env -u PYTHONPATH python3 -m pytest -q -n 4`.
 
 ## 질문

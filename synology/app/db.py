@@ -502,6 +502,36 @@ def set_task_status(task_id: str, target: str) -> tuple[dict, str]:
     return get_task(task_id), before  # type: ignore[return-value]
 
 
+RESEND_BLOCKED = ("running", "queued", "done", "closed")
+
+
+def can_resend(task: dict) -> bool:
+    """Send again is for a task whose dispatch gave up: escalated or failed, or dispatch_status failed."""
+    if task["status"] in RESEND_BLOCKED:
+        return False
+    return task["status"] in ("escalated", "failed") or task["dispatch_status"] == "failed"
+
+
+def resend_task(task_id: str) -> tuple[dict, str]:
+    """Reset the dispatch state so the dispatcher sends the task again. Return (task, previous status).
+
+    Status goes to `new` and an empty triage becomes `now`, so the task is eligible again.
+    Title, body, prompt, repo, base, timeout and attachments stay. The hook is not called here.
+    """
+    with immediate() as conn:
+        r = conn.execute("SELECT status, dispatch_status, triage FROM tasks WHERE id = ?", (task_id,)).fetchone()
+        if r is None:
+            raise TaskError("task not found", 404)
+        if not can_resend(dict(r)):
+            raise TaskError("send again is valid only for escalated or failed tasks "
+                            "(not running, queued, done or closed)", 409)
+        conn.execute(
+            "UPDATE tasks SET status = 'new', triage = COALESCE(NULLIF(triage, ''), 'now'), dispatch_status = NULL,"
+            " retry_count = 0, next_attempt_at = NULL, dispatch_note = NULL, job_id = NULL, claimed_by = NULL,"
+            " updated_at = ? WHERE id = ?", (_now(), task_id))
+    return get_task(task_id), r["status"]  # type: ignore[return-value]
+
+
 def approve_task(task_id: str) -> dict:
     with connect() as conn:
         cur = conn.execute(

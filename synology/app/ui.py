@@ -356,3 +356,18 @@ def change_status(request: Request, lane: str, task_id: str, status: str = Form(
                   note=f"{_CLOSE_NOTE[status]}: {before} -> {new['status']} · {new['title']}", notify=False)
     tachikoma.kick()
     return RedirectResponse(f"/{lane}", status_code=303)
+
+
+@router.post("/{lane}/tasks/{task_id}/resend")
+def resend(request: Request, lane: str, task_id: str):
+    """Owner sends a failed or escalated task again. The dispatcher does the actual send."""
+    _lane(lane)
+    task = _task(lane, task_id)
+    try:
+        new, before = db.resend_task(task_id)
+    except db.TaskError as e:
+        return _task_page(request, lane, task, e.message, e.code)
+    events.record("other", "info", actor="owner", task_id=task_id, repo=new["repo"],
+                  note=f"다시 보내기: {before} -> {new['status']} · {new['title']}", notify=False)
+    tachikoma.kick()
+    return RedirectResponse(f"/{lane}/tasks/{task_id}", status_code=303)
