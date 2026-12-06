@@ -69,16 +69,24 @@ def last_reported_at(actor: str = "lucy") -> str | None:
     return r[0] if r else None
 
 
-def list_events(task_id: str | None = None, limit: int = 300) -> list[dict]:
+def list_events(task_id: str | None = None, limit: int = 300, offset: int = 0) -> list[dict]:
+    """Newest first. SQL slices with LIMIT/OFFSET."""
+    where, args = ("WHERE e.task_id = ?", [task_id]) if task_id else ("", [])
     conn = db.connect()
     try:
-        if task_id:
-            rows = conn.execute("SELECT e.*, t.title AS task_title, t.lane AS task_lane FROM events e"
-                                " LEFT JOIN tasks t ON t.id = e.task_id WHERE e.task_id = ? ORDER BY e.id DESC LIMIT ?",
-                                (task_id, limit)).fetchall()
-        else:
-            rows = conn.execute("SELECT e.*, t.title AS task_title, t.lane AS task_lane FROM events e"
-                                " LEFT JOIN tasks t ON t.id = e.task_id ORDER BY e.id DESC LIMIT ?", (limit,)).fetchall()
+        rows = conn.execute("SELECT e.*, t.title AS task_title, t.lane AS task_lane FROM events e"
+                            f" LEFT JOIN tasks t ON t.id = e.task_id {where} ORDER BY e.id DESC LIMIT ? OFFSET ?",
+                            (*args, limit, offset)).fetchall()
     finally:
         conn.close()
     return [dict(r) for r in rows]
+
+
+def count_events(task_id: str | None = None) -> int:
+    conn = db.connect()
+    try:
+        if task_id:
+            return conn.execute("SELECT COUNT(*) FROM events WHERE task_id = ?", (task_id,)).fetchone()[0]
+        return conn.execute("SELECT COUNT(*) FROM events").fetchone()[0]
+    finally:
+        conn.close()

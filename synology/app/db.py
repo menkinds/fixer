@@ -365,6 +365,38 @@ def list_tasks(lane: str) -> list[dict]:
     return [_row(r) for r in rows]
 
 
+def page_tasks(lane: str, statuses: tuple[str, ...] | None, exclude: tuple[str, ...] = (), triage: str = "",
+               page=1) -> tuple[list[dict], dict]:
+    """One page of a lane list, newest first. `statuses` keeps only those; `exclude` drops those.
+    `triage` is "" (all), "none" (no triage), or a triage value. Return (rows, page info)."""
+    from . import paging
+
+    if lane not in LANES:
+        raise TaskError("lane must be personal or company", 400)
+    where, args = ["lane = ?"], [lane]
+    if statuses is not None:
+        where.append("status IN (%s)" % ",".join("?" * len(statuses)))
+        args += list(statuses)
+    if exclude:
+        where.append("status NOT IN (%s)" % ",".join("?" * len(exclude)))
+        args += list(exclude)
+    if triage == "none":
+        where.append("(triage IS NULL OR triage = '')")
+    elif triage:
+        where.append("triage = ?")
+        args.append(triage)
+    cond = " AND ".join(where)
+    conn = connect()
+    try:
+        total = conn.execute(f"SELECT COUNT(*) FROM tasks WHERE {cond}", args).fetchone()[0]
+        pg, pages, offset = paging.clamp(page, total)
+        rows = conn.execute(f"SELECT * FROM tasks WHERE {cond} ORDER BY created_at DESC, rowid DESC LIMIT ? OFFSET ?",
+                            (*args, paging.PAGE_SIZE, offset)).fetchall()
+    finally:
+        conn.close()
+    return [_row(r) for r in rows], {"page": pg, "pages": pages, "total": total}
+
+
 def update_task(task_id: str, fields: dict) -> dict:
     """Edit title, body, triage, repo, prompt. `fields` holds only keys the caller sent."""
     task = get_task(task_id)
@@ -717,6 +749,59 @@ def list_questions(status: str | None = "open", lanes: tuple[str, ...] = LANES) 
     finally:
         conn.close()
     return [_question(r) for r in rows if r["lane"] in lanes]
+
+
+def page_questions(statuses: tuple[str, ...], page=1) -> tuple[list[dict], int]:
+    """One page of questions (both lanes). Open: newest created first. Others: newest answer first.
+    Return (rows, total). The page is clamped by the caller through `page_info`."""
+    from . import paging
+
+    marks = ",".join("?" * len(statuses))
+    conn = connect()
+    try:
+        total = conn.execute(f"SELECT COUNT(*) FROM questions q JOIN tasks t ON t.id = q.task_id"
+                             f" WHERE q.status IN ({marks}) AND t.lane IN ('personal','company')", statuses).fetchone()[0]
+        _, _, offset = paging.clamp(page, total)
+        rows = conn.execute(_Q_SELECT + f" WHERE q.status IN ({marks}) AND t.lane IN ('personal','company')"
+                            " ORDER BY COALESCE(q.answered_at, q.created_at) DESC, q.rowid DESC LIMIT ? OFFSET ?",
+                            (*statuses, paging.PAGE_SIZE, offset)).fetchall()
+    finally:
+        conn.close()
+    return [_question(r) for r in rows], total
+
+
+def count_questions(statuses: tuple[str, ...]) -> int:
+    marks = ",".join("?" * len(statuses))
+    conn = connect()
+    try:
+        return conn.execute(f"SELECT COUNT(*) FROM questions WHERE status IN ({marks})", statuses).fetchone()[0]
+    finally:
+        conn.close()
+
+
+def count_owner_questions(statuses: tuple[str, ...]) -> int:
+    marks = ",".join("?" * len(statuses))
+    conn = connect()
+    try:
+        return conn.execute(f"SELECT COUNT(*) FROM owner_questions WHERE status IN ({marks})", statuses).fetchone()[0]
+    finally:
+        conn.close()
+
+
+def page_owner_questions(statuses: tuple[str, ...], page=1) -> tuple[list[dict], int]:
+    from . import paging
+
+    marks = ",".join("?" * len(statuses))
+    conn = connect()
+    try:
+        total = conn.execute(f"SELECT COUNT(*) FROM owner_questions WHERE status IN ({marks})", statuses).fetchone()[0]
+        _, _, offset = paging.clamp(page, total)
+        rows = conn.execute(_OQ_SELECT + f" WHERE q.status IN ({marks})"
+                            " ORDER BY COALESCE(q.answered_at, q.created_at) DESC, q.rowid DESC LIMIT ? OFFSET ?",
+                            (*statuses, paging.PAGE_SIZE, offset)).fetchall()
+    finally:
+        conn.close()
+    return [_owner_q(r) for r in rows], total
 
 
 def get_question(question_id: str) -> dict | None:
