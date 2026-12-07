@@ -30,6 +30,8 @@ class Fake:
         mp.setattr(github, "pr_diff", lambda r, n: self.diff)
         mp.setattr(github, "check_runs", lambda r, sha: list(self.runs.get(sha, [])))
         mp.setattr(github, "merge_pr", self.merge)
+        self.repos: list[str] = []
+        mp.setattr(github, "list_repos", lambda: list(self.repos))
         mp.setattr(nas_runner, "start", lambda name: self.deploys.append(name) or "run1")
         mp.setattr(nas_runner, "status", lambda rid: self.deploy_state)
         mp.setattr(lucy_webhook, "notify", lambda task, job_id, summary, **kw: self.wakes.append(
@@ -276,3 +278,52 @@ def test_diff_helpers():
     assert not automerge.test_summary_ok("5 passed, 1 failed")
     assert not automerge.test_summary_ok("")
     assert automerge.risky_file("app/oauth.py") and automerge.risky_file("app/x.py") is None
+
+
+def test_repo_page_lists_github_repos(client, fake):
+    fake.repos = ["menkinds/hotdog", "menkinds/pantry"]
+    page = client.get("/repos").text
+    assert "menkinds/hotdog" in page and "menkinds/pantry" in page and "menkinds/fixer" in page
+
+
+def test_list_repos_skips_archived_caches_and_keeps_last_good(monkeypatch):
+    calls = []
+
+    def req(method, path, *a, **k):
+        calls.append(path)
+        if len(calls) > 1:
+            raise github.GitHubError("GitHub HTTP 500", 500)
+        return [{"full_name": "menkinds/a"}, {"full_name": "menkinds/old", "archived": True}]
+
+    monkeypatch.setenv("FIXER_GITHUB_TOKEN", "fake-gh")
+    monkeypatch.setattr(github, "_request", req)
+    monkeypatch.setattr(github, "_repo_cache", (0.0, []))
+    assert github.list_repos() == ["menkinds/a"]
+    assert github.list_repos() == ["menkinds/a"] and len(calls) == 1  # cached
+    monkeypatch.setattr(github, "_repo_cache", (-1e9, ["menkinds/a"]))  # expired
+    assert github.list_repos() == ["menkinds/a"] and len(calls) == 2  # error keeps the last good list
+    monkeypatch.setenv("FIXER_GITHUB_TOKEN", "")
+    assert github.list_repos() == []
+
+
+def test_check_runs_falls_back_to_actions_runs_on_403(monkeypatch):
+    paths = []
+
+    def req(method, path, *a, **k):
+        paths.append(path)
+        if "/check-runs" in path:
+            raise github.GitHubError("GitHub HTTP 403", 403)
+        return {"workflow_runs": [{"name": "test", "status": "completed", "conclusion": "success"}]}
+
+    monkeypatch.setattr(github, "_request", req)
+    assert github.check_runs("menkinds/x", "abc") == GREEN
+    assert paths[1] == "/repos/menkinds/x/actions/runs?head_sha=abc&per_page=100&page=1"
+
+
+def test_check_runs_other_errors_still_raise(monkeypatch):
+    def req(method, path, *a, **k):
+        raise github.GitHubError("GitHub HTTP 404", 404)
+
+    monkeypatch.setattr(github, "_request", req)
+    with pytest.raises(github.GitHubError):
+        github.check_runs("menkinds/x", "abc")

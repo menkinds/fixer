@@ -251,7 +251,7 @@ def _fallback_loop() -> None:
 
 def _start_fallback() -> None:
     global _fallback_thread
-    if question_route.hermes_config() is None or (_fallback_thread and _fallback_thread.is_alive()):
+    if not question_route.first_responder_on() or (_fallback_thread and _fallback_thread.is_alive()):
         return
     _fallback_thread = threading.Thread(target=_fallback_loop, name="hermes-fallback", daemon=True)
     _fallback_thread.start()

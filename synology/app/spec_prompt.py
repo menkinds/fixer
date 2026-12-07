@@ -148,31 +148,33 @@ def _llm_endpoint(url: str) -> str:
     return url if url.endswith("/chat/completions") else url + "/v1/chat/completions"
 
 
+def chat(url: str, key: str, model: str, system: str, user: str, timeout: float = LLM_TIMEOUT) -> str:
+    """One OpenAI-compatible chat call. Return the answer text. Raise on any error."""
+    body: dict = {"messages": [{"role": "system", "content": system}, {"role": "user", "content": user}]}
+    if model:
+        body["model"] = model
+    headers = {"Content-Type": "application/json", "User-Agent": "fixer-tachikoma/0.3"}
+    if key:
+        headers["Authorization"] = f"Bearer {key}"
+    req = urllib.request.Request(_llm_endpoint(url), data=json.dumps(body).encode(), headers=headers, method="POST")
+    with urllib.request.urlopen(req, timeout=timeout) as resp:  # noqa: S310 - URL comes from .env
+        if resp.status != 200:
+            raise ValueError("status")
+        data = json.loads(resp.read(1 << 20))
+    content = data["choices"][0]["message"]["content"]
+    if not isinstance(content, str) or not content.strip():
+        raise ValueError("empty")
+    return content.strip()
+
+
 def llm_expand(filled: str) -> str | None:
     """Ask the optional LLM to expand the spec. Return None when it is off or fails. Never raise."""
     url = os.environ.get("FIXER_SPEC_LLM_URL", "").strip()
     if not url:
         return None
     try:
-        body: dict = {"messages": [{"role": "system", "content": _LLM_SYSTEM},
-                                   {"role": "user", "content": _LLM_ASK + _scrub(filled)}]}
-        model = os.environ.get("FIXER_SPEC_LLM_MODEL", "").strip()
-        if model:
-            body["model"] = model
-        headers = {"Content-Type": "application/json", "User-Agent": "fixer-tachikoma/0.3"}
-        key = os.environ.get("FIXER_SPEC_LLM_KEY", "").strip()
-        if key:
-            headers["Authorization"] = f"Bearer {key}"
-        req = urllib.request.Request(_llm_endpoint(url), data=json.dumps(body).encode(), headers=headers,
-                                     method="POST")
-        with urllib.request.urlopen(req, timeout=LLM_TIMEOUT) as resp:  # noqa: S310 - URL comes from .env
-            if resp.status != 200:
-                raise ValueError("status")
-            data = json.loads(resp.read(1 << 20))
-        content = data["choices"][0]["message"]["content"]
-        if not isinstance(content, str) or not content.strip():
-            raise ValueError("empty")
-        return content.strip()
+        return chat(url, os.environ.get("FIXER_SPEC_LLM_KEY", "").strip(),
+                    os.environ.get("FIXER_SPEC_LLM_MODEL", "").strip(), _LLM_SYSTEM, _LLM_ASK + _scrub(filled))
     except Exception as e:  # noqa: BLE001 - any LLM error falls back to the filled template
         log.warning("spec llm failed: %s", type(e).__name__)
         return None
