@@ -1,5 +1,11 @@
 # README_CLAUDE (/save)
 
+## 최신 작업 (인박스 "대기중" 딱지, 2026-12-07)
+- 한 일: 개인/회사 인박스 카드(`templates/lane.html`)에 `dispatch_status == 'waiting_repo'`(같은 저장소의 다른 작업·열린 PR 때문에 대기)이면 시계 아이콘 "대기중" 딱지(`data-waiting-repo`) 표시. 딱지에 마우스를 올리면 사유(dispatch_note).
+- 바뀐 파일: `synology/app/templates/lane.html`, `tests/test_automerge.py`(새 테스트 1개).
+- 확인: test_automerge 32개 통과. 전체 pytest 431개 통과(`-n 8`).
+- 미확인: 실제 브라우저 렌더링. 한도 대기(waiting_limit) 딱지는 기존 그대로.
+
 ## 최신 작업 (토큰 사용추이 대시보드 `/usage`, 2026-12-07)
 - 한 일: 헤더 chart-line 아이콘(라벨 "추이") → `/usage`. 이미 쌓이던 `usage_samples`(라라 5시간·주간 한도 %)를 기간(`?range=1|7|30`, 기본 7, 잘못된 값은 7)별로 서버에서 SVG 선 그래프로 그림. 현재값·리셋, 날짜별(KST) 최고치 표, 루시 자기 보고(`agent_usage`) 한 줄. 표본이 없으면 빈 안내(`data-empty`).
 - 새 코드: `usage.series/chart_points/daily_peaks`, `ui.usage_page`, `templates/usage.html`, 아이콘 `chart-line`. DB·env·인증 변경 없음(다른 페이지처럼 UI 인증 그대로).

@@ -335,3 +335,16 @@ def test_multi_repo_task_is_never_auto_merged(client, fake):
     automerge.on_job_end(db.get_task(task["id"]), "done", summary, summary)
     assert fake.merged == []
     assert [(w["event_type"], w["rules"]) for w in fake.wakes] == [("needs_review", ["multi_repo"])]
+
+
+def test_lane_inbox_shows_waiting_badge(client, env, hook, monkeypatch, fake):  # noqa: F811
+    monkeypatch.setenv("FIXER_DISPATCH", "1")
+    monkeypatch.setenv("FIXER_MAX_CONCURRENT", "3")
+    a = make(client, repo="menkinds/fixer")
+    b = make(client, repo="menkinds/fixer")
+    tachikoma.run_pass()
+    waiting = b if row(env, a)["status"] == "running" else a
+    assert row(env, waiting)["dispatch_status"] == "waiting_repo"
+    html = client.get("/personal").text
+    assert html.count("data-waiting-repo") == 1 and "대기중" in html
+    assert "같은 저장소" in html
