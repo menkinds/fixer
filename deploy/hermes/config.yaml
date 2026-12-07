@@ -49,12 +49,14 @@ mcp_servers:
       resources: false
 
 # Webhook from FIXER. FIXER signs each event with the generic scheme (X-Webhook-Signature-V2).
-# FIXER_HERMES_WEBHOOK_URL in the FIXER .env is http://localhost:8644/webhooks/fixer
+# FIXER_HERMES_WEBHOOK_URL in the FIXER .env is http://127.0.0.1:8644/webhooks/fixer
 platforms:
   webhook:
     enabled: true
     extra:
       port: 8644
+      # Loopback only: Hermes runs on the host network, and only FIXER on this NAS sends to this port.
+      host: 127.0.0.1
       routes:
         fixer:
           secret: "${FIXER_HERMES_WEBHOOK_SECRET}"

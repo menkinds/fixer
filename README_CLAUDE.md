@@ -1,5 +1,10 @@
 # README_CLAUDE (/save)
 
+## 최신 작업 (Hermes 키트를 호스트 네트워크로, 2026-12-07)
+- 문제: FreeLLMAPI(`HOST=127.0.0.1`, host 네트워크)와 FIXER(`FIXER_BIND_HOST=127.0.0.1:8830`)가 NAS 루프백에서만 들어서, 브리지 컨테이너인 Hermes는 host-gateway(#66)로도 둘 다 못 닿음.
+- 고침: `deploy/hermes/docker-compose.yml` `network_mode: host`(extra_hosts·ports 뺌), `config.yaml` 웹훅 `host: 127.0.0.1`(Hermes 문서의 adapter 설정 `host`), .env.example·README URL을 `127.0.0.1:3001/v1`, `127.0.0.1:8830`, `127.0.0.1:8644`로.
+- 확인 못 함: Hermes 웹훅 기본 바인드 주소(문서에 없음). 다른 PC에서 8644가 열리면 DSM 방화벽으로 막기(README).
+
 ## 최신 작업 (Hermes 없이 FreeLLMAPI 직접 연결, 2026-12-07)
 - 한 일: `FIXER_QUESTION_ROUTE=llm` 추가. FIXER가 개인 질문마다 `FIXER_QA_LLM_URL`(NAS FreeLLMAPI `http://127.0.0.1:3001`, FIXER는 host 네트워크)을 한 번 부름. 질문 + 작업 사실(비밀값 지움)을 보내고 JSON `{action: answer|escalate, text, reason}`만 받음.
   - answer → `db.answer_from_first_responder`로 닫음(답 앞 `(무료 LLM) `, 이벤트 actor `llm`). 아직 route_to='hermes'일 때만 닫아서 늦은 답이 루시 질문을 건드리지 않음.
