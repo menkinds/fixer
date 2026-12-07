@@ -270,3 +270,37 @@ def test_lane_priority_tabs(client):
     none = client.get("/personal?p=none").text
     assert "미정작업" in none and "나우작업" not in none
     assert "나우작업" in client.get("/personal?p=bogus").text
+
+
+def test_ui_new_form_repo_checkboxes(client, monkeypatch):
+    monkeypatch.setenv("FIXER_REPOS", "menkinds/fixer,menkinds/parts")
+    page = client.get("/personal/new").text
+    assert 'type="checkbox" name="repo" value="menkinds/fixer"' in page and "data-repo-pick" in page
+
+
+def test_ui_new_many_repos_make_one_task_each(client, monkeypatch):
+    monkeypatch.setenv("FIXER_REPOS", "menkinds/fixer,menkinds/parts")
+    from app import db
+    before = len(db.list_tasks("personal"))
+    r = client.post("/personal/tasks", data={"title": "공통", "repo": ["menkinds/fixer", "menkinds/parts", "menkinds/studios"]},
+                    follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"] == "/personal"
+    assert sorted(t["repo"] for t in db.list_tasks("personal") if t["title"] == "공통") == [
+        "menkinds/fixer", "menkinds/parts", "menkinds/studios"]
+    assert len(db.list_tasks("personal")) == before + 3
+
+
+def test_ui_new_many_repos_bad_one_makes_none(client):
+    from app import db
+    before = len(db.list_tasks("personal"))
+    r = client.post("/personal/tasks", data={"title": "x", "repo": ["menkinds/fixer", "bad"]}, follow_redirects=False)
+    assert r.status_code == 400 and len(db.list_tasks("personal")) == before
+    assert 'value="menkinds/fixer" checked' in r.text or "bad" in r.text
+
+
+def test_ui_new_same_repo_twice_is_one_task(client):
+    from app import db
+    before = len(db.list_tasks("personal"))
+    r = client.post("/personal/tasks", data={"title": "x", "repo": ["menkinds/fixer", "menkinds/fixer"]}, follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"].startswith("/personal/tasks/")
+    assert len(db.list_tasks("personal")) == before + 1
