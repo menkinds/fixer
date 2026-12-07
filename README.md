@@ -99,6 +99,7 @@ To turn on live sends for personal tasks (Lara):
 
 A task needs a `repo`. Without it, Tachikoma does not call the hook. It sets `dispatch_status=blocked`.
 The hook receives `repo`, `prompt`, `create_pr: true`, and `thread` (the task id). The prompt is the `prompt` field, or the title and body.
+A task may also have `extra_repos` (up to 4): other repositories changed in the same job. The new-task form sets it when you pick several repositories (the first is `repo`). The hook then receives `extra_repos` as well. The runner (gbrain-nas claude-runner with `extra_repos` support) checks them out on the same branch and opens one PR per changed repository. FIXER keeps those PRs in `extra_prs`. A multi-repo task is never auto-merged: Lucy or the owner merges its PRs together.
 Tachikoma takes the one personal running slot, sets `running`, and stores the job id. A failed call frees the slot and adds to `retry_count`. After 3 failures the status is `escalated`. A task is never sent twice.
 Company dispatch is a stub: Tachikoma records `dispatch_status=stubbed`. It calls no hook, even when `FIXER_HOOK_URL_COMPANY` is set.
 

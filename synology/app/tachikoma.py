@@ -165,6 +165,8 @@ def send_personal(task: dict) -> bool:
                "create_pr": True, "thread": task_id,
                "timeout_min": claimed["timeout_min"] or load_settings().hook_timeout_min,
                "base": claimed["base"] or spec_prompt.DEFAULT_BASE}
+    if db.extra_repo_list(claimed):
+        payload["extra_repos"] = db.extra_repo_list(claimed)
     try:
         job_id = _post_hook(url, secret, payload)
     except Exception as e:  # noqa: BLE001 - any failure frees the slot
@@ -205,6 +207,8 @@ def send_follow_up(question_id: str, answer: str) -> dict:
                    "create_pr": True, "thread": task_id,
                    "timeout_min": task["timeout_min"] or load_settings().hook_timeout_min,
                    "base": branch or task["base"] or spec_prompt.DEFAULT_BASE}
+        if db.extra_repo_list(task):
+            payload["extra_repos"] = db.extra_repo_list(task)
         data = _post_hook_data(url, secret, payload)
     except Exception as e:  # noqa: BLE001 - any failure frees the slot and keeps the question open
         db.abort_follow_up(task_id, _failure_note(e))

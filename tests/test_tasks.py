@@ -278,16 +278,27 @@ def test_ui_new_form_repo_checkboxes(client, monkeypatch):
     assert 'type="checkbox" name="repo" value="menkinds/fixer"' in page and "data-repo-pick" in page
 
 
-def test_ui_new_many_repos_make_one_task_each(client, monkeypatch):
+def test_ui_new_many_repos_make_one_multi_repo_task(client, monkeypatch):
     monkeypatch.setenv("FIXER_REPOS", "menkinds/fixer,menkinds/parts")
     from app import db
     before = len(db.list_tasks("personal"))
     r = client.post("/personal/tasks", data={"title": "공통", "repo": ["menkinds/fixer", "menkinds/parts", "menkinds/studios"]},
                     follow_redirects=False)
-    assert r.status_code == 303 and r.headers["location"] == "/personal"
-    assert sorted(t["repo"] for t in db.list_tasks("personal") if t["title"] == "공통") == [
-        "menkinds/fixer", "menkinds/parts", "menkinds/studios"]
-    assert len(db.list_tasks("personal")) == before + 3
+    assert r.status_code == 303 and r.headers["location"].startswith("/personal/tasks/")
+    assert len(db.list_tasks("personal")) == before + 1
+    t = _api(client, _tid(r))
+    assert t["repo"] == "menkinds/fixer" and t["extra_repos"] == "menkinds/parts,menkinds/studios"
+    page = client.get(r.headers["location"]).text
+    assert "+ menkinds/parts" in page and 'name="extra_repos" value="menkinds/parts,menkinds/studios"' in page
+    assert "menkinds/fixer +2" in client.get("/personal").text
+    # edit: drop one extra repo
+    client.post(r.headers["location"], data={"title": "공통", "repo": "menkinds/fixer", "extra_repos": "menkinds/parts"})
+    assert _api(client, _tid(r))["extra_repos"] == "menkinds/parts"
+
+
+def test_ui_new_too_many_repos_400(client):
+    r = client.post("/personal/tasks", data={"title": "x", "repo": [f"menkinds/r{i}" for i in range(6)]})
+    assert r.status_code == 400
 
 
 def test_ui_new_many_repos_bad_one_makes_none(client):

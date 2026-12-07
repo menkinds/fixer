@@ -327,3 +327,11 @@ def test_check_runs_other_errors_still_raise(monkeypatch):
     monkeypatch.setattr(github, "_request", req)
     with pytest.raises(github.GitHubError):
         github.check_runs("menkinds/x", "abc")
+
+
+def test_multi_repo_task_is_never_auto_merged(client, fake):
+    task, summary = task_with_pr(client)
+    db.update_task(task["id"], {"extra_repos": ["menkinds/nas-runner"]})
+    automerge.on_job_end(db.get_task(task["id"]), "done", summary, summary)
+    assert fake.merged == []
+    assert [(w["event_type"], w["rules"]) for w in fake.wakes] == [("needs_review", ["multi_repo"])]

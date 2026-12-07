@@ -137,6 +137,8 @@ def _apply_job(task: dict, data: dict, settings: Settings) -> str:
     branch = data.get("branch") if isinstance(data.get("branch"), str) and db._BASE.match(data["branch"]) else None
     ended = status in ("done", "failed", "timeout", "cancelled")
     limit = status == "failed" and is_usage_limit(data)
+    if ended and isinstance(data.get("extra_prs"), list):
+        db.set_extra_prs(tid, jid, data["extra_prs"])  # PRs in the other repositories of a multi-repo task
     if ended and not limit:
         found = questions.parse_questions(job_text(data))  # parse the full text, before the 500-character cut
         if found:

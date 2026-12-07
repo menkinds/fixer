@@ -14,7 +14,7 @@
     {% for v, l in TRIAGE_CHOICES %}<option value="{{ v }}" {{ 'selected' if form.get('triage', '') == v }}>{{ l }}</option>{% endfor %}
   </select>
   {% set picked = form.get('repos', []) %}
-  <label>저장소 (선택 · 여러 개 고르면 저장소마다 작업이 하나씩 만들어집니다)</label>
+  <label>저장소 (선택 · 여러 개 고르면 한 작업에서 함께 고치고, PR은 저장소마다 따로 열립니다 · 최대 5개)</label>
   <details class="repo-pick" data-repo-pick {{ 'open' if picked }}>
     <summary>{{ icon('github') }} <span data-repo-sum>{{ picked|join(', ') if picked else '저장소 고르기' }}</span></summary>
     <div class="repo-opts">{% for r in repos %}<label class="check"><input type="checkbox" name="repo" value="{{ r }}" {{ 'checked' if r in picked }}> {{ r }}</label>{% else %}<p class="muted">알려진 저장소가 없습니다. 아래에 직접 적으세요.</p>{% endfor %}</div>

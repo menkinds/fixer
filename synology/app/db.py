@@ -1,5 +1,6 @@
 """SQLite access. The database file is {FIXER_DATA_DIR}/fixer.db."""
 
+import json
 import os
 import re
 import sqlite3
@@ -26,8 +27,9 @@ NEW_COLUMNS = (
     ("claimed_by", "TEXT"), ("pr_url", "TEXT"), ("result_note", "TEXT"),
     ("next_attempt_at", "TEXT"), ("resume_status", "TEXT"),
     ("due", "TEXT"), ("timeout_min", "INTEGER"), ("base", "TEXT"), ("sent_prompt", "TEXT"),
-    ("job_branch", "TEXT"), ("job_result", "TEXT"),
+    ("job_branch", "TEXT"), ("job_result", "TEXT"), ("extra_repos", "TEXT"), ("extra_prs", "TEXT"),
 )
+MAX_EXTRA_REPOS = 4  # the runner takes at most 4 repositories besides the main one
 MAX_SENDS = 3
 LANE_BOT = {"personal": "lara", "company": "motoko"}
 _BASE = re.compile(r"^[A-Za-z0-9._/-]+$")
@@ -291,8 +293,17 @@ def _row(r: sqlite3.Row) -> dict:
     keys = ("id", "lane", "title", "body", "status", "triage", "created_at", "updated_at", "repo", "prompt",
             "job_id", "dispatch_status", "dispatched_at", "dispatch_note", "retry_count", "claimed_by",
             "pr_url", "result_note", "next_attempt_at", "resume_status", "source_key", "due",
-            "timeout_min", "base", "sent_prompt", "job_branch", "job_result")
-    return {k: r[k] for k in keys}
+            "timeout_min", "base", "sent_prompt", "job_branch", "job_result", "extra_repos")
+    out = {k: r[k] for k in keys}
+    try:
+        out["extra_prs"] = json.loads(r["extra_prs"]) if r["extra_prs"] else []
+    except ValueError:
+        out["extra_prs"] = []
+    return out
+
+
+def extra_repo_list(task: dict) -> list[str]:
+    return [r for r in (task.get("extra_repos") or "").split(",") if r]
 
 
 def norm_triage(value) -> str | None:
@@ -323,6 +334,23 @@ def norm_repo(value) -> str | None:
     if not isinstance(value, str) or not _REPO.match(value.strip()):
         raise TaskError("repo must look like owner/name", 400)
     return value.strip()
+
+
+def norm_extra_repos(value, repo: str | None) -> str | None:
+    """Repositories changed together with `repo` in one job. A list or a comma/space separated text.
+    Stored as "owner/a,owner/b". The main repo and repeats are dropped."""
+    if value in (None, "", []):
+        return None
+    if isinstance(value, str):
+        value = value.replace(",", " ").split()
+    if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
+        raise TaskError("extra_repos must be a list of owner/name", 400)
+    found = [r for r in dict.fromkeys(norm_repo(v) for v in value) if r and r != repo]
+    if found and not repo:
+        raise TaskError("extra_repos needs a repo", 400)
+    if len(found) > MAX_EXTRA_REPOS:
+        raise TaskError(f"at most {MAX_EXTRA_REPOS} extra_repos", 400)
+    return ",".join(found) or None
 
 
 def norm_prompt(value) -> str | None:
@@ -369,11 +397,12 @@ def _status_after_triage(status: str, triage: str | None) -> str:
 
 
 def create_task(lane: str, title, body=None, triage=None, repo=None, prompt=None, timeout_min=None,
-                base=None) -> dict:
+                base=None, extra_repos=None) -> dict:
     if lane not in LANES:
         raise TaskError("lane must be personal or company", 400)
     title, body, triage = norm_title(title), norm_body(body), norm_triage(triage)
     repo, prompt = norm_repo(repo), norm_prompt(prompt)
+    extra_repos = norm_extra_repos(extra_repos, repo)
     timeout_min, base = norm_timeout(timeout_min), norm_base(base)
     now = _now()
     task_id = uuid.uuid4().hex
@@ -381,8 +410,9 @@ def create_task(lane: str, title, body=None, triage=None, repo=None, prompt=None
     with connect() as conn:
         conn.execute(
             "INSERT INTO tasks (id, lane, title, body, status, triage, created_at, updated_at, repo, prompt,"
-            " timeout_min, base) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            (task_id, lane, title, body or None, status, triage, now, now, repo, prompt, timeout_min, base),
+            " timeout_min, base, extra_repos) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (task_id, lane, title, body or None, status, triage, now, now, repo, prompt, timeout_min, base,
+             extra_repos),
         )
     return get_task(task_id)  # type: ignore[return-value]
 
@@ -441,7 +471,7 @@ def page_tasks(lane: str, statuses: tuple[str, ...] | None, exclude: tuple[str, 
     return [_row(r) for r in rows], {"page": pg, "pages": pages, "total": total}
 
 
-REVISION_FIELDS = ("title", "body", "prompt", "repo", "triage")
+REVISION_FIELDS = ("title", "body", "prompt", "repo", "extra_repos", "triage")
 
 
 def note_header(actor: str, now: datetime | None = None) -> str:
@@ -507,23 +537,27 @@ def update_task(task_id: str, fields: dict, actor: str = "owner", append_note: s
         repo = norm_repo(fields["repo"])
     if "prompt" in fields:
         prompt = norm_prompt(fields["prompt"])
+    extra_repos = task["extra_repos"]
+    if "extra_repos" in fields or "repo" in fields:
+        extra_repos = norm_extra_repos(fields.get("extra_repos", extra_repos), repo)
     timeout_min, base = task["timeout_min"], task["base"]
     if "timeout_min" in fields:
         timeout_min = norm_timeout(fields["timeout_min"])
     if "base" in fields:
         base = norm_base(fields["base"])
     # A changed spec input makes an old sent_prompt stale: drop it so the next send builds a new one.
-    stale = (title, body, repo, prompt, base) != (task["title"], task["body"], task["repo"], task["prompt"],
-                                                  task["base"])
+    stale = (title, body, repo, extra_repos, prompt, base) != (
+        task["title"], task["body"], task["repo"], task["extra_repos"], task["prompt"], task["base"])
     now = _now()
     with connect() as conn:
         conn.execute(
             "UPDATE tasks SET title = ?, body = ?, triage = ?, status = ?, repo = ?, prompt = ?,"
-            " timeout_min = ?, base = ?, sent_prompt = CASE WHEN ? THEN NULL ELSE sent_prompt END,"
+            " timeout_min = ?, base = ?, extra_repos = ?, sent_prompt = CASE WHEN ? THEN NULL ELSE sent_prompt END,"
             " updated_at = ? WHERE id = ?",
-            (title, body, triage, status, repo, prompt, timeout_min, base, stale, now, task_id),
+            (title, body, triage, status, repo, prompt, timeout_min, base, extra_repos, stale, now, task_id),
         )
-        new = {"title": title, "body": body, "prompt": prompt, "repo": repo, "triage": triage}
+        new = {"title": title, "body": body, "prompt": prompt, "repo": repo, "triage": triage,
+               "extra_repos": extra_repos}
         for f in REVISION_FIELDS:
             if (task[f] or None) != (new[f] or None):
                 conn.execute("INSERT INTO task_revisions (task_id, field, old_value, new_value, actor, created_at)"
@@ -803,6 +837,18 @@ def apply_poll(task_id: str, job_id: str | None, action: str, *, pr_url=None, no
         else:  # retry, stale_send
             _release(conn, task_id, note or "hook job failed")
     return get_task(task_id)
+
+
+def set_extra_prs(task_id: str, job_id: str | None, prs: list[dict]) -> None:
+    """Keep the PRs the runner opened in the extra repositories of one job: [{repo, pr_url, commit_sha}]."""
+    clean = []
+    for p in prs[:MAX_EXTRA_REPOS]:
+        if isinstance(p, dict) and isinstance(p.get("repo"), str) and _REPO.match(p["repo"]):
+            clean.append({k: p[k] for k in ("repo", "pr_url", "commit_sha") if isinstance(p.get(k), str)})
+    if not clean:
+        return
+    with connect() as conn:
+        conn.execute("UPDATE tasks SET extra_prs = ? WHERE id = ? AND job_id IS ?", (json.dumps(clean), task_id, job_id))
 
 
 def set_dispatch(task_id: str, dispatch_status: str, note: str | None) -> None:

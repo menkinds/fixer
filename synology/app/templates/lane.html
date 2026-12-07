@@ -13,7 +13,7 @@
   {{ t.title }}
   <span class="badge s-{{ t.status }}">{{ STATUS_LABEL[t.status] }}</span>
   {% if dispatch_reason(t) %}<span class="muted">{{ dispatch_reason(t) }}</span>{% endif %}
-  {% if t.repo %}<span class="badge">{{ t.repo }}</span>{% endif %}
+  {% if t.repo %}<span class="badge">{{ t.repo }}{% if t.extra_repos %} +{{ t.extra_repos.split(',')|length }}{% endif %}</span>{% endif %}
   {% if t.dispatch_status == 'waiting_limit' %}<span class="badge">{{ icon('clock') }} 한도 대기{% if t.next_attempt_at %} · {{ t.next_attempt_at|kst }}{% endif %}</span>{% endif %}
   {% if t.created_at %}<span class="muted">{{ t.created_at|kst }}</span>{% endif %}
   {% if t.triage %}<span class="badge">{{ TRIAGE_LABEL[t.triage] }}</span>{% endif %}

@@ -39,13 +39,13 @@ def create_task(payload: dict = Body(...), lanes: tuple[str, ...] = Depends(agen
     if lane not in db.LANES:
         raise HTTPException(status_code=422, detail="lane must be personal or company")
     require_lane(lanes, lane)
-    extra = set(payload) - {"lane", "title", "body", "triage", "repo", "prompt", "timeout_min", "base"}
+    extra = set(payload) - {"lane", "title", "body", "triage", "repo", "prompt", "timeout_min", "base", "extra_repos"}
     if extra:
         raise HTTPException(status_code=400, detail="unknown field")
     try:
         task = db.create_task(lane, payload.get("title"), payload.get("body"), payload.get("triage"),
                               payload.get("repo"), payload.get("prompt"), payload.get("timeout_min"),
-                              payload.get("base"))
+                              payload.get("base"), payload.get("extra_repos"))
         tachikoma.kick()
         return task
     except db.TaskError as e:
@@ -57,7 +57,7 @@ def patch_task(task_id: str, payload: dict = Body(...), lanes: tuple[str, ...] =
     _task_for(task_id, lanes)
     if "lane" in payload:
         raise HTTPException(status_code=400, detail="lane cannot change")
-    if set(payload) - {"title", "body", "triage", "repo", "prompt", "timeout_min", "base"}:
+    if set(payload) - {"title", "body", "triage", "repo", "prompt", "timeout_min", "base", "extra_repos"}:
         raise HTTPException(status_code=400, detail="unknown field")
     try:
         task = db.update_task(task_id, payload)
