@@ -1,5 +1,12 @@
 # README_CLAUDE (/save)
 
+## 최신 작업 (토큰 사용추이 대시보드 `/usage`, 2026-12-07)
+- 한 일: 헤더 chart-line 아이콘(라벨 "추이") → `/usage`. 이미 쌓이던 `usage_samples`(라라 5시간·주간 한도 %)를 기간(`?range=1|7|30`, 기본 7, 잘못된 값은 7)별로 서버에서 SVG 선 그래프로 그림. 현재값·리셋, 날짜별(KST) 최고치 표, 루시 자기 보고(`agent_usage`) 한 줄. 표본이 없으면 빈 안내(`data-empty`).
+- 새 코드: `usage.series/chart_points/daily_peaks`, `ui.usage_page`, `templates/usage.html`, 아이콘 `chart-line`. DB·env·인증 변경 없음(다른 페이지처럼 UI 인증 그대로).
+- 주의: 기존 테스트가 회사 페이지에 "사용량" 글자가 없어야 한다고 봄 → 헤더 라벨을 "추이"로 함.
+- 확인: `tests/test_usage.py` 새 2개(페이지 기간 필터·표·빈 상태, 그래프 좌표 계산). 전체 pytest 426개 통과(`-n 8`).
+- 미확인: 실제 브라우저 렌더링(이 환경에서 안 봄). 토큰 수 자체는 저장 안 함 — 한도 사용률만 있음(추정: 요청의 "토큰 사용추이"는 이것으로 충분).
+
 ## 최신 작업 (자동 병합 화면에 GitHub 저장소 자동 표시, 2026-12-07)
 - `github.list_repos()`: 토큰이 닿는 저장소(보관 제외)를 `/user/repos`로 받아 10분 캐시, 실패하면 마지막 목록 유지. `automerge.known_repos()`에 합침. 새로 보이는 저장소는 기본값(자동 병합 꺼짐, CI 있음).
 - 작업 만들기 폼의 저장소 목록(`ui.py`)은 그대로 FIXER_REPOS + 그 레인 작업 저장소.
@@ -20,12 +27,6 @@
 - 확인: `tests/test_llm_first.py` 10개, 전체 412개 통과(`-n 8`).
 - Hermes 역할·`deploy/hermes/`는 남겨 둠(`FIXER_QUESTION_ROUTE=hermes`일 때만 쓰임). 안 쓰기로 확정하면 지워도 됨.
 - 남은 일(사람): NAS FIXER `.env`에 `FIXER_QUESTION_ROUTE=llm`, `FIXER_QA_LLM_URL=http://127.0.0.1:3001`, `FIXER_QA_LLM_KEY`, `FIXER_QA_LLM_MODEL=auto` 넣고 재시작. 쉬운 질문 하나로 확인.
-
-## 최신 작업 (Hermes → FreeLLMAPI 연결, 2026-12-07)
-- deploy/hermes: compose에 `extra_hosts host.docker.internal:host-gateway` 추가, .env.example의 기본 URL·이미지 태그(v 접두사) 주석 수정, README 문제 해결 한 줄 추가.
-
-## 최신 작업 (PR #64 충돌 해결, main 병합, 2026-12-07)
-- 충돌 6개(README_CLAUDE.md, .env.example, config.py, schema.sql는 양쪽 모두 유지, scheduler.py는 import 합침, ui.py는 pipeline+revisions 인자 합침). 테스트 402개 통과. 가드 예외는 automerge.py·test_automerge.py 2개 그대로.
 
 ## 최신 작업 (FIXER가 단순 PR을 직접 병합·배포·기록, 2026-12-07)
 - 한 일: 라라 작업이 PR을 열면 FIXER가 CI 대기 → squash 병합 → 배포 → main CI 확인까지 서버에서 하고, 예외일 때만 루시에게 job_ended 웹훅을 보냄(payload에 `event_type`: needs_review·conflict·ci_failed·deploy_failed·main_ci_red·questions, `rules_failed`, `detail`).

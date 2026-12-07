@@ -243,6 +243,19 @@ def owner_answers_lucy(request: Request, qid: str, answer: str = Form(""), actio
     return RedirectResponse("/questions?to=lucy", status_code=303)
 
 
+@router.get("/usage", response_class=HTMLResponse)
+def usage_page(request: Request, range: str = "7"):
+    """Token usage trend: Lara hook subscription windows (5 hours, weekly) from stored samples."""
+    from . import usage
+
+    key = range if range in usage.RANGES else "7"
+    pts = usage.series(usage.RANGES[key])
+    return _page(request, "usage.html", lane=None, active="usage", range=key, ranges=list(usage.RANGES),
+                 n=len(pts), five_line=usage.chart_points(pts, "five"), seven_line=usage.chart_points(pts, "seven"),
+                 peaks=usage.daily_peaks(pts), now=usage.view(usage.latest()), w=usage.CHART_W, h=usage.CHART_H,
+                 lucy=db.latest_agent_usage("lucy"))
+
+
 @router.get("/repos", response_class=HTMLResponse)
 def repos_page(request: Request):
     """Per-repo auto merge settings. 100 per page (?page=N)."""

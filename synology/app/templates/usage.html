@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block title %}사용량{% endblock %}
+{% block main %}
+<h1>{{ icon('chart-line') }} 사용량 추이</h1>
+<p class="muted">라라 구독 한도 사용률(%)입니다. 작업 상태를 읽을 때 쌓은 표본으로 그립니다.</p>
+<nav class="range" aria-label="기간">
+{% for r in ranges %}<a href="/usage?range={{ r }}" class="{{ 'on' if r == range }}" {% if r == range %}aria-current="page"{% endif %}>{{ r }}일</a> {% endfor %}
+</nav>
+{% if now %}
+<div class="card" data-now>
+  <p>5시간 한도 <strong>{{ now.five_pct }}%</strong>{% if now.five_reset %} · 리셋 {{ now.five_reset }}{% endif %}</p>
+  <p>주간 한도 <strong>{{ now.seven_pct }}%</strong>{% if now.seven_reset %} · 리셋 {{ now.seven_reset }}{% endif %}</p>
+</div>
+{% endif %}
+{% if n == 0 %}
+<p class="muted" data-empty>이 기간에 표본이 없습니다.</p>
+{% else %}
+<div class="card">
+  <svg viewBox="0 0 {{ w }} {{ h }}" width="100%" role="img" aria-label="사용률 추이 그래프, 표본 {{ n }}개" preserveAspectRatio="none" style="height:200px">
+    <line x1="0" y1="{{ h // 2 }}" x2="{{ w }}" y2="{{ h // 2 }}" stroke="var(--line)" stroke-dasharray="4 4"/>
+    <line x1="0" y1="{{ h }}" x2="{{ w }}" y2="{{ h }}" stroke="var(--line)"/>
+    {% if seven_line %}<polyline data-series="seven" points="{{ seven_line }}" fill="none" stroke="var(--brand)" stroke-width="2" vector-effect="non-scaling-stroke"/>{% endif %}
+    {% if five_line %}<polyline data-series="five" points="{{ five_line }}" fill="none" stroke="var(--ok)" stroke-width="2" vector-effect="non-scaling-stroke"/>{% endif %}
+  </svg>
+  <p class="muted">세로 0~100%. <span style="color:var(--brand)">━</span> 주간 <span style="color:var(--ok)">━</span> 5시간 · 표본 {{ n }}개</p>
+</div>
+<h2>{{ icon('clock') }} 날짜별 최고치</h2>
+<table data-peaks>
+  <thead><tr><th>날짜(KST)</th><th>5시간</th><th>주간</th></tr></thead>
+  <tbody>{% for p in peaks %}<tr><td>{{ p.day }}</td><td>{{ p.five }}%</td><td>{{ p.seven }}%</td></tr>{% endfor %}</tbody>
+</table>
+{% endif %}
+{% if lucy %}<p class="muted">루시(자기 보고): {{ lucy.percent_used|round|int }}%{% if lucy.plan_note %} · {{ lucy.plan_note }}{% endif %} · {{ lucy.recorded_at|kst }}</p>{% endif %}
+<style>.range a{display:inline-block;padding:8px 14px;min-height:44px;box-sizing:border-box;border:1px solid var(--line);border-radius:12px;text-decoration:none;color:var(--brand);background:var(--surface)}.range a.on{background:var(--brand);color:#fff}table[data-peaks]{width:100%;border-collapse:collapse}table[data-peaks] td,table[data-peaks] th{padding:6px 8px;border-bottom:1px solid var(--line);text-align:left}</style>
+{% endblock %}

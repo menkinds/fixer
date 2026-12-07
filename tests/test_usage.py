@@ -159,3 +159,28 @@ def test_page_usage_line(client, env, hook, on):
     c = client.get("/company").text
     assert "gauge" not in c and "사용량" not in c
     assert "<button" not in p.split("사용량")[1].split("</p>")[0]
+
+
+def test_usage_page_trend(client, env, hook, on):
+    sent(client, env, hook, on)
+    assert "data-empty" in client.get("/usage").text
+    add_old(env, "seven_day", [0.2, 0.4, 0.6], hours=1)
+    c = sqlite3.connect(env / "fixer.db")
+    c.execute("INSERT INTO usage_samples (observed_at, five_util) VALUES (?, ?)", (db.ts_after(-3600 * 24 * 20), 0.9))
+    c.commit()
+    c.close()
+    r = client.get("/usage")
+    assert r.status_code == 200 and 'data-series="seven"' in r.text
+    assert r.text.count("<tr><td>") >= 1 and "60%" in r.text
+    peaks = lambda t: t.split("data-peaks")[1]  # noqa: E731
+    assert "90%" not in peaks(r.text)  # 20 days old: outside 7 days
+    assert "90%" in peaks(client.get("/usage?range=30").text)
+    assert client.get("/usage?range=bad").status_code == 200  # falls back to 7
+    assert 'href="/usage"' in client.get("/").text
+
+
+def test_chart_points_math():
+    pts = [{"t": 0, "five": 0, "seven": None}, {"t": 10, "five": 100, "seven": 50}]
+    assert usage.chart_points(pts, "five") == "0,200 640,0"
+    assert usage.chart_points(pts, "seven") == "640,100"
+    assert usage.chart_points([], "five") == ""
