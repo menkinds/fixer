@@ -6,6 +6,8 @@ services:
     image: nousresearch/hermes-agent:${HERMES_IMAGE_TAG:-stable}
     container_name: hermes
     restart: unless-stopped
+    # Host network: inside the container 127.0.0.1 must be the NAS, so Hermes can reach FreeLLMAPI (127.0.0.1:3001) and FIXER.
+    network_mode: host
     command: gateway run
     env_file:
       - .env
@@ -13,9 +15,6 @@ services:
       # Turn on the webhook platform. FIXER sends question_asked events to it.
       WEBHOOK_ENABLED: "true"
       WEBHOOK_PORT: "8644"
-    ports:
-      # Webhook port. Only this NAS can reach it (FIXER runs on the same NAS).
-      - "127.0.0.1:8644:8644"
     volumes:
       # All Hermes state (sessions, memory, skills) lives here.
       - ./data:/opt/data

@@ -23,7 +23,7 @@ The Hermes token does not work on the `/api/` routes.
 1. **FIXER side first.** In the FIXER `.env` set:
    - `FIXER_HERMES_TOKEN` = a new long random value (not Lucy's token).
    - `FIXER_HERMES_WEBHOOK_SECRET` = a new long random value.
-   - `FIXER_HERMES_WEBHOOK_URL` = `http://localhost:8644/webhooks/fixer`
+   - `FIXER_HERMES_WEBHOOK_URL` = `http://127.0.0.1:8644/webhooks/fixer` (works because FIXER and Hermes both use host network mode)
    - `FIXER_QUESTION_ROUTE` = `hermes` (leave it empty or `lucy` to keep Lucy-only).
    - Optional: `FIXER_HERMES_TIMEOUT_MIN` (default 10).
 
@@ -31,21 +31,22 @@ The Hermes token does not work on the `/api/` routes.
 2. Copy the folder `deploy/hermes/` to `/volume1/docker/hermes/` on the NAS (File Station).
 3. In `/volume1/docker/hermes/`, copy `.env.example` to `.env`. Fill every key that is not marked optional.
    Use the same `FIXER_HERMES_TOKEN` and webhook secret as in step 1.
-   Use the NAS host name in URLs, not an IP address.
+   `HERMES_MODEL_BASE_URL` stays `http://127.0.0.1:3001/v1`: the container uses host network mode, so 127.0.0.1 is the NAS.
+   In host mode port 8644 is open on all NAS interfaces; keep it closed in the NAS firewall for the LAN (see the question in the PR).
 4. Open **Container Manager** > **Project** > **Create**.
    - Project name: `hermes`.
    - Path: `/volume1/docker/hermes`.
    - Source: use the existing `docker-compose.yml`.
    - Start the project. The first start pulls the image `nousresearch/hermes-agent`.
 5. Check the logs in Container Manager (Container > hermes > Log). There must be no error about `config.yaml`.
-6. Check the webhook: on the NAS run `curl http://localhost:8644/health`. The Hermes docs say the answer is `{"status": "ok", "platform": "webhook"}`.
+6. Check the webhook: on the NAS run `curl http://127.0.0.1:8644/health`. The Hermes docs say the answer is `{"status": "ok", "platform": "webhook"}`.
 7. Test: in FIXER, make one easy question (ask_lucy, for example "where is the log file?"). Hermes must answer or escalate it. If it does nothing for 10 minutes, the question goes to Lucy.
 
 ## Files
 
 | File | Use |
 |---|---|
-| `docker-compose.yml` | The Hermes container. No Docker socket mount, no privileged mode. |
+| `docker-compose.yml` | The Hermes container (host network mode). No Docker socket mount, no privileged mode. |
 | `.env.example` | All values. Every key has a comment above it. |
 | `config.yaml` | Model endpoint, FIXER as MCP server, webhook route, built-in tools turned off. |
 | `SOUL.md` | The persona: what Hermes may answer and what it must escalate. Korean. |
@@ -68,4 +69,4 @@ Fill `TELEGRAM_BOT_TOKEN` and `TELEGRAM_ALLOWED_USERS` in `.env`, then restart. 
 - **Webhook answers 401 or 404.** The secret in the two `.env` files is not the same, or the clock of the NAS and the container differ by more than 300 seconds.
 - **No answer from Hermes.** After 10 minutes FIXER sends the question to Lucy by itself. Check the Hermes log for the MCP connection.
 - **Check which tools are off.** Run `hermes tools` inside the container. The built-in tools `terminal`, `file`, `browser`, `web`, `search`, `vision`, `cronjob`, `delegation` must be off (set by `agent.disabled_toolsets`).
-- **Update Hermes.** Pull the new image and restart the project in Container Manager. Pin `HERMES_IMAGE_TAG` if you want a fixed version.
+- **Update Hermes.** Pull the new image and restart the project in Container Manager. Pin `HERMES_IMAGE_TAG` (a tag starting with v, for example `v0.23.6`) if you want a fixed version.

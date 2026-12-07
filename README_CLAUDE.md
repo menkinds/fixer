@@ -16,6 +16,9 @@
 - 확인 못 한 것: nas-runner 실제 API 모양(가정: POST /tasks/{name}/run, GET /runs/{id}), 실제 GitHub 호출.
 
 ---
+- Hermes 키트를 host 네트워크 모드로 전환(ports·extra_hosts 제거, 모델 URL 기본 http://127.0.0.1:3001/v1, 이미지 태그는 v 접두사). FIXER도 host 모드. (2026-12-07)
+
+---
 # 이전 기록
 ## 최신 작업 (Hermes 1차 담당 역할 + 배포 키트, 2026-12-07)
 - 한 일: FIXER에 `hermes` 역할 추가. 문서 기준 Hermes **v0.23.6**(2026-12-01).
