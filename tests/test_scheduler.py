@@ -214,7 +214,7 @@ def test_no_repo_blocked_and_company_not_sent(client, env, hook, on):
 def test_max_concurrent(client, env, hook, on, monkeypatch):
     monkeypatch.setenv("FIXER_MAX_CONCURRENT", "2")
     for i in range(3):
-        make(client, title=f"t{i}")
+        make(client, title=f"t{i}", repo=f"menkinds/r{i}")  # one job per repo: use distinct repos
     tachikoma.run_pass()
     assert len(hook.calls) == 2
     monkeypatch.setenv("FIXER_MAX_CONCURRENT", "9")

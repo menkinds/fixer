@@ -7,6 +7,10 @@
 <p>저장소: {% if task.repo %}<span class="badge">{{ task.repo }}</span>{% else %}<span class="muted">없음</span>{% endif %}</p>
 {% if dispatch_reason(task) %}<p class="err">{{ dispatch_reason(task) }}</p>{% endif %}
 {% if task.dispatch_status == 'waiting_limit' %}<p>{{ icon('clock') }} <span class="badge">한도 대기</span>{% if task.next_attempt_at %} 다음 시도: {{ task.next_attempt_at|kst }}{% endif %}</p>{% endif %}
+{% if task.dispatch_status == 'waiting_repo' and task.dispatch_note %}<p>{{ icon('clock') }} <span class="badge">저장소 대기</span> {{ task.dispatch_note }}</p>{% endif %}
+{% if pipeline %}<div class="card"><p>{{ icon('git-merge') }} <strong>자동 병합</strong> · 단계 {{ pipeline.stage }}{% if pipeline.pr_url %} · <a href="{{ pipeline.pr_url }}" rel="noopener">PR</a>{% endif %}</p>
+<p class="muted">CI {{ pipeline.ci_result or '-' }} · 병합 {{ pipeline.merge_result or '-' }} · 배포 {{ pipeline.deploy_result or '-' }} · main CI {{ pipeline.main_ci_result or '-' }}{% if pipeline.conflict_count %} · 충돌 {{ pipeline.conflict_count }}회{% endif %}</p>
+{% if pipeline.note %}<p class="muted">{{ pipeline.note }}</p>{% endif %}</div>{% endif %}
 {% if task.created_at %}<p class="muted">{{ icon('clock') }} 작성 {{ task.created_at|kst }}{% if task.updated_at and task.updated_at != task.created_at %} · 수정 {{ task.updated_at|kst }}{% endif %}</p>{% endif %}
 {% if task.due %}<p>기한: {{ task.due|kst }}</p>{% endif %}
 {% if error %}<p class="err">{{ error }}</p>{% endif %}

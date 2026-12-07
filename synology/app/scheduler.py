@@ -14,7 +14,7 @@ import urllib.error
 import urllib.request
 from urllib.parse import urlsplit
 
-from . import db, lucy_webhook, question_route, questions, tachikoma, telegram, usage
+from . import automerge, db, lucy_webhook, question_route, questions, tachikoma, telegram, usage
 from .config import Settings, load_settings
 from .logging_setup import get_logger
 
@@ -119,7 +119,7 @@ def apply_job(task: dict, data: dict, settings: Settings) -> str:
         try:
             after = db.get_task(task["id"])
             if after is not None:
-                lucy_webhook.notify(after, task["job_id"], _text(data, "summary"))
+                automerge.on_job_end(after, result, _text(data, "summary"), job_text(data))
                 for q in db.job_questions(task["id"], task["job_id"]):
                     if db.claim_webhook("q:" + q["id"]):  # one question_asked per question
                         question_route.notify_asked(db.get_question(q["id"]))
@@ -221,6 +221,10 @@ def tick() -> None:
             log.warning("tick mark failed: %s", type(e).__name__)
         question_route.fallback_pass()
         poll_once()
+        try:
+            automerge.process_all()
+        except Exception as e:  # noqa: BLE001 - the pipeline must not stop the tick
+            log.warning("pipeline pass failed: %s", type(e).__name__)
         if not _observed:
             observe_idle()
         if load_settings().dispatch:

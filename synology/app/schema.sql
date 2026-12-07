@@ -196,6 +196,38 @@ CREATE TABLE IF NOT EXISTS events (
 CREATE INDEX IF NOT EXISTS idx_events_day ON events (day, id);
 CREATE INDEX IF NOT EXISTS idx_events_task ON events (task_id, id);
 
+-- Per-repo auto merge policy. No row = built-in default (auto merge on for menkinds/fixer and menkinds/parts).
+CREATE TABLE IF NOT EXISTS repo_policy (
+    repo        TEXT PRIMARY KEY,
+    auto_merge  INTEGER NOT NULL DEFAULT 0,
+    deploy_task TEXT,
+    has_ci      INTEGER NOT NULL DEFAULT 1,
+    updated_at  TEXT NOT NULL
+);
+
+-- What FIXER does after a job opened a PR: wait for CI, merge, deploy, check main CI.
+-- stage: pending | ci_wait | deploy_wait | mainci_wait | review (Lucy has it) | done | handed_off | closed
+CREATE TABLE IF NOT EXISTS task_pipeline (
+    task_id        TEXT PRIMARY KEY REFERENCES tasks (id),
+    repo           TEXT,
+    job_id         TEXT,
+    pr_url         TEXT,
+    pr_state       TEXT NOT NULL DEFAULT 'open',
+    stage          TEXT NOT NULL DEFAULT 'ci_wait',
+    test_summary   TEXT,
+    ci_result      TEXT,
+    merge_result   TEXT,
+    merge_sha      TEXT,
+    deploy_run     TEXT,
+    deploy_result  TEXT,
+    main_ci_result TEXT,
+    conflict_count INTEGER NOT NULL DEFAULT 0,
+    note           TEXT,
+    stage_since    TEXT NOT NULL,
+    created_at     TEXT NOT NULL,
+    updated_at     TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_pipeline_repo ON task_pipeline (repo, stage);
 -- Change history of task fields (body, prompt, title, repo, triage). Newest first on the task page.
 CREATE TABLE IF NOT EXISTS task_revisions (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,

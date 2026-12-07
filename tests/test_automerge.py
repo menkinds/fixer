@@ -1,0 +1,278 @@
+import dataclasses  # noqa: F401
+import json
+import sqlite3
+
+import pytest
+
+from app import automerge, db, events, github, lucy_webhook, nas_runner, tachikoma
+from tests.test_mcp_dispatch import client, env, hook, make, row  # noqa: F401
+
+PR = "https://github.com/menkinds/fixer/pull/9"
+GREEN = [{"name": "test", "status": "completed", "conclusion": "success"}]
+CLEAN_DIFF = "diff --git a/app/x.py b/app/x.py\n+++ b/app/x.py\n+x = 1\n"
+
+
+class Fake:
+    """Mocks GitHub, nas-runner and the Lucy webhook."""
+
+    def __init__(self, mp):
+        self.pr = {"state": "open", "merged": False, "mergeable_state": "clean", "head_sha": "abc", "head_ref": "claude/x"}
+        self.runs = {"abc": list(GREEN), "mergesha": list(GREEN)}
+        self.diff = CLEAN_DIFF
+        self.merged: list = []
+        self.deploys: list = []
+        self.deploy_state = ("done", "ok")
+        self.wakes: list[dict] = []
+        mp.setenv("FIXER_GITHUB_TOKEN", "fake-gh")
+        mp.setenv("FIXER_NAS_RUNNER_URL", "http://runner")
+        mp.setenv("FIXER_NAS_RUNNER_TOKEN", "fake-nr")
+        mp.setattr(github, "get_pr", lambda r, n: dict(self.pr))
+        mp.setattr(github, "pr_diff", lambda r, n: self.diff)
+        mp.setattr(github, "check_runs", lambda r, sha: list(self.runs.get(sha, [])))
+        mp.setattr(github, "merge_pr", self.merge)
+        mp.setattr(nas_runner, "start", lambda name: self.deploys.append(name) or "run1")
+        mp.setattr(nas_runner, "status", lambda rid: self.deploy_state)
+        mp.setattr(lucy_webhook, "notify", lambda task, job_id, summary, **kw: self.wakes.append(
+            {"task": task["id"], "job": job_id, **kw}) or True)
+
+    def merge(self, repo, n, sha):
+        self.merged.append((repo, n, sha))
+        return "mergesha"
+
+
+@pytest.fixture
+def fake(monkeypatch, env):  # noqa: F811
+    return Fake(monkeypatch)
+
+
+def task_with_pr(client, repo="menkinds/fixer", summary="10 passed, 0 failed", pr=PR, job="j1"):  # noqa: F811
+    tid = make(client, repo=repo)
+    with db.immediate() as conn:
+        conn.execute("UPDATE tasks SET status='done', pr_url=?, job_id=? WHERE id=?", (pr, job, tid))
+    return db.get_task(tid), summary
+
+
+def end(client, fake, **kw):  # noqa: F811
+    task, summary = task_with_pr(client, **kw)
+    automerge.on_job_end(task, "done", summary, summary)
+    return task["id"]
+
+
+def evs(tid):
+    return [(e["kind"], e["result"], e["actor"]) for e in reversed(events.list_events(tid))]
+
+
+def test_happy_path_merges_deploys_logs_and_never_wakes(client, fake):
+    tid = end(client, fake)
+    assert fake.merged == [("menkinds/fixer", 9, "abc")]
+    assert fake.deploys == ["bot-update-fixer"]
+    assert automerge.advance(tid) == "done"  # deploy done, main CI green
+    assert fake.wakes == []
+    assert evs(tid) == [("ci", "ok", "tachikoma"), ("pr_merged", "ok", "tachikoma"), ("deploy", "ok", "tachikoma"),
+                        ("ci", "ok", "tachikoma")]
+    r = automerge.get_row(tid)
+    assert (r["merge_result"], r["deploy_result"], r["main_ci_result"]) == ("merged", "ok", "green")
+
+
+def test_events_have_telegram_line_and_archive_entry(client, fake, monkeypatch):
+    sent = []
+    monkeypatch.setattr(events.telegram, "send", lambda t: sent.append(t))
+    tid = end(client, fake)
+    assert any(s.startswith("FIXER tachikoma pr_merged OK menkinds/fixer") for s in sent)
+    assert len([e for e in events.list_events(tid) if e["kind"] == "pr_merged"]) == 1  # one event per action
+    automerge.advance(tid)
+    assert len([e for e in events.list_events(tid) if e["kind"] == "pr_merged"]) == 1
+
+
+def test_auto_merge_off_wakes_needs_review(client, fake):
+    tid = end(client, fake, repo="menkinds/other")
+    assert fake.merged == []
+    assert [(w["event_type"], w["rules"]) for w in fake.wakes] == [("needs_review", ["auto_merge_off"])]
+    assert fake.wakes[0]["task"] == tid
+
+
+def test_policy_default_and_edit(client, fake):
+    assert automerge.get_policy("menkinds/parts")["auto_merge"] and not automerge.get_policy("menkinds/parts")["has_ci"]
+    assert not automerge.get_policy("menkinds/other")["auto_merge"]
+    automerge.set_policy("menkinds/other", True, "bot-update-other", True)
+    assert automerge.get_policy("menkinds/other")["deploy_task"] == "bot-update-other"
+    r = client.post("/repos", data={"repo": "menkinds/other", "deploy_task": "x"}, follow_redirects=False)
+    assert r.status_code == 303 and not automerge.get_policy("menkinds/other")["auto_merge"]
+    assert "menkinds/other" in client.get("/repos").text
+
+
+@pytest.mark.parametrize("name,setup,rule", [
+    ("ci red", lambda f: f.runs.update(abc=[{"name": "t", "status": "completed", "conclusion": "failure"}]), None),
+    ("not clean", lambda f: f.pr.update(mergeable_state="blocked"), "mergeable_state_blocked"),
+    ("dockerfile", lambda f: setattr(f, "diff", "diff --git a/Dockerfile b/Dockerfile\n+RUN x\n"), "high_risk_file:Dockerfile"),
+    ("compose", lambda f: setattr(f, "diff", "diff --git a/synology/docker-compose.yml b/synology/docker-compose.yml\n+a\n"),
+     "high_risk_file:synology/docker-compose.yml"),
+    ("env file", lambda f: setattr(f, "diff", "diff --git a/.env.example b/.env.example\n+A=1\n"), "high_risk_file:.env.example"),
+    ("workflow", lambda f: setattr(f, "diff", "diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml\n+a\n"),
+     "high_risk_file:.github/workflows/ci.yml"),
+    ("auth path", lambda f: setattr(f, "diff", "diff --git a/app/auth.py b/app/auth.py\n+a\n"), "high_risk_file:app/auth.py"),
+    ("drop migration", lambda f: setattr(f, "diff", "diff --git a/db/migrations/1.sql b/db/migrations/1.sql\n+DROP TABLE x;\n"),
+     "destructive_migration:db/migrations/1.sql"),
+    ("chmod", lambda f: setattr(f, "diff", "diff --git a/run.sh b/run.sh\n+chmod 777 /x\n"), "adds_chmod_chown"),
+    ("chown", lambda f: setattr(f, "diff", "diff --git a/run.sh b/run.sh\n+chown a /x\n"), "adds_chmod_chown"),
+    ("docker sock", lambda f: setattr(f, "diff", "diff --git a/a.yml b/a.yml\n+  - /var/run/docker.sock:/s\n"), "adds_docker_sock"),
+])
+def test_each_rule_blocks_merge(client, fake, name, setup, rule):
+    setup(fake)
+    tid = end(client, fake)
+    assert fake.merged == [], name
+    assert len(fake.wakes) == 1
+    w = fake.wakes[0]
+    assert w["event_type"] == ("ci_failed" if rule is None else "needs_review")
+    assert rule is None or rule in w["rules"]
+    assert db.get_task(tid)["status"] == "done"
+
+
+def test_open_questions_block_merge():
+    row = {"test_summary": ""}
+    pol = {"has_ci": True}
+    assert "open_questions" in automerge.check_rules(row, pol, {"mergeable_state": "clean"}, CLEAN_DIFF, GREEN, 1)
+    assert automerge.check_rules(row, pol, {"mergeable_state": "clean"}, CLEAN_DIFF, GREEN, 0) == []
+
+
+def test_job_with_questions_wakes_questions_and_does_not_merge(client, fake):
+    task, s = task_with_pr(client)
+    automerge.on_job_end(task, "questions", s, s)
+    assert fake.merged == [] and [w["event_type"] for w in fake.wakes] == ["questions"]
+
+
+def test_no_ci_repo_uses_test_summary(client, fake):
+    automerge.set_policy("menkinds/studios", True, "", False)
+    tid = end(client, fake, repo="menkinds/studios", summary="12 passed, 0 failed", pr="https://github.com/menkinds/studios/pull/3")
+    assert fake.merged and fake.wakes == [] and automerge.get_row(tid)["stage"] == "done"
+    fake.merged.clear()
+    end(client, fake, repo="menkinds/studios", summary="12 passed, 2 failed", pr="https://github.com/menkinds/studios/pull/4")
+    assert fake.merged == [] and fake.wakes[-1]["rules"] == ["no_ci_test_summary_not_zero_failed"]
+    end(client, fake, repo="menkinds/studios", summary="all good", pr="https://github.com/menkinds/studios/pull/5")
+    assert fake.merged == []
+
+
+def test_ci_pending_waits_then_times_out(client, fake, monkeypatch):
+    fake.runs["abc"] = [{"name": "t", "status": "in_progress", "conclusion": None}]
+    tid = end(client, fake)
+    assert fake.merged == [] and fake.wakes == [] and automerge.get_row(tid)["stage"] == "ci_wait"
+    fake.runs["abc"] = list(GREEN)
+    automerge.advance(tid)
+    assert fake.merged
+    # timeout path
+    fake.merged.clear()
+    fake.runs["abc"] = [{"name": "t", "status": "queued", "conclusion": None}]
+    tid2 = end(client, fake, pr="https://github.com/menkinds/fixer/pull/10", job="j2")
+    monkeypatch.setattr(automerge, "_age", lambda since: 9999.0)
+    automerge.advance(tid2)
+    assert fake.wakes[-1]["event_type"] == "ci_failed" and fake.wakes[-1]["rules"] == ["ci_timeout"]
+
+
+def test_deploy_failed_and_main_ci_red_wake(client, fake):
+    fake.deploy_state = ("failed", "boom")
+    tid = end(client, fake)
+    automerge.advance(tid)
+    assert [w["event_type"] for w in fake.wakes] == ["deploy_failed"]
+    assert ("deploy", "fail", "tachikoma") in evs(tid)
+    fake.wakes.clear()
+    fake.deploy_state = ("done", "")
+    fake.runs["mergesha"] = [{"name": "t", "status": "completed", "conclusion": "failure"}]
+    tid2 = end(client, fake, pr="https://github.com/menkinds/fixer/pull/11", job="j3")
+    automerge.advance(tid2)
+    assert [w["event_type"] for w in fake.wakes] == ["main_ci_red"]
+
+
+def test_conflict_creates_follow_up_without_waking_then_wakes_on_second(client, fake):
+    fake.pr["mergeable_state"] = "dirty"
+    tid = end(client, fake)
+    assert fake.wakes == [] and fake.merged == []
+    assert automerge.get_row(tid)["stage"] == "handed_off"
+    follow = [t for t in db.list_tasks("personal") if t["id"] != tid]
+    assert len(follow) == 1
+    f = follow[0]
+    assert f["repo"] == "menkinds/fixer" and f["triage"] == "now" and f["status"] == "new" and f["base"] == "claude/x"
+    assert "origin/main" in f["prompt"] and "same branch" in f["prompt"] and "all tests" in f["prompt"]
+    assert automerge.get_row(f["id"])["conflict_count"] == 1
+    # the follow-up job ends and the PR still conflicts: Lucy wakes
+    with db.immediate() as conn:
+        conn.execute("UPDATE tasks SET status='done', pr_url=?, job_id='j9' WHERE id=?", (PR, f["id"]))
+    automerge.on_job_end(db.get_task(f["id"]), "done", "ok", "ok")
+    assert [(w["event_type"], w["task"]) for w in fake.wakes] == [("conflict", f["id"])]
+    assert len(db.list_tasks("personal")) == 2  # no third task
+
+
+def test_no_token_falls_back_to_waking_lucy(client, fake, monkeypatch):
+    monkeypatch.setenv("FIXER_GITHUB_TOKEN", "")
+    end(client, fake)
+    assert fake.merged == [] and [w["event_type"] for w in fake.wakes] == ["needs_review"]
+
+
+def test_job_ended_payload_has_event_type(env, monkeypatch, client):  # noqa: F811
+    sent = []
+    monkeypatch.setenv("FIXER_LUCY_WEBHOOK_URL", "http://x/w")
+    monkeypatch.setenv("FIXER_LUCY_WEBHOOK_SECRET", "s3")
+    monkeypatch.setattr(lucy_webhook, "_NoRedirect", lucy_webhook._NoRedirect)
+
+    class R:
+        status = 200
+        def read(self, n): return b""
+        def __enter__(self): return self
+        def __exit__(self, *a): pass
+
+    class O:
+        def open(self, req, timeout=0):
+            sent.append(json.loads(req.data))
+            return R()
+
+    monkeypatch.setattr(lucy_webhook.urllib.request, "build_opener", lambda *a: O())
+    t, _ = task_with_pr(client)
+    assert lucy_webhook.notify(t, "jj", "s", event_type="conflict", rules=["second_conflict"])
+    assert sent[0]["event"] == "job_ended" and sent[0]["event_type"] == "conflict"
+    assert sent[0]["rules_failed"] == ["second_conflict"]
+
+
+# ---- per-repo dispatch lock ----
+
+def test_repo_lock_blocks_same_repo_only(client, env, hook, monkeypatch, fake):  # noqa: F811
+    monkeypatch.setenv("FIXER_DISPATCH", "1")
+    monkeypatch.setenv("FIXER_MAX_CONCURRENT", "3")
+    a = make(client, repo="menkinds/fixer")
+    b = make(client, repo="menkinds/fixer")
+    c = make(client, repo="menkinds/parts")
+    tachikoma.run_pass()
+    states = {t: row(env, t) for t in (a, b, c)}
+    sent_ids = [t for t, r in states.items() if r["status"] == "running"]
+    assert len(sent_ids) == 2 and c in sent_ids  # other repos stay parallel
+    waiting = states[b] if states[a]["status"] == "running" else states[a]
+    assert waiting["dispatch_status"] == "waiting_repo" and "같은 저장소" in waiting["dispatch_note"]
+    # job ended, PR open (pipeline waits): still blocked
+    first = a if states[a]["status"] == "running" else b
+    task, _ = db.get_task(first), None
+    with db.immediate() as conn:
+        conn.execute("UPDATE tasks SET status='done', pr_url=?, job_id='jz' WHERE id=?", (PR, first))
+    automerge._open_row(db.get_task(first), "jz", "x")
+    automerge._upd(first, stage="ci_wait")
+    tachikoma.run_pass()
+    other = b if first == a else a
+    assert row(env, other)["status"] != "running"
+    # PR merged: lock opens
+    automerge._upd(first, stage="done", pr_state="merged")
+    tachikoma.run_pass()
+    assert row(env, other)["status"] == "running"
+
+
+def test_review_pr_blocks_until_closed(client, env, fake):  # noqa: F811
+    t, _ = task_with_pr(client)
+    automerge._open_row(t, "j1", "x")  # stage review, pr open
+    other = db.create_task("personal", "n", triage="now", repo="menkinds/fixer")
+    assert automerge.repo_blocker(other)
+    fake.pr["state"] = "closed"
+    automerge.advance(t["id"])
+    assert automerge.repo_blocker(other) is None
+
+
+def test_diff_helpers():
+    assert automerge.test_summary_ok("5 passed, 0 failed")
+    assert not automerge.test_summary_ok("5 passed, 1 failed")
+    assert not automerge.test_summary_ok("")
+    assert automerge.risky_file("app/oauth.py") and automerge.risky_file("app/x.py") is None
