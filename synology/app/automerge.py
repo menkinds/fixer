@@ -27,12 +27,38 @@ _lock = threading.RLock()
 # ---- policy ----------------------------------------------------------------
 
 
+CI_MODES = ("auto", "on", "off")
+
+
+def _ensure_ci_mode() -> None:
+    """repo_policy.ci_mode: NULL or 'auto' = found from GitHub, 'on'/'off' = set by hand. Old rows become auto."""
+    conn = db.connect()
+    try:
+        if "ci_mode" not in {r[1] for r in conn.execute("PRAGMA table_info(repo_policy)")}:
+            conn.execute("ALTER TABLE repo_policy ADD COLUMN ci_mode TEXT")
+            conn.commit()
+    finally:
+        conn.close()
+
+
+def _ci(repo: str, mode: str, fallback: bool) -> tuple[bool, bool | None]:
+    """(has_ci, detected). auto uses the GitHub answer; when GitHub cannot tell, the fallback."""
+    detected = github.has_pr_ci(repo) if mode == "auto" else None
+    if mode == "on":
+        return True, detected
+    if mode == "off":
+        return False, detected
+    return (fallback if detected is None else detected), detected
+
+
 def default_policy(repo: str) -> dict:
+    has_ci, detected = _ci(repo, "auto", repo not in NO_CI_DEFAULT)
     return {"repo": repo, "auto_merge": repo in DEFAULT_ON, "deploy_task": DEFAULT_ON.get(repo, ""),
-            "has_ci": repo not in NO_CI_DEFAULT, "saved": False}
+            "has_ci": has_ci, "ci_mode": "auto", "ci_detected": detected, "saved": False}
 
 
 def get_policy(repo: str) -> dict:
+    _ensure_ci_mode()
     conn = db.connect()
     try:
         r = conn.execute("SELECT * FROM repo_policy WHERE repo = ?", (repo,)).fetchone()
@@ -40,11 +66,18 @@ def get_policy(repo: str) -> dict:
         conn.close()
     if r is None:
         return default_policy(repo)
+    mode = r["ci_mode"] if r["ci_mode"] in CI_MODES else "auto"
+    has_ci, detected = _ci(repo, mode, bool(r["has_ci"]))
     return {"repo": repo, "auto_merge": bool(r["auto_merge"]), "deploy_task": r["deploy_task"] or "",
-            "has_ci": bool(r["has_ci"]), "saved": True}
+            "has_ci": has_ci, "ci_mode": mode, "ci_detected": detected, "saved": True}
 
 
-def set_policy(repo: str, auto_merge: bool, deploy_task: str, has_ci: bool) -> dict:
+def set_policy(repo: str, auto_merge: bool, deploy_task: str, has_ci: bool | str = "auto") -> dict:
+    """has_ci: True/'on' or False/'off' sets CI by hand; 'auto' lets FIXER find it on GitHub."""
+    mode = {True: "on", False: "off"}.get(has_ci, has_ci) if isinstance(has_ci, bool) else has_ci
+    if mode not in CI_MODES:
+        raise db.TaskError("ci must be auto, on or off", 400)
+    _ensure_ci_mode()
     repo = db.norm_repo(repo) or ""
     if not repo:
         raise db.TaskError("repo is required", 400)
@@ -53,10 +86,11 @@ def set_policy(repo: str, auto_merge: bool, deploy_task: str, has_ci: bool) -> d
         raise db.TaskError("deploy task name has bad characters", 400)
     with db.immediate() as conn:
         conn.execute(
-            "INSERT INTO repo_policy (repo, auto_merge, deploy_task, has_ci, updated_at) VALUES (?, ?, ?, ?, ?)"
+            "INSERT INTO repo_policy (repo, auto_merge, deploy_task, has_ci, ci_mode, updated_at)"
+            " VALUES (?, ?, ?, ?, ?, ?)"
             " ON CONFLICT(repo) DO UPDATE SET auto_merge = excluded.auto_merge, deploy_task = excluded.deploy_task,"
-            " has_ci = excluded.has_ci, updated_at = excluded.updated_at",
-            (repo, int(auto_merge), deploy_task or None, int(has_ci), db._now()))
+            " has_ci = excluded.has_ci, ci_mode = excluded.ci_mode, updated_at = excluded.updated_at",
+            (repo, int(auto_merge), deploy_task or None, int(mode != "off"), mode, db._now()))
     return get_policy(repo)
 
 

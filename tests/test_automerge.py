@@ -32,6 +32,8 @@ class Fake:
         mp.setattr(github, "merge_pr", self.merge)
         self.repos: list[str] = []
         mp.setattr(github, "list_repos", lambda: list(self.repos))
+        self.ci: dict[str, bool | None] = {}
+        mp.setattr(github, "has_pr_ci", lambda r: self.ci.get(r))
         mp.setattr(nas_runner, "start", lambda name: self.deploys.append(name) or "run1")
         mp.setattr(nas_runner, "status", lambda rid: self.deploy_state)
         mp.setattr(lucy_webhook, "notify", lambda task, job_id, summary, **kw: self.wakes.append(
@@ -335,3 +337,52 @@ def test_multi_repo_task_is_never_auto_merged(client, fake):
     automerge.on_job_end(db.get_task(task["id"]), "done", summary, summary)
     assert fake.merged == []
     assert [(w["event_type"], w["rules"]) for w in fake.wakes] == [("needs_review", ["multi_repo"])]
+
+
+
+def test_ci_auto_follows_github_and_manual_overrides(client, fake):
+    fake.ci = {"menkinds/pantry": False, "menkinds/meeting": True}
+    assert automerge.get_policy("menkinds/pantry")["has_ci"] is False          # found: no PR runs
+    assert automerge.get_policy("menkinds/meeting")["has_ci"] is True          # found: PR runs
+    assert automerge.get_policy("menkinds/unknown")["has_ci"] is True          # GitHub could not tell: old default
+    assert automerge.get_policy("menkinds/studios")["has_ci"] is False         # old default for studios
+    automerge.set_policy("menkinds/pantry", True, "", "on")
+    p = automerge.get_policy("menkinds/pantry")
+    assert p["has_ci"] is True and p["ci_mode"] == "on"
+    automerge.set_policy("menkinds/pantry", True, "", "auto")
+    assert automerge.get_policy("menkinds/pantry")["has_ci"] is False
+    r = client.post("/repos", data={"repo": "menkinds/meeting", "auto_merge": "1", "ci_mode": "auto"}, follow_redirects=False)
+    assert r.status_code == 303 and automerge.get_policy("menkinds/meeting")["ci_mode"] == "auto"
+    assert client.post("/repos", data={"repo": "menkinds/meeting", "ci_mode": "maybe"}).status_code == 400
+    page = client.get("/repos").text
+    assert 'name="ci_mode"' in page and "감지: 있음" in page
+
+
+def test_old_saved_rows_become_auto(client, fake):
+    from app import db
+    automerge.get_policy("menkinds/x")  # makes sure the column exists
+    with db.immediate() as conn:
+        conn.execute("INSERT INTO repo_policy (repo, auto_merge, deploy_task, has_ci, updated_at) VALUES"
+                     " ('menkinds/old', 1, NULL, 0, '2026-12-01')")
+    fake.ci = {"menkinds/old": True}
+    p = automerge.get_policy("menkinds/old")
+    assert p["ci_mode"] == "auto" and p["has_ci"] is True
+
+
+def test_has_pr_ci_reads_pull_request_runs_and_caches(monkeypatch):
+    calls = []
+    monkeypatch.setenv("FIXER_GITHUB_TOKEN", "fake")
+    github._ci_cache.clear()
+
+    def req(method, path, body=None, accept=None):
+        calls.append(path)
+        if "boom" in path:
+            raise github.GitHubError("x", 500)
+        return {"total_count": 3 if "yes" in path else 0}
+    monkeypatch.setattr(github, "_request", req)
+    assert github.has_pr_ci("menkinds/yes") is True and github.has_pr_ci("menkinds/no") is False
+    assert github.has_pr_ci("menkinds/yes") is True and len(calls) == 2  # cached
+    assert calls[0] == "/repos/menkinds/yes/actions/runs?event=pull_request&per_page=1"
+    assert github.has_pr_ci("menkinds/boom") is None
+    monkeypatch.delenv("FIXER_GITHUB_TOKEN")
+    assert github.has_pr_ci("menkinds/zzz") is None
