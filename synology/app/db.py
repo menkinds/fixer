@@ -752,16 +752,19 @@ def _open_count(conn, task_id: str) -> int:
                         (task_id,)).fetchone()[0]
 
 
-def _release(conn, task_id: str, note: str, final: bool = False) -> None:
-    """Free the slot after a failed job. Count it, wait with backoff, escalate after MAX_SENDS."""
+def _release(conn, task_id: str, note: str, final: bool = False, free: bool = False) -> None:
+    """Free the slot after a failed job. Count it, wait with backoff, escalate after MAX_SENDS.
+
+    free: the runner restarted under the job (NAS shutdown). Not the task's fault: no count, no wait.
+    """
     task = _row(conn.execute("SELECT * FROM tasks WHERE id = ?", (task_id,)).fetchone())
-    count = task["retry_count"] + 1
+    count = task["retry_count"] + (0 if free else 1)
     if final:  # a permanent failure: retrying cannot help
         count = max(count, MAX_SENDS)
     if count >= MAX_SENDS:
         status, next_at = "escalated", None
     else:
-        status, next_at = _restore_status(task), ts_after(backoff_seconds(count))
+        status, next_at = _restore_status(task), (None if free else ts_after(backoff_seconds(count)))
         if status == "needs_answer" and not _open_count(conn, task_id):
             status = "failed"  # a follow-up job failed and no open question is left to answer
     conn.execute(
@@ -798,7 +801,8 @@ def apply_poll(task_id: str, job_id: str | None, action: str, *, pr_url=None, no
     """Write one poll result. Return the task, or None when the task changed and nothing was written.
 
     The check and the write share one transaction, so two ticks cannot apply one result twice.
-    action: done | failed (end, no retry) | questions (end with open questions) | limit | retry | stale_send.
+    action: done | failed (end, no retry) | questions (end with open questions) | limit | retry | stale_send
+    | interrupted (the runner restarted under the job: send again, not counted).
     """
     with immediate() as conn:
         r = conn.execute("SELECT * FROM tasks WHERE id = ?", (task_id,)).fetchone()
@@ -834,8 +838,8 @@ def apply_poll(task_id: str, job_id: str | None, action: str, *, pr_url=None, no
                 (_restore_status(task) if not (task["resume_status"] == "needs_answer"
                                                and not _open_count(conn, task_id)) else "failed",
                  (note or "usage limit")[:500], next_at, _now(), task_id))
-        else:  # retry, stale_send
-            _release(conn, task_id, note or "hook job failed")
+        else:  # retry, stale_send, interrupted
+            _release(conn, task_id, note or "hook job failed", free=action == "interrupted")
     return get_task(task_id)
 
 
