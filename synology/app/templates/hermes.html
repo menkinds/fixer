@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block title %}Hermes{% endblock %}
+{% block main %}
+<h1>{{ icon('bot') }} Hermes 상태</h1>
+<p class="muted">NAS 안의 Hermes에서 읽기만 합니다. 설정과 키는 여기서 바꾸지 않습니다.</p>
+{% if h.state == 'up' %}
+<div class="card" data-hermes-state="up"><p>{{ icon('activity') }} <strong>동작 중</strong>{% if h.version %} · 버전 {{ h.version }}{% endif %}</p></div>
+{% if h.sessions_state == 'ok' %}
+  <h2>{{ icon('clock') }} 최근 세션</h2>
+  {% if h.sessions %}
+  <table data-sessions>
+    <thead><tr><th>제목</th><th>출처</th><th>시각</th></tr></thead>
+    <tbody>{% for s in h.sessions %}<tr><td>{{ s.title or s.id or '(제목 없음)' }}</td><td>{{ s.source }}</td><td>{{ s.when }}</td></tr>{% endfor %}</tbody>
+  </table>
+  {% else %}<p class="muted" data-empty>최근 세션이 없습니다.</p>{% endif %}
+{% elif h.sessions_state == 'no_key' %}
+  <p class="muted" data-sessions-note="no_key">세션을 보려면 FIXER_HERMES_API_KEY(읽기용 API 키)를 설정하세요.</p>
+{% elif h.sessions_state == 'denied' %}
+  <p class="muted" data-sessions-note="denied">Hermes가 키를 거부했습니다. FIXER_HERMES_API_KEY를 확인하세요.</p>
+{% else %}
+  <p class="muted" data-sessions-note="error">세션 목록을 읽지 못했습니다.</p>
+{% endif %}
+{% else %}
+<div class="card" data-hermes-state="down"><p>{{ icon('triangle-alert') }} <strong>응답 없음</strong></p></div>
+{% endif %}
+<style>table[data-sessions]{width:100%;border-collapse:collapse}table[data-sessions] td,table[data-sessions] th{padding:6px 8px;border-bottom:1px solid var(--line);text-align:left}</style>
+{% endblock %}

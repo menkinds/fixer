@@ -240,6 +240,14 @@ def owner_answers_lucy(request: Request, qid: str, answer: str = Form(""), actio
     return RedirectResponse("/questions?to=lucy", status_code=303)
 
 
+@router.get("/hermes", response_class=HTMLResponse)
+def hermes_page(request: Request):
+    """Hermes status (read only): health from the API server, recent sessions when a key is set."""
+    from . import hermes_status
+
+    return _page(request, "hermes.html", lane=None, active="hermes", h=hermes_status.fetch())
+
+
 @router.get("/usage", response_class=HTMLResponse)
 def usage_page(request: Request, range: str = "7"):
     """Token usage trend: Lara hook subscription windows (5 hours, weekly) from stored samples."""

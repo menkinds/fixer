@@ -43,6 +43,7 @@ SECRET_KEYS: tuple[str, ...] = (
     "FIXER_ATTACHMENT_SIGN_SECRET",
     "FIXER_GITHUB_TOKEN",
     "FIXER_NAS_RUNNER_TOKEN",
+    "FIXER_HERMES_API_KEY",
 )
 
 PLAIN_KEYS: tuple[str, ...] = (
@@ -65,6 +66,7 @@ PLAIN_KEYS: tuple[str, ...] = (
     "FIXER_ATTACHMENT_TTL_SECONDS",
     "FIXER_ATTACHMENT_INLINE_MAX_BYTES",
     "FIXER_NAS_RUNNER_URL",
+    "FIXER_HERMES_URL",
 )
 
 ALL_KEYS: tuple[str, ...] = tuple(DEFAULTS) + PLAIN_KEYS + SECRET_KEYS
