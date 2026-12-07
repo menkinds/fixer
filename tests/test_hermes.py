@@ -325,3 +325,17 @@ def test_deploy_kit_rules():
         assert f"- {tool}" in texts["config.yaml"], tool
     for word in ("머지", "권한", "삭제", "비밀", ".env", "NAS", "회사"):
         assert word in texts["SOUL.md"], word
+
+
+def test_deploy_kit_host_network():
+    from pathlib import Path
+    import yaml
+
+    kit = Path(__file__).resolve().parent.parent / "deploy" / "hermes"
+    svc = yaml.safe_load((kit / "docker-compose.yml").read_text())["services"]["hermes"]
+    assert svc["network_mode"] == "host"
+    assert "ports" not in svc and "extra_hosts" not in svc
+    assert svc["environment"]["WEBHOOK_PORT"] == "8644"
+    cfg = yaml.safe_load((kit / "config.yaml").read_text())
+    assert cfg["platforms"]["webhook"]["extra"]["host"] == "127.0.0.1"
+    assert "localhost:8644" not in (kit / "config.yaml").read_text()

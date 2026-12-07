@@ -49,11 +49,13 @@ mcp_servers:
       resources: false
 
 # Webhook from FIXER. FIXER signs each event with the generic scheme (X-Webhook-Signature-V2).
-# FIXER_HERMES_WEBHOOK_URL in the FIXER .env is http://localhost:8644/webhooks/fixer
+# FIXER_HERMES_WEBHOOK_URL in the FIXER .env is http://127.0.0.1:8644/webhooks/fixer
 platforms:
   webhook:
     enabled: true
     extra:
+      # Host network mode: bind to 127.0.0.1 to keep port 8644 off the LAN. See https://github.com/NousResearch/hermes-agent/blob/main/skills/autonomous-ai-agents/hermes-agent/references/webhooks.md
+      host: "127.0.0.1"
       port: 8644
       routes:
         fixer:
