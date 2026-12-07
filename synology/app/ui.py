@@ -211,6 +211,33 @@ def owner_answer(request: Request, qid: str, answer: str = Form("")):
     return RedirectResponse("/questions?to=owner", status_code=303)
 
 
+@router.post("/questions/lucy/{qid}/answer")
+def owner_answers_lucy(request: Request, qid: str, answer: str = Form(""), action: str = Form("close")):
+    """The owner answers a question meant for Lucy (when Lucy is out). close: answer and close.
+    follow_up: a hook job question gets the answer and its job continues on the same branch."""
+    from . import tachikoma
+
+    answer = answer.strip()
+    if action not in ("close", "follow_up") or len(answer) > 5000 or (action == "follow_up" and not answer):
+        raise HTTPException(status_code=400, detail="bad answer or action")
+    q = db.get_question(qid)
+    if q is None:
+        raise HTTPException(status_code=404)
+    if q["status"] != "open":
+        raise HTTPException(status_code=409, detail="question is not open")
+    text = f"(용용 답변) {answer}" if answer else "(용용이 닫음)"
+    try:
+        if action == "follow_up":
+            tachikoma.send_follow_up(qid, text)
+        else:
+            db.close_question(qid, text)
+    except db.TaskError as e:
+        raise HTTPException(status_code=e.code, detail=e.message)
+    events.record("owner_answered", "ok", actor="owner", task_id=q["task_id"], repo=q["repo"], pr=q["pr"],
+                  note=f"{q['text'][:100]}: {text[:150]}", notify=False)
+    return RedirectResponse("/questions?to=lucy", status_code=303)
+
+
 @router.get("/repos", response_class=HTMLResponse)
 def repos_page(request: Request):
     """Per-repo auto merge settings. 100 per page (?page=N)."""

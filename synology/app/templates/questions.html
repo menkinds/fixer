@@ -10,7 +10,7 @@
 {% if error %}<p class="err">{{ icon('triangle-alert') }} {{ error }}</p>{% endif %}
 <p class="qview">{% if archive_view %}<a href="/questions?to={{ to }}">{{ icon('circle-help') }} 열린 질문 보기</a>{% else %}<a href="/questions?to={{ to }}&view=archive">{{ icon('archive') }} 보관함 보기 ({{ archive_count }}) · 답변 완료·거둔 질문</a>{% endif %}</p>
 {% if to == 'lucy' %}
-{% if not archive_view %}<p class="muted">모든 에이전트가 루시에게 남긴 열린 질문입니다. 답변은 Lucy가 MCP로 합니다. 용진이 정해야 하는 것만 Lucy가 용진에게 넘깁니다.</p>{% endif %}
+{% if not archive_view %}<p class="muted">모든 에이전트가 루시에게 남긴 열린 질문입니다. 답변은 Lucy가 MCP로 합니다. Lucy가 쉬는 동안에는 '내가 대신 답하기'로 직접 답하거나 닫을 수 있습니다. 용진이 정해야 하는 것만 Lucy가 용진에게 넘깁니다.</p>{% endif %}
 {% for q in rows %}
 <div class="card">
   <p>{{ q.text }}</p>
@@ -22,6 +22,14 @@
   {% if archive_view %}
   <p><span class="badge">{{ '에스컬레이션' if q.status == 'escalated' else '답변 완료' }}</span>{% if q.answered_at %} <span class="muted">{{ q.answered_at|kst }}</span>{% endif %}</p>
   {% if q.answer %}<p class="answer">{{ icon('message-square') }} {{ q.answer }}</p>{% endif %}
+  {% else %}
+  <details><summary>{{ icon('user-round-check') }} 내가 대신 답하기</summary>
+  <form method="post" action="/questions/lucy/{{ q.id }}/answer">
+    <textarea name="answer" maxlength="5000" placeholder="답변 (비우면 답 없이 닫기)" aria-label="답변"></textarea>
+    <button type="submit" name="action" value="close">{{ icon('send') }} 답하고 닫기</button>
+    {% if q.job_id and q.task_id %}<button type="submit" name="action" value="follow_up">{{ icon('play') }} 답 보내고 작업 이어가기</button>{% endif %}
+  </form>
+  </details>
   {% endif %}
 </div>
 {% else %}<p class="muted">{{ '보관된 질문이 없습니다.' if archive_view else '열린 질문이 없습니다.' }}</p>{% endfor %}
