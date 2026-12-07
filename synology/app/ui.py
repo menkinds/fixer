@@ -69,7 +69,9 @@ def dispatch_reason(task: dict) -> str:
         if code == 413 or "too large" in note.lower():
             return "요청이 너무 커서 훅이 거부했어요 (HTTP 413). 첨부 이미지를 줄여 보세요."
         if 400 <= code < 500:
-            return f"훅이 요청을 거부했어요 (HTTP {code}). 다시 보내도 같아서 재시도하지 않았어요."
+            why = re.search(r"HTTPError \d{3} \((.+?)\)(?: \[|$)", note)
+            reason = f" 이유: {why.group(1)}" if why else ""
+            return f"훅이 요청을 거부했어요 (HTTP {code}).{reason} 다시 보내도 같아서 재시도하지 않았어요."
         return f"훅 호출이 {task.get('retry_count') or 0}번 실패했어요 (HTTP {code})."
     if "hook call failed" in note:
         return f"훅 호출이 {task.get('retry_count') or 0}번 실패했어요."

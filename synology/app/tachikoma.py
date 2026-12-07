@@ -21,7 +21,7 @@ DEFAULT_HOOK_URL = "https://claude-hook.effortlesslab.com/hooks/run"
 TICK_SECONDS = 15.0
 HOOK_TIMEOUT = 20.0
 USER_AGENT = "fixer-tachikoma/0.3"
-PROMPT_MAX_BYTES = 100_000  # the hook gets a prompt at most this big; over it, images go as links
+PROMPT_MAX_CHARS = 20_000  # claude-runner rejects a longer prompt with 400 (MAX_PROMPT); over it, images go as links
 
 _pass_lock = threading.Lock()
 _wake = threading.Event()
@@ -87,7 +87,7 @@ _URL_RE = re.compile(r"https?://\S+")
 def _outgoing_prompt(prompt: str, task_id: str) -> str:
     """The prompt for the hook: images inline when the whole thing stays small, else as links."""
     full = attachments.refresh_prompt(prompt, task_id, inline=True)
-    if len(full.encode()) <= PROMPT_MAX_BYTES:
+    if len(full) <= PROMPT_MAX_CHARS:
         return full
     log.info("task %s prompt too big for inline images (%s bytes); sending links", task_id, len(full.encode()))
     return attachments.refresh_prompt(prompt, task_id)
@@ -118,8 +118,8 @@ def _failure_note(e: Exception, size: int | None = None) -> str:
         else:
             try:
                 data = json.loads(body)
-                err = data.get("error") if isinstance(data, dict) else None
-                if isinstance(err, (str, int)) and len(str(err)) <= 40 and "<" not in str(err):
+                err = (data.get("error") or data.get("detail")) if isinstance(data, dict) else None  # runner: detail
+                if isinstance(err, (str, int)) and len(str(err)) <= 80 and "<" not in str(err):
                     note += f" ({err})"
             except ValueError:
                 text = " ".join(_URL_RE.sub("", body).split())
