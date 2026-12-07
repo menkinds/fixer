@@ -1,6 +1,6 @@
 # README_CLAUDE (/save)
 
-> 최종 갱신: 2026-12-07
+> 최종 갱신: 2026-12-08
 
 ## 현재 상태
 - 2026-12-07 (Hermes 구성·질문함·여러 저장소 작업): Hermes가 NAS에서 FIXER 질문의 1차 담당으로 동작함(웹훅 127.0.0.1:8644, routes fixer, 1+1 테스트 질문을 답하고 닫음 확인). 머지 완료·NAS 미반영: #71 루시 대신 답하기, #74 작업 하나에 여러 저장소(extra_repos, gbrain-nas 러너 #244 필요), #76 Hermes report_event 형식, #77 CI 자동 감지(ci_mode). 여러 저장소 작업은 자동 병합하지 않음.
@@ -12,8 +12,16 @@
 - 저장소 설정: 자동 병합은 fixer·parts만 켬(meeting-minutes·studios는 선택). CI는 이제 자동.
 - FIXER 작업: parts·studios·nas-runner·pantry에 기본 CI 추가(저장소 4개를 한 작업으로, 지시서는 세션 기록 참고).
 - FIXER 작업: nas-runner 배포 연동(A nas-runner + B fixer를 한 작업으로 가능).
-- FIXER 작업: Hermes 상태를 FIXER 화면에 보이기(8642 api_server 또는 9119 대시보드에서 읽기만).
+- NAS: FIXER `.env`에 `FIXER_HERMES_API_KEY`(Hermes API_SERVER_KEY) 넣어야 세션 목록이 보임. 없으면 상태만. 넣은 뒤 `/hermes`에서 세션 응답 모양 확인(미확인).
 - 닫은 PR(#30 #44 #67 #68)의 브랜치는 이 세션에서 삭제가 막힘(프록시 403) → GitHub 웹에서 삭제.
+
+## 최신 작업 (FIXER에 Hermes 상태 보이기, 2026-12-08)
+- 조사(작업 호스트의 127.0.0.1에서 확인): 8642 API 서버는 살아 있음. `GET /health`는 키 없이 `{"status":"ok","platform":"hermes-agent","version":"0.23.6"}`. `/health/detailed`, `/v1/models`, `/api/jobs`, `/api/sessions`는 키(API_SERVER_KEY) 없으면 401. 9119 대시보드는 연결 안 됨(미확인, 쓰지 않음).
+- 한 일: 헤더 bot 아이콘 → `/hermes`. `hermes_status.fetch()`가 /health로 동작 여부·버전, 키가 있으면 `/api/sessions?limit=10`으로 최근 세션을 읽음. 응답 없으면 "응답 없음". GET만 사용, Hermes 설정·키는 안 바꿈.
+- 새 env: `FIXER_HERMES_URL`(기본 http://127.0.0.1:8642), `FIXER_HERMES_API_KEY`(비밀). `.env.example`에 추가.
+- 바뀐 파일: `synology/app/{hermes_status.py(새),ui.py,config.py,templates/hermes.html(새),templates/base.html}`, `synology/.env.example`, `tests/test_hermes_status.py`(새, 가짜 Hermes 서버 7개).
+- 확인: 새 테스트 7개 통과. 전체 pytest 441개 통과(`-n 8`).
+- 미확인: 키가 있을 때 실제 `/api/sessions` 응답 모양(키가 없어 못 봄; 파서는 list 또는 sessions/data/items/results를 받고 id·title·source·last_active를 추정해 읽음). 실제 브라우저 렌더링.
 
 ## 최신 작업 (인박스 "대기중" 딱지, 2026-12-07)
 - 한 일: 개인/회사 인박스 카드(`templates/lane.html`)에 `dispatch_status == 'waiting_repo'`(같은 저장소의 다른 작업·열린 PR 때문에 대기)이면 시계 아이콘 "대기중" 딱지(`data-waiting-repo`) 표시. 딱지에 마우스를 올리면 사유(dispatch_note).
