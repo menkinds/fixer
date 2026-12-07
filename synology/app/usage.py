@@ -156,3 +156,58 @@ def report_lines() -> list[str]:
     for key in ("usage:seven_day:pct", "usage:seven_day:ratio", "usage:five_hour:ratio"):
         lines.append(f"{key} {'would fire' if key in firing else 'quiet'}")
     return lines
+
+
+RANGES = {"1": 1, "7": 7, "30": 30}
+CHART_W, CHART_H = 640, 200
+
+
+def series(days: int) -> list[dict]:
+    """Samples of the last `days` days, oldest first: [{t (unix), five, seven}] with percent values or None."""
+    cutoff = (db.parse_ts(db._now()) - timedelta(days=days)).isoformat(timespec="seconds")
+    conn = db.connect()
+    try:
+        rows = conn.execute("SELECT observed_at, five_util, seven_util FROM usage_samples"
+                            " WHERE observed_at >= ? ORDER BY id", (cutoff,)).fetchall()
+    finally:
+        conn.close()
+    out = []
+    for r in rows:
+        at = db.parse_ts(r["observed_at"])
+        if at is None:
+            continue
+        out.append({"t": at.timestamp(), "at": r["observed_at"],
+                    "five": None if r["five_util"] is None else _pct(r["five_util"]),
+                    "seven": None if r["seven_util"] is None else _pct(r["seven_util"])})
+    return out
+
+
+def chart_points(points: list[dict], key: str) -> str:
+    """SVG polyline `points` string for one series. Y is 0-100 percent, X is time over the shown span."""
+    pts = [p for p in points if p[key] is not None]
+    if not pts:
+        return ""
+    t0, t1 = points[0]["t"], points[-1]["t"]
+    span = (t1 - t0) or 1.0
+    coords = []
+    for p in pts:
+        x = round((p["t"] - t0) / span * CHART_W, 1) if t1 > t0 else CHART_W / 2
+        y = round(CHART_H - min(max(p[key], 0), 100) / 100 * CHART_H, 1)
+        coords.append(f"{x:g},{y:g}")
+    return " ".join(coords)
+
+
+def daily_peaks(points: list[dict]) -> list[dict]:
+    """Peak percent per Seoul day: [{day, five, seven}], newest first."""
+    from datetime import datetime, timezone
+
+    kst = timezone(timedelta(hours=9))
+    days: dict[str, dict] = {}
+    for p in points:
+        d = datetime.fromtimestamp(p["t"], kst).strftime("%m-%d")
+        row = days.setdefault(d, {"day": d, "five": None, "seven": None})
+        for k in ("five", "seven"):
+            if p[k] is not None and (row[k] is None or p[k] > row[k]):
+                row[k] = p[k]
+    return [{"day": r["day"], "five": "-" if r["five"] is None else f"{r['five']:g}",
+             "seven": "-" if r["seven"] is None else f"{r['seven']:g}"} for r in reversed(list(days.values()))]
