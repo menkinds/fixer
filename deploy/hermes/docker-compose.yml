@@ -20,8 +20,8 @@ services:
     volumes:
       # All Hermes state (sessions, memory, skills) lives here.
       - ./data:/opt/data
-      # Config and persona are read-only: Hermes cannot change its own rules.
-      - ./config.yaml:/opt/data/config.yaml:ro
+      # config.yaml is writable: Hermes migrates its schema at start (adds _config_version). The persona stays read-only.
+      - ./config.yaml:/opt/data/config.yaml
       - ./SOUL.md:/opt/data/SOUL.md:ro
     deploy:
       resources:

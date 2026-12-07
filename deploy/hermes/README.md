@@ -50,7 +50,7 @@ The Hermes token does not work on the `/api/` routes.
 | `config.yaml` | Model endpoint, FIXER as MCP server, webhook route, built-in tools turned off. |
 | `SOUL.md` | The persona: what Hermes may answer and what it must escalate. Korean. |
 
-`config.yaml` and `SOUL.md` are mounted read-only. Edit them in the folder, then restart the project.
+`SOUL.md` is mounted read-only. `config.yaml` is writable because Hermes migrates its schema at start (it adds `_config_version`). Edit both in the folder, then restart the project.
 Do not run a second Hermes gateway container on the same `data/` folder.
 
 ## Model
@@ -64,7 +64,6 @@ Fill `TELEGRAM_BOT_TOKEN` and `TELEGRAM_ALLOWED_USERS` in `.env`, then restart. 
 
 ## If something does not work
 
-- **Hermes cannot start because config.yaml is read-only.** Remove `:ro` from the `config.yaml` line in `docker-compose.yml` and restart. Then check that Hermes did not write a secret into the file.
 - **Webhook answers 401 or 404.** The secret in the two `.env` files is not the same, or the clock of the NAS and the container differ by more than 300 seconds.
 - **No answer from Hermes.** After 10 minutes FIXER sends the question to Lucy by itself. Check the Hermes log for the MCP connection.
 - **Check which tools are off.** Run `hermes tools` inside the container. The built-in tools `terminal`, `file`, `browser`, `web`, `search`, `vision`, `cronjob`, `delegation` must be off (set by `agent.disabled_toolsets`).
