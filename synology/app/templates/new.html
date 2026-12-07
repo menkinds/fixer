@@ -13,8 +13,13 @@
   <select id="triage" name="triage">
     {% for v, l in TRIAGE_CHOICES %}<option value="{{ v }}" {{ 'selected' if form.get('triage', '') == v }}>{{ l }}</option>{% endfor %}
   </select>
-  <label for="repo">저장소 (선택)</label>
-  <input type="text" id="repo" name="repo" list="repo-list" value="{{ form.get('repo', '') }}" placeholder="owner/name" autocomplete="off">
+  {% set picked = form.get('repos', []) %}
+  <label>저장소 (선택 · 여러 개 고르면 저장소마다 작업이 하나씩 만들어집니다)</label>
+  <details class="repo-pick" data-repo-pick {{ 'open' if picked }}>
+    <summary>{{ icon('github') }} <span data-repo-sum>{{ picked|join(', ') if picked else '저장소 고르기' }}</span></summary>
+    <div class="repo-opts">{% for r in repos %}<label class="check"><input type="checkbox" name="repo" value="{{ r }}" {{ 'checked' if r in picked }}> {{ r }}</label>{% else %}<p class="muted">알려진 저장소가 없습니다. 아래에 직접 적으세요.</p>{% endfor %}</div>
+  </details>
+  <input type="text" id="repo" name="repo" list="repo-list" value="{{ form.get('repo_typed', '') }}" placeholder="목록에 없으면 owner/name 직접 입력" autocomplete="off" aria-label="저장소 직접 입력">
   <datalist id="repo-list">{% for r in repos %}<option value="{{ r }}">{% endfor %}</datalist>
   <label for="prompt">작업 지시서 (선택)</label>
   <textarea id="prompt" name="prompt" rows="10">{{ form.get('prompt', '') }}</textarea>
