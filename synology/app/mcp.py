@@ -44,8 +44,18 @@ TOOLS = [
               "cursor": {"type": "string", "description": "next_cursor of the last page."}})),
     ("get_task", "Get one task by id.", _schema({"id": _S}, ["id"])),
     ("create_task", "Create a task.", _schema({"lane": _LANE, **_TASK_FIELDS, "attachments": _ATT_IN}, ["lane", "title"])),
-    ("update_task", "Edit a task. A lane change is not allowed.", _schema({"id": _S, **_TASK_FIELDS, "attachments": _ATT_IN,
-                                                                 "remove_attachment_ids": {"type": "array", "items": _S}}, ["id"])),
+    ("update_task",
+     "Edit a task. A lane change is not allowed. "
+     "Body replace is blocked; use append_note to add text (FIXER adds it at the end under a [actor date KST] header). "
+     "A body is accepted only with replace_body_confirm=true and only if it still contains the whole old body. "
+     "prompt can be replaced only while status is new, held, prep, failed or escalated; the old value is kept in the history.",
+     _schema({"id": _S, **_TASK_FIELDS,
+              "append_note": {"type": "string", "description": "Text to add to the end of the body as a new paragraph. Use this instead of body."},
+              "replace_body_confirm": {"type": "boolean", "description": "Needed with body. The new body must contain the old body."},
+              "attachments": _ATT_IN, "remove_attachment_ids": {"type": "array", "items": _S}}, ["id"])),
+    ("get_task_history", "Read-only change history of a task (body, prompt, title, repo, triage), newest first. "
+     "Without limit/offset returns up to 100 rows.",
+     _schema({"id": _S, "limit": {"type": "integer", "minimum": 1, "maximum": 200}, "offset": {"type": "integer", "minimum": 0}}, ["id"])),
     ("close_task", "Close a task (status done or closed) or reopen it (status new, only from done/closed; clears dispatch state). "
      "A running job is not stopped. Writes one 문서함 entry.",
      _schema({"id": _S, "status": {"type": "string", "enum": list(db.CLOSE_TARGETS)}, "note": _S}, ["id", "status"])),
@@ -130,6 +140,24 @@ def _task_for(args: dict, lanes: tuple[str, ...]) -> dict:
         raise ToolFail(404, "task not found")
     _need_lane(lanes, task["lane"])
     return task
+
+
+PROMPT_REPLACE_STATUSES = ("new", "held", "prep", "failed", "escalated")
+
+
+def _check_overwrite(args: dict, fields: dict, task: dict) -> None:
+    """MCP must not wipe text by mistake. Raise ToolFail before anything is written."""
+    if "body" in args:
+        new, old = args["body"], task["body"] or ""
+        if args.get("replace_body_confirm") is not True:
+            raise ToolFail(400, "body replace is blocked on MCP. Use append_note to add text to the body. "
+                                "(Replace is allowed only with replace_body_confirm=true and a body that contains the whole old body.)")
+        if not isinstance(new, str) or old not in new:
+            raise ToolFail(400, "body replace rejected: the new body does not contain the old body text. "
+                                "Use append_note to add text.")
+    if "prompt" in args and task["status"] not in PROMPT_REPLACE_STATUSES:
+        raise ToolFail(409, f"prompt cannot be replaced while status is {task['status']} "
+                            "(allowed: new, held, prep, failed, escalated)")
 
 
 def _fields(args: dict, allowed: set[str]) -> dict:
@@ -439,7 +467,13 @@ def call_tool(name: str, args: dict, lanes: tuple[str, ...], role: str | None = 
                 name, mime = attachments.validate(fn, data, existing, i)
                 checked.append((name, mime, data))
         before = db.get_task(args["id"])
-        task = db.update_task(args["id"], _fields(args, set(_TASK_FIELDS)))
+        fields = _fields(args, set(_TASK_FIELDS))
+        note = args.get("append_note")
+        _check_overwrite(args, fields, before)
+        try:
+            task = db.update_task(args["id"], fields, actor=_actor(lanes), append_note=note)
+        except db.TaskError as e:
+            raise ToolFail(e.code, e.message)
         if before and before["status"] != task["status"]:
             events.record("status_change", "info", actor=_actor(lanes), task_id=task["id"],
                           note=f"{before['status']} -> {task['status']}", notify=False)
@@ -449,6 +483,12 @@ def call_tool(name: str, args: dict, lanes: tuple[str, ...], role: str | None = 
             attachments.store(args["id"], checked)
         tachikoma.kick()
         return _with_attachments(task) if (new or remove) else task
+    if name == "get_task_history":
+        _task_for(args, lanes)
+        lim, off = args.get("limit", 100), args.get("offset", 0)
+        if not isinstance(lim, int) or not isinstance(off, int) or lim < 1 or off < 0:
+            raise ToolFail(400, "limit and offset must be integers (limit >= 1, offset >= 0)")
+        return db.list_revisions_range(args["id"], min(lim, 200), off)
     if name == "close_task":
         _task_for(args, lanes)
         status = args.get("status")
@@ -459,6 +499,8 @@ def call_tool(name: str, args: dict, lanes: tuple[str, ...], role: str | None = 
         except db.TaskError as e:
             raise ToolFail(e.code, e.message)
         note = " ".join(str(args.get("note") or "").split())[:200]
+        if note:  # keep the reason on the task too (the 문서함 entry stays)
+            task = db.update_task(task["id"], {}, actor=_actor(lanes), append_note=note)
         events.record("task_closed", "info", actor=_actor(lanes), task_id=task["id"], repo=task["repo"],
                       note=f"{'reopen' if status == 'new' else status}: {before} -> {task['status']}"
                            + (f" · {note}" if note else ""), notify=False)

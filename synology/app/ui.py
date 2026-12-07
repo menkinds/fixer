@@ -138,7 +138,11 @@ async def _read_uploads(files: list[UploadFile]) -> list[tuple[str, bytes]]:
 
 
 def _task_page(request: Request, lane: str, task: dict, error, status_code: int = 200) -> HTMLResponse:
+    rp = request.query_params.get("rp", "")
+    revs, info = db.list_revisions(task["id"], rp)
+    rpg = paging.build(request, "rp", rp, info["total"])
     return _page(request, "task.html", status_code, lane=lane, task=task, error=error, repos=repo_choices(lane),
+                 revisions=revs, rpg=rpg,
                  files=attachments.list_for_task(task["id"]), max_count=attachments.max_count())
 
 
