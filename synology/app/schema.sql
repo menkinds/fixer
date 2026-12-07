@@ -195,3 +195,15 @@ CREATE TABLE IF NOT EXISTS events (
 );
 CREATE INDEX IF NOT EXISTS idx_events_day ON events (day, id);
 CREATE INDEX IF NOT EXISTS idx_events_task ON events (task_id, id);
+
+-- Change history of task fields (body, prompt, title, repo, triage). Newest first on the task page.
+CREATE TABLE IF NOT EXISTS task_revisions (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    task_id    TEXT NOT NULL,
+    field      TEXT NOT NULL,
+    old_value  TEXT,
+    new_value  TEXT,
+    actor      TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_task_revisions_task ON task_revisions (task_id, id);

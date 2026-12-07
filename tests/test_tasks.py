@@ -229,7 +229,7 @@ def test_ui_repo_create_show_clear(client):
     assert "menkinds/fixer" in client.get("/personal").text
     client.post(r.headers["location"], data={"title": "a", "repo": ""})
     assert _api(client, tid)["repo"] is None
-    assert "menkinds/fixer" not in client.get(r.headers["location"]).text
+    assert 'id="repo" name="repo" list="repo-list" value=""' in client.get(r.headers["location"]).text  # old value stays only in 변경 이력
     assert "menkinds/fixer" not in client.get("/personal").text
 
 

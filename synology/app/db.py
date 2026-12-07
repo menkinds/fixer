@@ -441,8 +441,52 @@ def page_tasks(lane: str, statuses: tuple[str, ...] | None, exclude: tuple[str, 
     return [_row(r) for r in rows], {"page": pg, "pages": pages, "total": total}
 
 
-def update_task(task_id: str, fields: dict) -> dict:
-    """Edit title, body, triage, repo, prompt. `fields` holds only keys the caller sent."""
+REVISION_FIELDS = ("title", "body", "prompt", "repo", "triage")
+
+
+def note_header(actor: str, now: datetime | None = None) -> str:
+    """`[<actor> YYYY-MM-DD HH:MM KST]` for an appended note."""
+    from zoneinfo import ZoneInfo
+    t = (now or datetime.now(timezone.utc)).astimezone(ZoneInfo("Asia/Seoul"))
+    return f"[{actor} {t:%Y-%m-%d %H:%M} KST]"
+
+
+def append_to_body(body: str | None, note: str, actor: str) -> str:
+    block = f"{note_header(actor)}\n{note.strip()}"
+    return f"{body.rstrip()}\n\n{block}" if body and body.strip() else block
+
+
+def list_revisions(task_id: str, page=1) -> tuple[list[dict], dict]:
+    from . import paging
+    conn = connect()
+    try:
+        total = conn.execute("SELECT COUNT(*) FROM task_revisions WHERE task_id = ?", (task_id,)).fetchone()[0]
+        pg, pages, offset = paging.clamp(page, total)
+        rows = conn.execute("SELECT field, old_value, new_value, actor, created_at FROM task_revisions"
+                            " WHERE task_id = ? ORDER BY id DESC LIMIT ? OFFSET ?",
+                            (task_id, paging.PAGE_SIZE, offset)).fetchall()
+    finally:
+        conn.close()
+    return [dict(r) for r in rows], {"page": pg, "pages": pages, "total": total}
+
+
+def list_revisions_range(task_id: str, limit: int = 100, offset: int = 0) -> dict:
+    conn = connect()
+    try:
+        total = conn.execute("SELECT COUNT(*) FROM task_revisions WHERE task_id = ?", (task_id,)).fetchone()[0]
+        rows = conn.execute("SELECT field, old_value, new_value, actor, created_at FROM task_revisions"
+                            " WHERE task_id = ? ORDER BY id DESC LIMIT ? OFFSET ?", (task_id, limit, offset)).fetchall()
+    finally:
+        conn.close()
+    return {"revisions": [dict(r) for r in rows], "total": total}
+
+
+def update_task(task_id: str, fields: dict, actor: str = "owner", append_note: str | None = None) -> dict:
+    """Edit title, body, triage, repo, prompt. `fields` holds only keys the caller sent.
+
+    append_note adds a headed paragraph to the end of the body. Every change of a revision field
+    writes one task_revisions row.
+    """
     task = get_task(task_id)
     if task is None:
         raise TaskError("task not found", 404)
@@ -451,6 +495,10 @@ def update_task(task_id: str, fields: dict) -> dict:
         title = norm_title(fields["title"])
     if "body" in fields:
         body = norm_body(fields["body"]) or None
+    if append_note is not None:
+        if not isinstance(append_note, str) or not append_note.strip():
+            raise TaskError("append_note must be non-empty text", 400)
+        body = append_to_body(body, append_note, actor)
     if "triage" in fields:
         triage = norm_triage(fields["triage"])
         status = _status_after_triage(status, triage)
@@ -467,13 +515,19 @@ def update_task(task_id: str, fields: dict) -> dict:
     # A changed spec input makes an old sent_prompt stale: drop it so the next send builds a new one.
     stale = (title, body, repo, prompt, base) != (task["title"], task["body"], task["repo"], task["prompt"],
                                                   task["base"])
+    now = _now()
     with connect() as conn:
         conn.execute(
             "UPDATE tasks SET title = ?, body = ?, triage = ?, status = ?, repo = ?, prompt = ?,"
             " timeout_min = ?, base = ?, sent_prompt = CASE WHEN ? THEN NULL ELSE sent_prompt END,"
             " updated_at = ? WHERE id = ?",
-            (title, body, triage, status, repo, prompt, timeout_min, base, stale, _now(), task_id),
+            (title, body, triage, status, repo, prompt, timeout_min, base, stale, now, task_id),
         )
+        new = {"title": title, "body": body, "prompt": prompt, "repo": repo, "triage": triage}
+        for f in REVISION_FIELDS:
+            if (task[f] or None) != (new[f] or None):
+                conn.execute("INSERT INTO task_revisions (task_id, field, old_value, new_value, actor, created_at)"
+                             " VALUES (?, ?, ?, ?, ?, ?)", (task_id, f, task[f], new[f], actor, now))
     return get_task(task_id)  # type: ignore[return-value]
 
 
