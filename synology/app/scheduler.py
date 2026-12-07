@@ -60,6 +60,9 @@ def _text(data: dict, key: str) -> str:
     return v if isinstance(v, str) else ""
 
 
+RUNNER_RESTARTED = "컨테이너가 다시 시작되어 중단됨"  # claude-runner fail_interrupted(): e.g. the NAS shut down mid-job
+
+
 def is_usage_limit(data: dict) -> bool:
     quota = data.get("quota") if isinstance(data.get("quota"), dict) else {}
     if quota.get("status") == "rejected":
@@ -156,6 +159,9 @@ def _apply_job(task: dict, data: dict, settings: Settings) -> str:
             db.apply_poll(tid, jid, "limit", note=error or summary,
                           next_at=limit_reset_at(data, settings.limit_fallback_seconds))
             return "limit"
+        if RUNNER_RESTARTED in error:
+            db.apply_poll(tid, jid, "interrupted", note=error)
+            return "retry"
         _alert_if_escalated(db.apply_poll(tid, jid, "retry", note=error or summary or "hook job failed"))
         return "retry"
     return "wait"  # queued, running, or an unknown value: leave the task alone

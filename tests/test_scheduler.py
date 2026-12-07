@@ -270,3 +270,16 @@ def test_multi_repo_task_sends_extra_repos_and_keeps_their_prs(client, env, hook
 def test_single_repo_task_sends_no_extra_repos(client, env, hook, on):
     sent(client, env, hook, on)
     assert "extra_repos" not in hook.calls[0]["body"]
+
+
+def test_runner_restart_is_a_free_retry(client, env, hook, on):
+    # the NAS shut down mid-job: claude-runner marks it failed at start; FIXER sends again at once, uncounted
+    tid = sent(client, env, hook, on)
+    for n in (1, 2, 3, 4):
+        hook.jobs[f"job-{n}"] = (200, {"status": "failed", "error": "컨테이너가 다시 시작되어 중단됨",
+                                       "quota": {"status": "allowed"}})
+        assert scheduler.poll_once() == 1
+        r = row(env, tid)
+        assert (r["status"], r["retry_count"], r["next_attempt_at"], r["claimed_by"]) == ("new", 0, None, None)
+        tachikoma.run_pass()
+        assert len(hook.calls) == n + 1  # no backoff: sent again right away
