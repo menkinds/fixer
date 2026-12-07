@@ -39,6 +39,7 @@ SECRET_KEYS: tuple[str, ...] = (
     "FIXER_TELEGRAM_CHAT_ID",
     "FIXER_OAUTH_ALLOWED_EMAILS",
     "FIXER_SPEC_LLM_KEY",
+    "FIXER_QA_LLM_KEY",
     "FIXER_ATTACHMENT_SIGN_SECRET",
     "FIXER_GITHUB_TOKEN",
     "FIXER_NAS_RUNNER_TOKEN",
@@ -57,6 +58,8 @@ PLAIN_KEYS: tuple[str, ...] = (
     "FIXER_REPOS",
     "FIXER_SPEC_LLM_URL",
     "FIXER_SPEC_LLM_MODEL",
+    "FIXER_QA_LLM_URL",
+    "FIXER_QA_LLM_MODEL",
     "FIXER_ATTACHMENT_MAX_BYTES",
     "FIXER_ATTACHMENT_MAX_COUNT",
     "FIXER_ATTACHMENT_TTL_SECONDS",
@@ -123,7 +126,7 @@ def validate(env: Mapping[str, str] | None = None) -> list[str]:
         bad.append("FIXER_HOOK_TIMEOUT_MIN")
     if not _in_range(_get(env, "FIXER_CI_TIMEOUT_MIN"), 1, 240):
         bad.append("FIXER_CI_TIMEOUT_MIN")
-    if _get(env, "FIXER_QUESTION_ROUTE") not in ("lucy", "hermes"):
+    if _get(env, "FIXER_QUESTION_ROUTE") not in ("lucy", "hermes", "llm"):
         bad.append("FIXER_QUESTION_ROUTE")
     if not _in_range(_get(env, "FIXER_HERMES_TIMEOUT_MIN"), 1, 120):
         bad.append("FIXER_HERMES_TIMEOUT_MIN")

@@ -1,5 +1,16 @@
 # README_CLAUDE (/save)
 
+## 최신 작업 (Hermes 없이 FreeLLMAPI 직접 연결, 2026-12-07)
+- 한 일: `FIXER_QUESTION_ROUTE=llm` 추가. FIXER가 개인 질문마다 `FIXER_QA_LLM_URL`(NAS FreeLLMAPI `http://127.0.0.1:3001`, FIXER는 host 네트워크)을 한 번 부름. 질문 + 작업 사실(비밀값 지움)을 보내고 JSON `{action: answer|escalate, text, reason}`만 받음.
+  - answer → `db.answer_from_first_responder`로 닫음(답 앞 `(무료 LLM) `, 이벤트 actor `llm`). 아직 route_to='hermes'일 때만 닫아서 늦은 답이 루시 질문을 건드리지 않음.
+  - escalate·오류·엉뚱한 답 → 바로 루시(`hand_to_lucy` + question_asked 웹훅). 스레드가 죽어도 기존 `FIXER_HERMES_TIMEOUT_MIN` 폴백이 루시로 보냄(같은 route_to·hermes_sent_at 열 재사용).
+  - 회사 질문은 그대로 루시만. 작업 다시 실행은 무료 모델에 맡기지 않고 루시에게 넘김.
+  - `spec_prompt.chat()`로 OpenAI 호환 호출을 뽑아 llm_expand와 같이 씀.
+- 새 env: FIXER_QA_LLM_URL, FIXER_QA_LLM_KEY(비밀), FIXER_QA_LLM_MODEL.
+- 확인: `tests/test_llm_first.py` 10개, 전체 412개 통과(`-n 8`).
+- Hermes 역할·`deploy/hermes/`는 남겨 둠(`FIXER_QUESTION_ROUTE=hermes`일 때만 쓰임). 안 쓰기로 확정하면 지워도 됨.
+- 남은 일(사람): NAS FIXER `.env`에 `FIXER_QUESTION_ROUTE=llm`, `FIXER_QA_LLM_URL=http://127.0.0.1:3001`, `FIXER_QA_LLM_KEY`, `FIXER_QA_LLM_MODEL=auto` 넣고 재시작. 쉬운 질문 하나로 확인.
+
 ## 최신 작업 (Hermes → FreeLLMAPI 연결, 2026-12-07)
 - deploy/hermes: compose에 `extra_hosts host.docker.internal:host-gateway` 추가, .env.example의 기본 URL·이미지 태그(v 접두사) 주석 수정, README 문제 해결 한 줄 추가.
 

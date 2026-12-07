@@ -1093,6 +1093,19 @@ def close_question(question_id: str, answer: str | None) -> None:
         _settle(conn, q["task_id"])
 
 
+def answer_from_first_responder(question_id: str, answer: str) -> bool:
+    """Close a question that still waits for Hermes or the LLM. False when the fallback or Lucy already has it."""
+    with immediate() as conn:
+        q = conn.execute("SELECT task_id FROM questions WHERE id = ? AND status = 'open' AND route_to = 'hermes'",
+                         (question_id,)).fetchone()
+        if q is None:
+            return False
+        conn.execute("UPDATE questions SET status = 'answered', answer = ?, answered_at = ? WHERE id = ?",
+                     (answer, _now(), question_id))
+        _settle(conn, q["task_id"])
+    return True
+
+
 def escalate_question(question_id: str, answer: str | None) -> dict:
     """Mark the question escalated and make one owner question (same list as ask_owner). Return the owner question."""
     with immediate() as conn:
