@@ -66,7 +66,7 @@
 - 확인: 전체 pytest 343개 통과.
 - 재현: `git merge origin/main` 후 위 4개 파일 충돌, `env -u PYTHONPATH python3 -m pytest -q -n 4`.
 
-- PR #60 CI 수정: 금지어 가드 테스트가 automerge.py(diff에서 해당 단어를 탐지)만 명시적으로 제외, README에서는 '파일 권한 변경 명령'으로 표기.
+- PR #60 CI 수정: 금지어 가드 테스트가 automerge.py(diff에서 해당 단어를 탐지)만 명시적으로 제외, README에서는 '파일 권한 변경 명령'으로 표기. 이후 tests/test_automerge.py(규칙 4 샘플 diff 문자열이 테스트 데이터)도 정확한 파일 경로로 예외에 추가해 가드 테스트 통과.
 
 ## 질문
 none
