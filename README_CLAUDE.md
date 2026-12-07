@@ -13,7 +13,6 @@
 - FIXER 작업: parts·studios·nas-runner·pantry에 기본 CI 추가(저장소 4개를 한 작업으로, 지시서는 세션 기록 참고).
 - FIXER 작업: nas-runner 배포 연동(A nas-runner + B fixer를 한 작업으로 가능).
 - NAS: FIXER `.env`에 `FIXER_HERMES_API_KEY`(Hermes API_SERVER_KEY) 넣어야 세션 목록이 보임. 없으면 상태만. 넣은 뒤 `/hermes`에서 세션 응답 모양 확인(미확인).
-- 닫은 PR(#30 #44 #67 #68)의 브랜치는 이 세션에서 삭제가 막힘(프록시 403) → GitHub 웹에서 삭제.
 
 ## 최신 작업 (FIXER에 Hermes 상태 보이기, 2026-12-08)
 - 조사(작업 호스트의 127.0.0.1에서 확인): 8642 API 서버는 살아 있음. `GET /health`는 키 없이 `{"status":"ok","platform":"hermes-agent","version":"0.23.6"}`. `/health/detailed`, `/v1/models`, `/api/jobs`, `/api/sessions`는 키(API_SERVER_KEY) 없으면 401. 9119 대시보드는 연결 안 됨(미확인, 쓰지 않음).
@@ -83,7 +82,6 @@
   - 새 env: FIXER_HERMES_TOKEN, FIXER_HERMES_WEBHOOK_URL, FIXER_HERMES_WEBHOOK_SECRET, FIXER_QUESTION_ROUTE, FIXER_HERMES_TIMEOUT_MIN (`synology/.env.example`에 추가).
   - 배포 키트 `deploy/hermes/`: docker-compose.yml, .env.example, config.yaml(모델·MCP·웹훅 route·내장 도구 끔), SOUL.md(한국어 페르소나), README.md.
 - 바뀐 파일: `synology/app/{auth,config,db,mcp,scheduler,schema.sql}`, `synology/app/question_route.py`(새), `synology/.env.example`, `deploy/hermes/*`(새), `tests/test_hermes.py`(새).
-- 안 건드린 것: `lucy_webhook.py`(job_ended 경로, 작업 7309facf와 충돌 방지). scheduler.apply_job은 질문 알림 한 줄만 `question_route.notify_asked`로 바꿈.
 - 확인: `tests/test_hermes.py` 22개(허용/차단 호출, 서명, 10분 폴백, 키트 규칙) 통과. 전체 pytest 364개 통과(`-n 4`, 약 7분, 키트 규칙 테스트 추가 전 실행; 그 테스트 1개는 따로 통과).
 - 남은 일(사람): 실제 Hermes 컨테이너로 연결 확인 안 함(이 환경에서 못 돌림). 아래 질문 참고.
 
