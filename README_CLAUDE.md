@@ -1,5 +1,8 @@
 # README_CLAUDE (/save)
 
+## 최신 작업 (PR #64 충돌 해결, main 병합, 2026-12-07)
+- 충돌 6개(README_CLAUDE.md, .env.example, config.py, schema.sql는 양쪽 모두 유지, scheduler.py는 import 합침, ui.py는 pipeline+revisions 인자 합침). 테스트 402개 통과. 가드 예외는 automerge.py·test_automerge.py 2개 그대로.
+
 ## 최신 작업 (FIXER가 단순 PR을 직접 병합·배포·기록, 2026-12-07)
 - 한 일: 라라 작업이 PR을 열면 FIXER가 CI 대기 → squash 병합 → 배포 → main CI 확인까지 서버에서 하고, 예외일 때만 루시에게 job_ended 웹훅을 보냄(payload에 `event_type`: needs_review·conflict·ci_failed·deploy_failed·main_ci_red·questions, `rules_failed`, `detail`).
 - 새 모듈: `automerge.py`(정책·규칙·상태머신), `github.py`(REST), `nas_runner.py`(배포). 상태는 새 테이블 `task_pipeline`(단계 ci_wait/deploy_wait/mainci_wait/review/done/handed_off/closed), 정책은 `repo_policy`. 둘 다 schema.sql(idempotent). 스케줄러 tick이 `automerge.process_all()`로 한 칸씩 진행(블로킹 대기 없음).
@@ -14,6 +17,28 @@
 
 ---
 # 이전 기록
+## 최신 작업 (Hermes 1차 담당 역할 + 배포 키트, 2026-12-07)
+- 한 일: FIXER에 `hermes` 역할 추가. 문서 기준 Hermes **v0.23.6**(2026-12-01).
+  - 토큰 `FIXER_HERMES_TOKEN`(루시와 별개). 레인은 personal만(회사 작업은 안 보임). `/api/`에서는 403, `/mcp`만 됨(`auth.py` `MCP_ONLY`).
+  - 서버 허용 목록 `mcp.HERMES_TOOLS`: list_tasks, get_task, create_task(triage 항상 now, personal), list_questions(to=lucy만), answer_question(action=close만, 답 앞에 "(Hermes) "), report_event(kind: ci/question_answered/routine_failed/other, actor hermes), escalate_to_lucy(새). 나머지는 모두 403. tools/list도 이 목록만 보임. `call_tool(..., role)`, `handle(..., role)`, `mcp_caller`는 (lanes, scope, role) 3개 반환.
+  - `escalate_to_lucy`: `questions.route_to='lucy'`로 바꾸고 기존 루시 웹훅(question_asked) 발사. 두 번째 호출 409.
+  - 질문 라우팅: `FIXER_QUESTION_ROUTE=hermes` + Hermes 웹훅 URL·시크릿 둘 다 있을 때 personal 질문의 question_asked를 Hermes에 먼저 보냄(`question_route.py`). Hermes가 실패하면 바로 루시로. `FIXER_HERMES_TIMEOUT_MIN`(기본 10)분 안에 답·올림이 없으면 `fallback_pass()`가 루시로 보냄(스케줄러 틱 + 60초 별도 스레드). company 질문과 job_ended는 그대로 루시만.
+  - Hermes 웹훅 서명: Hermes 문서의 `generic` 방식(X-Webhook-Timestamp + X-Webhook-Signature-V2 = HMAC-SHA256 hex of `<ts>.<body>`). Bearer 헤더는 Hermes가 안 받는다고 문서에 있음.
+  - DB: `questions.route_to`, `questions.hermes_sent_at` 열(기존 DB는 init_db가 ALTER).
+  - 새 env: FIXER_HERMES_TOKEN, FIXER_HERMES_WEBHOOK_URL, FIXER_HERMES_WEBHOOK_SECRET, FIXER_QUESTION_ROUTE, FIXER_HERMES_TIMEOUT_MIN (`synology/.env.example`에 추가).
+  - 배포 키트 `deploy/hermes/`: docker-compose.yml, .env.example, config.yaml(모델·MCP·웹훅 route·내장 도구 끔), SOUL.md(한국어 페르소나), README.md.
+- 바뀐 파일: `synology/app/{auth,config,db,mcp,scheduler,schema.sql}`, `synology/app/question_route.py`(새), `synology/.env.example`, `deploy/hermes/*`(새), `tests/test_hermes.py`(새).
+- 안 건드린 것: `lucy_webhook.py`(job_ended 경로, 작업 7309facf와 충돌 방지). scheduler.apply_job은 질문 알림 한 줄만 `question_route.notify_asked`로 바꿈.
+- 확인: `tests/test_hermes.py` 22개(허용/차단 호출, 서명, 10분 폴백, 키트 규칙) 통과. 전체 pytest 364개 통과(`-n 4`, 약 7분, 키트 규칙 테스트 추가 전 실행; 그 테스트 1개는 따로 통과).
+- 남은 일(사람): 실제 Hermes 컨테이너로 연결 확인 안 함(이 환경에서 못 돌림). 아래 질문 참고.
+
+## 질문
+- Hermes 문서에 `agent.disabled_toolsets` 키와 도구 이름(terminal, file, browser, web, search, vision, cronjob, delegation)은 있으나 "terminal을 끌 수 있다"는 확정 문장은 없음. 처음 띄운 뒤 `hermes tools`로 꺼졌는지 확인 필요.
+- config.yaml·SOUL.md를 `:ro`로 마운트함. Hermes가 시작 때 config를 쓰려 하면 실패할 수 있음(README에 해결법).
+- 이미지 태그는 문서의 `stable` 기본값. 정확한 번호 태그 형식(0.23.6)은 확인 못 함.
+- 지시에는 "작업 다시 실행"이 쉬운 일이지만 허용 도구 목록에 resend_task가 없어서, SOUL.md는 새 후속 작업(create_task, triage now)으로 하게 함. resend_task 허용이 필요하면 `HERMES_TOOLS`에 추가.
+
+---
 
 ## 최신 작업 (PR #54 충돌 해결 2차: main 병합, 2026-12-07)
 - 충돌 파일 1개: `README_CLAUDE.md`만(가설 맞음). 원인: PR #52(f9fc829, 다시 보내기)가 main에 들어왔고 양쪽이 맨 위에 새 항목을 추가함. 코드 파일(`db.py`, `mcp.py`, `task.html`, `ui.py`, 테스트)은 자동 병합됨.

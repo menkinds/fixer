@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_pager.html" import pager with context %}
 {% block title %}{{ task.title }}{% endblock %}
 {% block main %}
 <h1>{{ LANE_LABEL[lane] }} · 작업</h1>
@@ -33,6 +34,16 @@
   <input type="text" id="base" name="base" value="{{ task.base or '' }}" placeholder="main" autocomplete="off">
   <button type="submit">{{ icon('save') }} 저장</button>
 </form>
+<details class="card" id="history"{% if request.query_params.get('rp') %} open{% endif %}>
+  <summary>{{ icon('history') }} 변경 이력 ({{ rpg.total }})</summary>
+  {% for r in revisions %}
+  <div class="rev"><p class="muted">{{ r.created_at|kst }} · {{ r.actor }} · <strong>{{ r.field }}</strong></p>
+    <details><summary>이전 → 이후</summary>
+      <p class="muted">이전</p><pre style="white-space:pre-wrap">{{ r.old_value or '(비어 있음)' }}</pre>
+      <p class="muted">이후</p><pre style="white-space:pre-wrap">{{ r.new_value or '(비어 있음)' }}</pre></details></div>
+  {% else %}<p class="muted">아직 변경 기록이 없습니다.</p>{% endfor %}
+  {{ pager(rpg) }}
+</details>
 <h2>{{ icon('image') }} 참고 이미지</h2>
 {% if files %}<ul class="thumbs">
 {% for a in files %}<li>

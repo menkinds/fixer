@@ -68,7 +68,9 @@ CREATE TABLE IF NOT EXISTS questions (
     status           TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'answered', 'escalated')),
     answer           TEXT,
     answered_at      TEXT,
-    follow_up_job_id TEXT
+    follow_up_job_id TEXT,
+    route_to         TEXT,  -- NULL: Lucy as before. 'hermes': sent to Hermes first. 'lucy': Hermes escalated or timed out.
+    hermes_sent_at   TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_questions_status ON questions (status, created_at);
 CREATE INDEX IF NOT EXISTS idx_questions_task ON questions (task_id);
@@ -226,3 +228,14 @@ CREATE TABLE IF NOT EXISTS task_pipeline (
     updated_at     TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_pipeline_repo ON task_pipeline (repo, stage);
+-- Change history of task fields (body, prompt, title, repo, triage). Newest first on the task page.
+CREATE TABLE IF NOT EXISTS task_revisions (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    task_id    TEXT NOT NULL,
+    field      TEXT NOT NULL,
+    old_value  TEXT,
+    new_value  TEXT,
+    actor      TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_task_revisions_task ON task_revisions (task_id, id);

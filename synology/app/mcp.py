@@ -9,7 +9,7 @@ import json
 from fastapi import APIRouter, Depends, Request, Response
 from fastapi.responses import JSONResponse
 
-from . import attachments, db, events, lucy_webhook, oauth, tachikoma
+from . import attachments, db, events, oauth, question_route, tachikoma
 from .auth import mcp_caller
 from .logging_setup import get_logger
 
@@ -44,8 +44,18 @@ TOOLS = [
               "cursor": {"type": "string", "description": "next_cursor of the last page."}})),
     ("get_task", "Get one task by id.", _schema({"id": _S}, ["id"])),
     ("create_task", "Create a task.", _schema({"lane": _LANE, **_TASK_FIELDS, "attachments": _ATT_IN}, ["lane", "title"])),
-    ("update_task", "Edit a task. A lane change is not allowed.", _schema({"id": _S, **_TASK_FIELDS, "attachments": _ATT_IN,
-                                                                 "remove_attachment_ids": {"type": "array", "items": _S}}, ["id"])),
+    ("update_task",
+     "Edit a task. A lane change is not allowed. "
+     "Body replace is blocked; use append_note to add text (FIXER adds it at the end under a [actor date KST] header). "
+     "A body is accepted only with replace_body_confirm=true and only if it still contains the whole old body. "
+     "prompt can be replaced only while status is new, held, prep, failed or escalated; the old value is kept in the history.",
+     _schema({"id": _S, **_TASK_FIELDS,
+              "append_note": {"type": "string", "description": "Text to add to the end of the body as a new paragraph. Use this instead of body."},
+              "replace_body_confirm": {"type": "boolean", "description": "Needed with body. The new body must contain the old body."},
+              "attachments": _ATT_IN, "remove_attachment_ids": {"type": "array", "items": _S}}, ["id"])),
+    ("get_task_history", "Read-only change history of a task (body, prompt, title, repo, triage), newest first. "
+     "Without limit/offset returns up to 100 rows.",
+     _schema({"id": _S, "limit": {"type": "integer", "minimum": 1, "maximum": 200}, "offset": {"type": "integer", "minimum": 0}}, ["id"])),
     ("close_task", "Close a task (status done or closed) or reopen it (status new, only from done/closed; clears dispatch state). "
      "A running job is not stopped. Writes one 문서함 entry.",
      _schema({"id": _S, "status": {"type": "string", "enum": list(db.CLOSE_TARGETS)}, "note": _S}, ["id", "status"])),
@@ -85,6 +95,10 @@ TOOLS = [
      "that has a hook job), close (store the answer, start no job), escalate (make an owner question, like ask_owner).",
      _schema({"id": _S, "answer": _S, "action": {"type": "string", "enum": ["follow_up", "close", "escalate"]}},
              ["id", "action"])),
+    ("escalate_to_lucy",
+     "Hermes only. Give an open question to Lucy because Hermes cannot or should not answer it. Fires the Lucy webhook "
+     "(question_asked). Add a short reason in note.",
+     _schema({"id": _S, "note": _S}, ["id"])),
     ("report_usage",
      "Report the usage of an agent for the FIXER home page. Needs a token with both lanes (Lucy).",
      _schema({"agent": {"type": "string", "enum": list(db.REPORT_AGENTS)},
@@ -97,6 +111,13 @@ TOOLS = [
               "result": {"type": "string", "enum": list(events.RESULTS)}, "note": _S}, ["kind", "result"])),
 ]
 ANSWER_MAX = 5000
+
+# The Hermes token (first-line worker) may call only these tools. call_tool enforces this on the server.
+HERMES_TOOLS = ("list_tasks", "get_task", "create_task", "list_questions", "answer_question", "report_event",
+                "escalate_to_lucy")
+# report_event kinds that Hermes may write. Merge, deploy, repo and Cloudflare events stay with Lucy.
+HERMES_EVENT_KINDS = ("ci", "question_answered", "routine_failed", "other")
+HERMES_ANSWER_TAG = "(Hermes) "
 
 
 class ToolFail(Exception):
@@ -119,6 +140,24 @@ def _task_for(args: dict, lanes: tuple[str, ...]) -> dict:
         raise ToolFail(404, "task not found")
     _need_lane(lanes, task["lane"])
     return task
+
+
+PROMPT_REPLACE_STATUSES = ("new", "held", "prep", "failed", "escalated")
+
+
+def _check_overwrite(args: dict, fields: dict, task: dict) -> None:
+    """MCP must not wipe text by mistake. Raise ToolFail before anything is written."""
+    if "body" in args:
+        new, old = args["body"], task["body"] or ""
+        if args.get("replace_body_confirm") is not True:
+            raise ToolFail(400, "body replace is blocked on MCP. Use append_note to add text to the body. "
+                                "(Replace is allowed only with replace_body_confirm=true and a body that contains the whole old body.)")
+        if not isinstance(new, str) or old not in new:
+            raise ToolFail(400, "body replace rejected: the new body does not contain the old body text. "
+                                "Use append_note to add text.")
+    if "prompt" in args and task["status"] not in PROMPT_REPLACE_STATUSES:
+        raise ToolFail(409, f"prompt cannot be replaced while status is {task['status']} "
+                            "(allowed: new, held, prep, failed, escalated)")
 
 
 def _fields(args: dict, allowed: set[str]) -> dict:
@@ -207,7 +246,7 @@ def ask_lucy(args: dict, lanes: tuple[str, ...]) -> dict:
                                     task_id, args.get("repo"), args.get("pr"))
     except db.TaskError as e:
         raise ToolFail(e.code, e.message)
-    lucy_webhook.notify_question_asked(q)
+    question_route.notify_asked(q)
     return q
 
 
@@ -243,20 +282,24 @@ def _report_usage(args: dict, lanes: tuple[str, ...]) -> dict:
     return db.record_agent_usage(agent, float(pct), note)
 
 
-def _report_event(args: dict, lanes: tuple[str, ...]) -> dict:
-    if not set(db.LANES) <= set(lanes):
+def _report_event(args: dict, lanes: tuple[str, ...], actor: str = "lucy",
+                  kinds: tuple[str, ...] = events.KINDS) -> dict:
+    if actor == "lucy" and not set(db.LANES) <= set(lanes):
         raise ToolFail(403, "report_event needs a token with both lanes")
     kind, result = args.get("kind"), args.get("result")
-    if kind not in events.KINDS:
-        raise ToolFail(400, "kind must be one of: " + ", ".join(events.KINDS))
+    if kind not in kinds:
+        raise ToolFail(400 if kind not in events.KINDS else 403, "kind must be one of: " + ", ".join(kinds))
     if result not in events.RESULTS:
         raise ToolFail(400, "result must be one of: " + ", ".join(events.RESULTS))
     for k in ("task_id", "repo", "pr", "note"):
         if args.get(k) is not None and not isinstance(args[k], str):
             raise ToolFail(400, f"{k} must be text")
-    if args.get("task_id") and db.get_task(args["task_id"]) is None:
-        raise ToolFail(404, "task not found")
-    ev = events.record(kind, result, task_id=args.get("task_id"), repo=args.get("repo"), pr=args.get("pr"),
+    if args.get("task_id"):
+        task = db.get_task(args["task_id"])
+        if task is None:
+            raise ToolFail(404, "task not found")
+        _need_lane(lanes, task["lane"])
+    ev = events.record(kind, result, actor=actor, task_id=args.get("task_id"), repo=args.get("repo"), pr=args.get("pr"),
                        note=args.get("note"))
     if ev is None:
         raise ToolFail(500, "event could not be stored")
@@ -331,7 +374,59 @@ def _list_tasks(args: dict, lanes: tuple[str, ...]):
     return {"tasks": out, "total": total, "next_cursor": str(nxt) if nxt < total else None}
 
 
-def call_tool(name: str, args: dict, lanes: tuple[str, ...]):
+def _hermes_call(name: str, args: dict, lanes: tuple[str, ...]):
+    """The Hermes role. Allow-list first. Lanes come from the token (personal only), so company data is not visible."""
+    if name not in HERMES_TOOLS:
+        raise ToolFail(403, f"{name} is not allowed for the hermes token")
+    if name == "create_task":
+        if args.get("triage") not in (None, "", "now"):
+            raise ToolFail(403, "hermes may create tasks only with triage now")
+        task = call_tool(name, {**args, "triage": "now"}, lanes)
+        events.record("other", "info", actor="hermes", task_id=task["id"], repo=task["repo"],
+                      note=f"새 후속 작업: {task['title']}", notify=False)
+        return task
+    if name == "list_questions":
+        if args.get("to", "lucy") != "lucy":
+            raise ToolFail(403, "hermes reads only the questions for Lucy (to=lucy)")
+        return db.list_questions(args.get("status", "open"), lanes)
+    if name == "answer_question":
+        if args.get("action") != "close":
+            raise ToolFail(403, "hermes may only close a question with an answer (action=close)")
+        if not isinstance(args.get("answer"), str) or not args["answer"].strip():
+            raise ToolFail(400, "answer is required")
+        q = db.get_question(args["id"]) if isinstance(args.get("id"), str) else None
+        if q is not None and q["route_to"] == "lucy":
+            raise ToolFail(409, "question is already with Lucy")
+        out = _answer_question({**args, "answer": HERMES_ANSWER_TAG + args["answer"].strip()}, lanes)
+        events.record("answer_question", "ok", actor="hermes", task_id=out["question"]["task_id"],
+                      note=f"close: {args['answer'].strip()[:150]}")
+        return out
+    if name == "report_event":
+        return _report_event(args, lanes, actor="hermes", kinds=HERMES_EVENT_KINDS)
+    if name == "escalate_to_lucy":
+        if not isinstance(args.get("id"), str):
+            raise ToolFail(400, "id is required")
+        if args.get("note") is not None and not isinstance(args["note"], str):
+            raise ToolFail(400, "note must be text")
+        q = db.get_question(args["id"])
+        if q is None:
+            raise ToolFail(404, "question not found")
+        _need_lane(lanes, q["lane"])
+        try:
+            moved = question_route.escalate(args["id"], " ".join((args.get("note") or "").split())[:500] or None)
+        except db.TaskError as e:
+            raise ToolFail(e.code, e.message)
+        events.record("other", "info", actor="hermes", task_id=moved["task_id"], repo=moved["repo"],
+                      note=f"루시에게 올림: {moved['text']}"[:200], notify=False)
+        return moved
+    return call_tool(name, args, lanes)  # list_tasks, get_task
+
+
+def call_tool(name: str, args: dict, lanes: tuple[str, ...], role: str | None = None):
+    if role == "hermes":
+        return _hermes_call(name, args, lanes)
+    if name == "escalate_to_lucy":
+        raise ToolFail(403, "escalate_to_lucy is only for the hermes token")
     if name == "list_tasks":
         return _list_tasks(args, lanes)
     if name == "get_task":
@@ -372,7 +467,13 @@ def call_tool(name: str, args: dict, lanes: tuple[str, ...]):
                 name, mime = attachments.validate(fn, data, existing, i)
                 checked.append((name, mime, data))
         before = db.get_task(args["id"])
-        task = db.update_task(args["id"], _fields(args, set(_TASK_FIELDS)))
+        fields = _fields(args, set(_TASK_FIELDS))
+        note = args.get("append_note")
+        _check_overwrite(args, fields, before)
+        try:
+            task = db.update_task(args["id"], fields, actor=_actor(lanes), append_note=note)
+        except db.TaskError as e:
+            raise ToolFail(e.code, e.message)
         if before and before["status"] != task["status"]:
             events.record("status_change", "info", actor=_actor(lanes), task_id=task["id"],
                           note=f"{before['status']} -> {task['status']}", notify=False)
@@ -382,6 +483,12 @@ def call_tool(name: str, args: dict, lanes: tuple[str, ...]):
             attachments.store(args["id"], checked)
         tachikoma.kick()
         return _with_attachments(task) if (new or remove) else task
+    if name == "get_task_history":
+        _task_for(args, lanes)
+        lim, off = args.get("limit", 100), args.get("offset", 0)
+        if not isinstance(lim, int) or not isinstance(off, int) or lim < 1 or off < 0:
+            raise ToolFail(400, "limit and offset must be integers (limit >= 1, offset >= 0)")
+        return db.list_revisions_range(args["id"], min(lim, 200), off)
     if name == "close_task":
         _task_for(args, lanes)
         status = args.get("status")
@@ -392,6 +499,8 @@ def call_tool(name: str, args: dict, lanes: tuple[str, ...]):
         except db.TaskError as e:
             raise ToolFail(e.code, e.message)
         note = " ".join(str(args.get("note") or "").split())[:200]
+        if note:  # keep the reason on the task too (the 문서함 entry stays)
+            task = db.update_task(task["id"], {}, actor=_actor(lanes), append_note=note)
         events.record("task_closed", "info", actor=_actor(lanes), task_id=task["id"], repo=task["repo"],
                       note=f"{'reopen' if status == 'new' else status}: {before} -> {task['status']}"
                            + (f" · {note}" if note else ""), notify=False)
@@ -460,7 +569,7 @@ def _err(rid, code: int, message: str) -> dict:
     return {"jsonrpc": "2.0", "id": rid, "error": {"code": code, "message": message}}
 
 
-def handle(msg, lanes: tuple[str, ...], scope: str = "write") -> dict | None:
+def handle(msg, lanes: tuple[str, ...], scope: str = "write", role: str | None = None) -> dict | None:
     """Handle one JSON-RPC message. Return None for a notification."""
     if not isinstance(msg, dict) or msg.get("jsonrpc") != "2.0" or not isinstance(msg.get("method"), str):
         return _err(msg.get("id") if isinstance(msg, dict) else None, -32600, "invalid request")
@@ -477,7 +586,8 @@ def handle(msg, lanes: tuple[str, ...], scope: str = "write") -> dict | None:
     if method == "ping":
         return _ok(rid, {})
     if method == "tools/list":
-        return _ok(rid, {"tools": [{"name": n, "description": d, "inputSchema": s} for n, d, s in TOOLS]})
+        return _ok(rid, {"tools": [{"name": n, "description": d, "inputSchema": s} for n, d, s in TOOLS
+                                   if role != "hermes" or n in HERMES_TOOLS]})
     if method == "tools/call":
         name = params.get("name") if isinstance(params, dict) else None
         args = params.get("arguments") or {}
@@ -486,7 +596,7 @@ def handle(msg, lanes: tuple[str, ...], scope: str = "write") -> dict | None:
         try:
             if scope == "read" and name not in oauth.READ_TOOLS:
                 raise ToolFail(403, "token scope is read only")
-            data = call_tool(name, args, lanes)
+            data = call_tool(name, args, lanes, role)
             if name == "get_attachment":
                 return _ok(rid, {"content": data, "isError": False})
             text, is_error = json.dumps(data, ensure_ascii=False), False
@@ -506,16 +616,16 @@ def _version() -> str:
 
 
 @router.post("/mcp")
-async def mcp_post(request: Request, caller: tuple[tuple[str, ...], str] = Depends(mcp_caller)):
-    lanes, scope = caller
+async def mcp_post(request: Request, caller: tuple[tuple[str, ...], str, str | None] = Depends(mcp_caller)):
+    lanes, scope, role = caller
     try:
         body = await request.json()
     except ValueError:
         return JSONResponse(_err(None, -32700, "parse error"), status_code=400)
     if isinstance(body, list):
-        out = [r for r in (handle(m, lanes, scope) for m in body) if r is not None]
+        out = [r for r in (handle(m, lanes, scope, role) for m in body) if r is not None]
         return JSONResponse(out) if out else Response(status_code=202)
-    out = handle(body, lanes, scope)
+    out = handle(body, lanes, scope, role)
     return JSONResponse(out) if out is not None else Response(status_code=202)
 
 

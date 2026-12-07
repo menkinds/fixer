@@ -5,6 +5,7 @@ from markupsafe import Markup
 ICONS: dict[str, str] = {
     "chevron-left": '<path d="m15 18-6-6 6-6"/>',
     "chevron-right": '<path d="m9 18 6-6-6-6"/>',
+    "history": '<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/>',
     "plus": '<path d="M5 12h14"/><path d="M12 5v14"/>',
     "inbox": '<polyline points="22 12 16 12 14 15 10 15 8 12 2 12"/>'
     '<path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/>',
