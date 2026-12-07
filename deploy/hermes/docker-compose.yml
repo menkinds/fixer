@@ -7,6 +7,9 @@ services:
     container_name: hermes
     restart: unless-stopped
     command: gateway run
+    # Inside the container 127.0.0.1 is the container itself; this name reaches FreeLLMAPI on the NAS host.
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     env_file:
       - .env
     environment:

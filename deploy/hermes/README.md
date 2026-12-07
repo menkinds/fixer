@@ -69,3 +69,4 @@ Fill `TELEGRAM_BOT_TOKEN` and `TELEGRAM_ALLOWED_USERS` in `.env`, then restart. 
 - **No answer from Hermes.** After 10 minutes FIXER sends the question to Lucy by itself. Check the Hermes log for the MCP connection.
 - **Check which tools are off.** Run `hermes tools` inside the container. The built-in tools `terminal`, `file`, `browser`, `web`, `search`, `vision`, `cronjob`, `delegation` must be off (set by `agent.disabled_toolsets`).
 - **Update Hermes.** Pull the new image and restart the project in Container Manager. Pin `HERMES_IMAGE_TAG` if you want a fixed version.
+- **Hermes log shows a model connection error.** The FreeLLMAPI port may be bound to the host loopback only. Attach Hermes to the FreeLLMAPI Docker network and use the container name in `HERMES_MODEL_BASE_URL`.

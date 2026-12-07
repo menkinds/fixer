@@ -1,5 +1,8 @@
 # README_CLAUDE (/save)
 
+## 최신 작업 (Hermes → FreeLLMAPI 연결, 2026-12-07)
+- deploy/hermes: compose에 `extra_hosts host.docker.internal:host-gateway` 추가, .env.example의 기본 URL·이미지 태그(v 접두사) 주석 수정, README 문제 해결 한 줄 추가.
+
 ## 최신 작업 (PR #64 충돌 해결, main 병합, 2026-12-07)
 - 충돌 6개(README_CLAUDE.md, .env.example, config.py, schema.sql는 양쪽 모두 유지, scheduler.py는 import 합침, ui.py는 pipeline+revisions 인자 합침). 테스트 402개 통과. 가드 예외는 automerge.py·test_automerge.py 2개 그대로.
 
