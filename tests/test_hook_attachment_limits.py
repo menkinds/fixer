@@ -27,8 +27,7 @@ def test_643kb_jpeg_keeps_prompt_small(client, env, hook, monkeypatch):
     tachikoma.run_pass()
     assert len(hook.calls) == 1
     prompt = hook.calls[0]["body"]["prompt"]
-    assert len(prompt.encode()) < tachikoma.PROMPT_MAX_BYTES
-    assert len(hook.calls[0]["body"]["prompt"]) < 100_000
+    assert len(prompt) <= tachikoma.PROMPT_MAX_CHARS == 20_000  # claude-runner MAX_PROMPT
     assert row(env, tid)["dispatch_status"] == "sent"
 
 
@@ -44,7 +43,7 @@ def test_total_prompt_guard_falls_back_to_links(client, env, monkeypatch):
     tid = db.create_task("personal", "t")["id"]
     attachments.add_many(tid, [("a.jpg", big_jpeg(300))])
     monkeypatch.setenv("FIXER_ATTACHMENT_INLINE_MAX_BYTES", "5000000")
-    monkeypatch.setattr(tachikoma, "PROMPT_MAX_BYTES", 5000)
+    monkeypatch.setattr(tachikoma, "PROMPT_MAX_CHARS", 5000)
     out = tachikoma._outgoing_prompt("hello", tid)
     assert "```base64" not in out and "/api/attachments/" in out
 
@@ -79,3 +78,19 @@ def test_ui_shows_reason(client, env, hook, monkeypatch):
     tachikoma.run_pass()
     r = client.get(f"/personal/tasks/{tid}")
     assert r.status_code == 200 and "재시도하지 않았어요" in r.text
+
+
+def test_runner_detail_is_in_the_note(client, env, hook, monkeypatch):
+    # claude-runner answers 400 with FastAPI's {"detail": "..."}; the reason must reach the task
+    monkeypatch.setenv("FIXER_DISPATCH", "1")
+    hook.status = 400
+    hook.body = '{"detail": "prompt는 20000자까지입니다."}'.encode()
+    tid = make(client)
+    tachikoma.run_pass()
+    assert "prompt는 20000자까지입니다." in row(env, tid)["dispatch_note"]
+
+
+def test_escalation_banner_shows_runner_reason():
+    from app.ui import dispatch_reason
+    note = "hook call failed: HTTPError 400 (prompt는 20000자까지입니다.) [request 61234 bytes]"
+    assert "이유: prompt는 20000자까지입니다." in dispatch_reason({"status": "escalated", "dispatch_note": note})
