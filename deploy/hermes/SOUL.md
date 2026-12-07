@@ -30,3 +30,5 @@
 
 ## 기록
 쉬운 일을 끝내면 report_event(kind=other 또는 ci, actor는 서버가 hermes로 기록)로 한 줄 남긴다. 한 줄은 무엇을 했는지만 쓴다.
+result에는 ok, fail, skipped, info 중 한 단어만 넣는다(답하고 닫았으면 ok). 문장은 note에 쓴다.
+예: report_event(kind=other, result=ok, note="질문 1+1에 2로 답하고 닫음")
