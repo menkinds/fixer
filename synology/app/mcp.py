@@ -28,7 +28,9 @@ _S = {"type": "string"}
 _LANE = {"type": "string", "enum": list(db.LANES)}
 _TRIAGE = {"type": "string", "enum": ["", *db.TRIAGES]}
 _TASK_FIELDS = {"title": _S, "body": _S, "triage": _TRIAGE, "repo": _S, "prompt": _S,
-                "timeout_min": {"type": ["integer", "string"]}, "base": _S}
+                "timeout_min": {"type": ["integer", "string"]}, "base": _S,
+                "extra_repos": {"type": "array", "items": _S, "maxItems": 4,
+                                "description": "Other repositories changed in the same job as repo (one branch name, one PR each). Not auto-merged."}}
 
 _ATT_ITEM = {"type": "object", "properties": {"filename": _S, "data": {"type": "string", "description": "standard base64"}},
              "required": ["filename", "data"], "additionalProperties": False}
@@ -438,7 +440,8 @@ def call_tool(name: str, args: dict, lanes: tuple[str, ...], role: str | None = 
         _need_lane(lanes, lane)
         checked = attachments.validate_many(None, _att_items(args))  # reject before any row exists
         task = db.create_task(lane, args.get("title"), args.get("body"), args.get("triage"),
-                              args.get("repo"), args.get("prompt"), args.get("timeout_min"), args.get("base"))
+                              args.get("repo"), args.get("prompt"), args.get("timeout_min"), args.get("base"),
+                              args.get("extra_repos"))
         if checked:
             try:
                 attachments.store(task["id"], checked)

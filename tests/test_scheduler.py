@@ -252,3 +252,21 @@ def test_old_db_gets_new_columns(tmp_path, monkeypatch):
     db.init_db()
     cols = {r[1] for r in sqlite3.connect(d / "fixer.db").execute("PRAGMA table_info(tasks)")}
     assert {"next_attempt_at", "resume_status"} <= cols
+
+
+def test_multi_repo_task_sends_extra_repos_and_keeps_their_prs(client, env, hook, on):
+    tid = sent(client, env, hook, on, extra_repos=["menkinds/nas-runner", "menkinds/fixer"])
+    body = hook.calls[0]["body"]
+    assert body["repo"] == "menkinds/fixer" and body["extra_repos"] == ["menkinds/nas-runner"]
+    extra = [{"repo": "menkinds/nas-runner", "pr_url": "https://github.com/menkinds/nas-runner/pull/3", "commit_sha": "abc"},
+             {"repo": "bad repo", "pr_url": "x"}]
+    hook.jobs["job-1"] = (200, {"status": "done", "pr_url": PR, "summary": "ok", "extra_prs": extra})
+    assert scheduler.poll_once() == 1
+    t = db.get_task(tid)
+    assert t["status"] == "done" and t["extra_prs"] == [extra[0]]
+    assert "nas-runner/pull/3" in client.get(f"/personal/tasks/{tid}").text
+
+
+def test_single_repo_task_sends_no_extra_repos(client, env, hook, on):
+    sent(client, env, hook, on)
+    assert "extra_repos" not in hook.calls[0]["body"]

@@ -281,6 +281,9 @@ def on_job_end(task: dict, outcome: str, summary: str, full_text: str = "") -> N
     if not policy["auto_merge"]:
         wake(task["id"], "needs_review", ["auto_merge_off"], "auto merge is off for this repo")
         return
+    if db.extra_repo_list(task):  # the PRs of a multi-repo task must land together: a person merges them
+        wake(task["id"], "needs_review", ["multi_repo"], "multi-repo task: merge its PRs by hand")
+        return
     _stage(task["id"], "ci_wait")
     advance(row["task_id"])
 

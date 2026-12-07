@@ -112,9 +112,6 @@ def _task(lane: str, task_id: str) -> dict:
     return task
 
 
-MAX_REPOS_PER_FORM = 10
-
-
 def repo_choices(lane: str) -> list[str]:
     """Known repositories for the form: FIXER_REPOS plus repos on tasks of this lane only."""
     found: list[str] = []
@@ -305,36 +302,27 @@ def new_form(request: Request, lane: str):
 async def create(request: Request, lane: str, title: str = Form(""), body: str = Form(""), triage: str = Form(""),
                  repo: list[str] = Form(default_factory=list), prompt: str = Form(""), timeout_min: str = Form(""),
                  base: str = Form(""), images: list[UploadFile] = File(default_factory=list)):
-    """One task per chosen repository (checkboxes plus the typed field). No repository: one task without one."""
+    """One task. Several chosen repositories: the first is the main repo, the rest are changed in the same job."""
     _lane(lane)
     typed = repo[-1].strip() if repo and repo[-1].strip() not in repo[:-1] else ""
     repos = list(dict.fromkeys(r.strip() for r in repo if r.strip()))
     form = {"title": title, "body": body, "triage": triage, "repos": [r for r in repos if r != typed],
             "repo_typed": typed, "prompt": prompt, "timeout_min": timeout_min, "base": base}
-    created: list[dict] = []
     try:
-        if len(repos) > MAX_REPOS_PER_FORM:
-            raise db.TaskError(f"저장소는 한 번에 {MAX_REPOS_PER_FORM}개까지 고를 수 있습니다", 400)
-        for r in repos:
-            db.norm_repo(r)  # every repo is checked before any task is made
         checked = attachments.validate_many(None, await _read_uploads(images))  # no task before every file passes
-        # Fields other than repo are the same for every task, so only the first create can fail on them.
-        for r in repos or [""]:
-            task = db.create_task(lane, title, body, triage, r, prompt, timeout_min, base)
-            created.append(task)
-            if checked:
-                try:
-                    attachments.store(task["id"], checked)
-                except Exception:
-                    attachments.discard_task(task["id"])
-                    raise
+        task = db.create_task(lane, title, body, triage, repos[0] if repos else None, prompt, timeout_min, base,
+                              extra_repos=repos[1:])
+        if checked:
+            try:
+                attachments.store(task["id"], checked)
+            except Exception:
+                attachments.discard_task(task["id"])
+                raise
     except db.TaskError as e:
         return _page(request, "new.html", e.code, lane=lane, error=e.message, form=form, repos=repo_choices(lane),
                      max_count=attachments.max_count())
     tachikoma.kick()
-    if len(created) > 1:
-        return RedirectResponse(f"/{lane}", status_code=303)
-    return RedirectResponse(f"/{lane}/tasks/{created[0]['id']}", status_code=303)
+    return RedirectResponse(f"/{lane}/tasks/{task['id']}", status_code=303)
 
 
 @router.get("/{lane}/tasks/{task_id}", response_class=HTMLResponse)
@@ -346,15 +334,18 @@ def detail(request: Request, lane: str, task_id: str):
 @router.post("/{lane}/tasks/{task_id}")
 def edit(request: Request, lane: str, task_id: str,
          title: str = Form(""), body: str = Form(""), triage: str = Form(""), repo: str = Form(""),
-         prompt: str = Form(""), timeout_min: str = Form(""), base: str = Form("")):
+         prompt: str = Form(""), timeout_min: str = Form(""), base: str = Form(""),
+         extra_repos: str | None = Form(None)):
     _lane(lane)
     _task(lane, task_id)
+    fields = {"title": title, "body": body, "triage": triage, "repo": repo, "prompt": prompt,
+              "timeout_min": timeout_min, "base": base}
+    if extra_repos is not None:
+        fields["extra_repos"] = extra_repos
     try:
-        db.update_task(task_id, {"title": title, "body": body, "triage": triage, "repo": repo, "prompt": prompt,
-                                 "timeout_min": timeout_min, "base": base})
+        db.update_task(task_id, fields)
     except db.TaskError as e:
-        task = {**_task(lane, task_id), "title": title, "body": body, "repo": repo, "prompt": prompt,
-                "timeout_min": timeout_min, "base": base}
+        task = {**_task(lane, task_id), **fields}
         return _task_page(request, lane, task, e.message, e.code)
     tachikoma.kick()
     return RedirectResponse(f"/{lane}/tasks/{task_id}", status_code=303)
