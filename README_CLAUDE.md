@@ -1,5 +1,20 @@
 # README_CLAUDE (/save)
 
+> 최종 갱신: 2026-12-07
+
+## 현재 상태
+- 2026-12-07 (Hermes 구성·질문함·여러 저장소 작업): Hermes가 NAS에서 FIXER 질문의 1차 담당으로 동작함(웹훅 127.0.0.1:8644, routes fixer, 1+1 테스트 질문을 답하고 닫음 확인). 머지 완료·NAS 미반영: #71 루시 대신 답하기, #74 작업 하나에 여러 저장소(extra_repos, gbrain-nas 러너 #244 필요), #76 Hermes report_event 형식, #77 CI 자동 감지(ci_mode). 여러 저장소 작업은 자동 병합하지 않음.
+- 배포 연동(nas-runner)은 아직 꺼짐: `nas_runner.py`가 없는 API를 가정함. 지시서 `docs/nas-runner-지시서.md`.
+
+## 다음에 할 일
+- NAS: gbrain-nas 러너(claude-runner·claude-agent) 먼저 업데이트 → FIXER 업데이트(bot-update-fixer). 순서가 바뀌면 extra_repos가 조용히 무시됨.
+- NAS Hermes `SOUL.md`에 report_event result 한 단어 규칙 두 줄 덧붙이고 hermes 재시작(저장소 #76과 같은 내용).
+- 저장소 설정: 자동 병합은 fixer·parts만 켬(meeting-minutes·studios는 선택). CI는 이제 자동.
+- FIXER 작업: parts·studios·nas-runner·pantry에 기본 CI 추가(저장소 4개를 한 작업으로, 지시서는 세션 기록 참고).
+- FIXER 작업: nas-runner 배포 연동(A nas-runner + B fixer를 한 작업으로 가능).
+- FIXER 작업: Hermes 상태를 FIXER 화면에 보이기(8642 api_server 또는 9119 대시보드에서 읽기만).
+- 닫은 PR(#30 #44 #67 #68)의 브랜치는 이 세션에서 삭제가 막힘(프록시 403) → GitHub 웹에서 삭제.
+
 ## 최신 작업 (인박스 "대기중" 딱지, 2026-12-07)
 - 한 일: 개인/회사 인박스 카드(`templates/lane.html`)에 `dispatch_status == 'waiting_repo'`(같은 저장소의 다른 작업·열린 PR 때문에 대기)이면 시계 아이콘 "대기중" 딱지(`data-waiting-repo`) 표시. 딱지에 마우스를 올리면 사유(dispatch_note).
 - 바뀐 파일: `synology/app/templates/lane.html`, `tests/test_automerge.py`(새 테스트 1개).
@@ -106,13 +121,6 @@
 - 확인: 전체 pytest 343개 통과.
 - 재현: `git merge origin/main` → 위 2개 충돌. 테스트 `env -u PYTHONPATH python3 -m pytest -q -n 4`.
 
-## 이전 작업 (다시 보내기, 2026-12-06)
-- 한 일: 작업 상세에 '다시 보내기'(Lucide `send`, confirm 한 번)와 MCP `resend_task(id)`. 둘 다 `db.resend_task` 한 함수를 씀. status `escalated`/`failed` 이거나 dispatch_status `failed`일 때만(running·queued·done·closed는 409). 리셋: status `new`, triage 비면 `now`, dispatch_status·retry_count·next_attempt_at·dispatch_note·job_id(+claimed_by) 비움. 제목·본문·prompt·repo·base·timeout·첨부는 그대로. 훅은 직접 안 부르고 `tachikoma.kick()`만.
-- 문서함: 보낼 때마다 kind `other`, note `다시 보내기: 이전상태 -> new · 제목` 한 줄(UI actor owner, MCP actor는 토큰). 레인 권한은 `_task_for` 그대로. UI는 `POST /{lane}/tasks/{id}/resend`.
-- 판단: triage가 `later`/`prep`이어도 `now`가 아니면 그대로 두는 대신 status를 `new`로 하므로 triage가 `later`면 dispatcher가 안 집음(필요 시 triage 수정).
-- 바뀐 파일: `synology/app/{db,ui,mcp}.py`, `templates/task.html`, `tests/{test_resend_task.py(새),test_oauth.py}`(도구 수 `len(mcp.TOOLS)`=15).
-- 확인: 전체 pytest 322개 통과. 브라우저 확인은 못 함. 새 env 없음, 재빌드 필요. 작업 9c8680c1은 배포 후 이 버튼으로 다시 보내면 됨.
-
 ## 최신 작업 (PR #50 충돌 해결: main 병합, 2026-12-07)
 - 충돌 파일 4개: `README_CLAUDE.md`, `synology/app/ui.py`, `templates/questions.html`, `tests/test_questions.py`. 원인: 쪽 나누기(#49)·루시 질문함 통합(#51)이 같은 질문함 코드를 바꿈(가설 맞음).
 - 해결: `ui.py`는 main의 `_questions_ctx`(SQL 쪽 나누기)를 쓰고 기본 탭만 `owner`, 잘못된 `to`도 `owner`. `questions.html`은 main의 `rows`/`pg`/보관함 링크를 유지하고 탭 이름·순서(용용이 왼쪽, 루시 오른쪽)·안내문만 PR #50 대로, 탭 숫자는 `owner_open_count`/`open_count`. 배지(`ui.open_question_badge`, base.html)는 그대로(범위 규칙 그대로).
@@ -131,17 +139,6 @@ none
 ---
 # 이전 기록
 
-## 최신 작업 (질문함 배지·탭 이름·탭 순서, 2026-12-06)
-- 한 일: (1) 헤더 질문함 아이콘(Lucide `circle-help`)에 빨간 배지(`.qbadge`). 열린 질문 수(루시 탭 + 용용이 탭), 9 넘으면 `9+`, 0이면 배지 없음. 모든 페이지 헤더에 보임. (2) 탭 '용진이 답할 질문' → '용용이 답할 질문', 안내문도 맞춤. (3) 탭 순서: 용용이(왼쪽) · 루시(오른쪽). `/questions` 기본 탭 = owner(용용이). 잘못된 `to` 값도 owner.
-- 분리 규칙(내 판단): 회사 화면 `/company/*`는 회사 질문만 센다. 개인 화면은 개인 + 작업에 안 묶인 질문. 레인 없는 페이지(홈·질문함·문서함)는 전체(질문함 목록과 같은 수).
-- 코드: `ui.open_question_badge(lane)`(Jinja 전역), `templates/base.html` 헤더, `templates/questions.html`.
-- 바뀐 파일: `synology/app/ui.py`, `templates/{base,questions}.html`, `tests/test_question_badge.py`(새), `tests/test_owner_questions.py`·`tests/test_questions.py`(탭 이름·기본 탭 기대값).
-- 테스트: `env -u PYTHONPATH python3 -m pytest -q -n 4`. 배지 보임/숨김·숫자·9+·탭 이름·순서·기본 탭 확인.
-- 남은 일: 400px·데스크톱 눈으로 확인(브라우저 없음). (아래 병합 작업에서 홈 도표 문구도 바꿈) 다른 PR(질문 라우팅)과 같은 파일이 겹치면 main 병합 필요(이 환경에서 열린 PR 목록은 못 봄; origin/main은 #48 그대로였음).
-
----
-# 이전 기록
-
 ## 최신 작업 (홈 에이전트 카드: Esc로 닫기, 2026-12-07)
 - 한 일: PR #48에서 빠진 "Escape로 카드 닫기"를 추가. 에이전트 카드(`#agent-panel`)가 보일 때 Esc를 누르면 `show("")`로 닫고, 카드를 연 노드가 아직 있으면 그 노드에 포커스를 돌려줌.
 - 바뀐 파일: `synology/app/templates/home.html`(스크립트 끝, `opener` 변수 + `document` keydown), `tests/test_flow.py`(테스트 1개).
@@ -151,19 +148,6 @@ none
 
 ---
 # 이전 기록
-
-## 최신 작업 (루시 질문함 통합: ask_lucy·withdraw_owner_question, 2026-12-06)
-- 한 일: 모든 에이전트 질문이 먼저 '루시가 답할 질문'으로 감. 루시가 용진이 필요한 것만 ask_owner/escalate로 올리고, 필요 없어진 용진 질문은 거둠.
-- MCP `ask_lucy(title, body, agent, task_id, repo, pr)`: 유효한 에이전트 토큰 모두 가능. 레인은 토큰 레인(루시 토큰은 task_id의 레인, 없으면 personal). 회사 토큰은 개인 질문을 만들지도(task_id가 개인이면 403) 읽지도 못함. 루시 토큰은 전부 읽음. 카드에 질문한 에이전트 이름 표시. HTTP `POST /api/questions`(같은 함수 `mcp.ask_lucy`, 레인 토큰 인증).
-- 웹훅: 새 루시 질문(ask_lucy·HTTP·라라 잡 `## 질문`)마다 `question_asked`(question_id, agent, lane, task_id)를 기존 루시 웹훅에 보냄(서명 같음). 라라 잡 질문은 질문마다 한 번(`claim_webhook("q:<id>")`).
-- `answer_question`: 훅 잡 없는 질문도 됨. close=답만 저장. escalate=owner_questions 목록에 질문 생성(옛 `[확인]` 작업 안 만듦, 훅 잡 질문도 동일 — 내 판단: [확인] 작업은 이미 owner_questions로 옮겼음). 응답에 `owner_question`. follow_up은 job_id 있는 질문만, 아니면 400.
-- MCP `withdraw_owner_question(id, note)`: 양 레인 토큰(루시)만. status `withdrawn`, 열린 목록에서 빠지고 보관함에 '루시가 거둠'+메모. `list_questions` status enum에 withdrawn 추가(to=owner 전용, to=lucy에 쓰면 400). 도구 수 14→16.
-- 화면: 탭마다 '보관함 보기 (N)' 링크 → `/questions?to=X&view=archive`(답변·거둔 질문, 루시 쪽은 답변·에스컬레이션). 목록은 SQL로 100개씩 `?page=N`, Lucide chevron 이전·다음. 탭 이름·순서·헤더 배지는 안 바꿈. 옛 `page_archive`·`<details>` 보관함은 없앰.
-- DB: `questions` 테이블 task_id NULL 허용 + body/agent/lane/repo 열, `owner_questions`에 withdrawn 상태·withdrawn_note/at. 옛 DB는 `init_db`가 복사-삭제-이름변경으로 자동 이전(`db._rebuild_questions_if_old`, 옛 질문은 agent=lara, lane·repo는 작업에서 채움). NAS 재배포 때 한 번 돌고, 이전 전 DB 백업 권장.
-- 바뀐 파일: `synology/app/{db,mcp,api,lucy_webhook,scheduler,ui,events,icons}.py`, `schema.sql`, `templates/questions.html`, `tests/{test_ask_lucy(새),test_questions,test_oauth}.py`. 새 env 없음.
-- 확인: 새 테스트(레인 규칙, question_asked 웹훅, 훅 없는 close/escalate, follow_up 오류, 거두기 권한, 보관함, 쪽 나누기, 옛 DB 이전) 통과. 전체 pytest 328개 통과.
-- 남은 일: NAS 배포 후 브라우저 확인. `ask_lucy`용 텔레그램 알림은 없음(필요하면 events.record 추가). 루시 측 웹훅 수신기가 `question_asked`를 처리하도록 해야 함. MCP `list_questions`는 아직 쪽 나누기 없음.
-- 재현: `env -u PYTHONPATH python3 -m pytest -q -n 4`.
 
 ## 질문
 none
@@ -203,3 +187,8 @@ none
 ---
 
 (더 오래된 기록은 git 이력 참고: 줄 수 제한 200줄 때문에 이 병합에서 잘라냄)
+
+## 세션 기록
+
+- [[fixer-2026-12-07-1-handoff]] — Hermes 1차 담당 NAS 가동, 루시 대신 답하기, 작업 하나에 여러 저장소(extra_repos), CI 자동 감지 #2026-12
+- 옮긴 옛 기록: [[fixer-readme-archive-2026-12]] #2026-12
