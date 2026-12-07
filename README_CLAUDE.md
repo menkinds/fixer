@@ -3,7 +3,7 @@
 ## 최신 작업 (자동 병합 화면에 GitHub 저장소 자동 표시, 2026-12-07)
 - `github.list_repos()`: 토큰이 닿는 저장소(보관 제외)를 `/user/repos`로 받아 10분 캐시, 실패하면 마지막 목록 유지. `automerge.known_repos()`에 합침. 새로 보이는 저장소는 기본값(자동 병합 꺼짐, CI 있음).
 - 작업 만들기 폼의 저장소 목록(`ui.py`)은 그대로 FIXER_REPOS + 그 레인 작업 저장소.
-- 확인 필요: fine-grained 토큰 화면에 Checks 권한이 없음. check-runs 읽기가 되는지 NAS에서 curl로 확인 중.
+- fine-grained 토큰은 Checks 권한이 없어 check-runs가 403(NAS에서 확인). `github.check_runs`가 403이면 `/actions/runs?head_sha=`(Actions: Read)로 읽음. 다른 오류는 그대로 올림.
 
 ## 최신 작업 (Hermes 키트를 호스트 네트워크로, 2026-12-07)
 - 문제: FreeLLMAPI(`HOST=127.0.0.1`, host 네트워크)와 FIXER(`FIXER_BIND_HOST=127.0.0.1:8830`)가 NAS 루프백에서만 들어서, 브리지 컨테이너인 Hermes는 host-gateway(#66)로도 둘 다 못 닿음.

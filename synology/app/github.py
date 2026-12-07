@@ -61,11 +61,24 @@ def pr_diff(repo: str, number: int) -> str:
 
 
 def check_runs(repo: str, sha: str) -> list[dict]:
-    """Return [{name, status, conclusion}] for a commit (all pages)."""
+    """Return [{name, status, conclusion}] for a commit (all pages).
+
+    A fine-grained token has no Checks permission (403): then read the GitHub Actions runs (Actions: read) instead.
+    """
+    try:
+        return _runs(f"/repos/{repo}/commits/{sha}/check-runs", "check_runs")
+    except GitHubError as e:
+        if e.code != 403:
+            raise
+    return _runs(f"/repos/{repo}/actions/runs?head_sha={sha}", "workflow_runs")
+
+
+def _runs(path: str, key: str) -> list[dict]:
     out: list[dict] = []
+    sep = "&" if "?" in path else "?"
     for page in range(1, 6):
-        d = _request("GET", f"/repos/{repo}/commits/{sha}/check-runs?per_page=100&page={page}")
-        runs = d.get("check_runs") or []
+        d = _request("GET", f"{path}{sep}per_page=100&page={page}")
+        runs = d.get(key) or []
         out += [{"name": r.get("name"), "status": r.get("status"), "conclusion": r.get("conclusion")} for r in runs]
         if len(runs) < 100:
             break

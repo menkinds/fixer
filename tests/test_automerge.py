@@ -304,3 +304,26 @@ def test_list_repos_skips_archived_caches_and_keeps_last_good(monkeypatch):
     assert github.list_repos() == ["menkinds/a"] and len(calls) == 2  # error keeps the last good list
     monkeypatch.setenv("FIXER_GITHUB_TOKEN", "")
     assert github.list_repos() == []
+
+
+def test_check_runs_falls_back_to_actions_runs_on_403(monkeypatch):
+    paths = []
+
+    def req(method, path, *a, **k):
+        paths.append(path)
+        if "/check-runs" in path:
+            raise github.GitHubError("GitHub HTTP 403", 403)
+        return {"workflow_runs": [{"name": "test", "status": "completed", "conclusion": "success"}]}
+
+    monkeypatch.setattr(github, "_request", req)
+    assert github.check_runs("menkinds/x", "abc") == GREEN
+    assert paths[1] == "/repos/menkinds/x/actions/runs?head_sha=abc&per_page=100&page=1"
+
+
+def test_check_runs_other_errors_still_raise(monkeypatch):
+    def req(method, path, *a, **k):
+        raise github.GitHubError("GitHub HTTP 404", 404)
+
+    monkeypatch.setattr(github, "_request", req)
+    with pytest.raises(github.GitHubError):
+        github.check_runs("menkinds/x", "abc")
