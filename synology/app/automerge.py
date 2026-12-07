@@ -478,6 +478,50 @@ def _merge(task: dict, row: dict, policy: dict, repo: str, number: int, pr: dict
     _start_deploy(task, policy)
 
 
+def can_approve(task: dict | None, row: dict | None) -> bool:
+    """The owner may merge by hand: the pipeline waits in review with an open PR, single repo, GitHub on."""
+    return bool(task and row and row["stage"] == "review" and row["pr_state"] == "open" and row["pr_url"]
+                and github.enabled() and not db.extra_repo_list(task))
+
+
+def approve_merge(task_id: str) -> tuple[bool, str]:
+    """The owner approves a PR the rules held back (risky file, auto merge off, ...). Merge it, then deploy and
+    run main CI as usual. Still refused: a closed PR, a conflict, CI red or running. Return (ok, Korean message)."""
+    with _lock:
+        task, row = db.get_task(task_id), get_row(task_id)
+        if not can_approve(task, row):
+            return False, "병합 승인은 검토 대기 중인 열린 PR(저장소 하나)에만 할 수 있습니다."
+        ref = github.parse_pr_url(row["pr_url"])  # type: ignore[index]
+        if not ref:
+            return False, "PR 주소를 읽지 못했습니다."
+        repo, number = ref
+        try:
+            pr = github.get_pr(repo, number)
+        except github.GitHubError as e:
+            return False, f"GitHub에서 PR을 읽지 못했습니다: {e}"
+        if pr["merged"] or pr["state"] == "closed":
+            _upd(task_id, pr_state="merged" if pr["merged"] else "closed")
+            return False, "PR이 이미 병합되었거나 닫혔습니다."
+        if pr["mergeable_state"] == "dirty":
+            return False, "PR에 충돌이 있어 병합할 수 없습니다."
+        policy = get_policy(repo)
+        if policy["has_ci"]:
+            try:
+                runs = github.check_runs(repo, pr["head_sha"])
+            except github.GitHubError as e:
+                return False, f"CI 결과를 읽지 못했습니다: {e}"
+            if any(r["status"] != "completed" for r in runs):
+                return False, "CI가 아직 돌고 있습니다. 끝난 뒤 다시 누르세요."
+            if any(r["conclusion"] not in GOOD_CONCLUSIONS for r in runs):
+                return False, "CI가 실패한 PR은 병합하지 않습니다."
+        _ev("other", "info", task, f"owner approved merge (held: {(row['note'] or '-')[:150]})")  # type: ignore[index]
+        _merge(task, row, policy, repo, number, pr)  # type: ignore[arg-type]
+        after = get_row(task_id) or {}
+        if after.get("merge_result") == "merged":
+            return True, "병합했습니다."
+        return False, "병합하지 못했습니다: " + str(after.get("note") or "")[:200]
+
+
 def _start_deploy(task: dict, policy: dict) -> None:
     tid = task["id"]
     if not policy["deploy_task"] or not nas_runner.enabled():

@@ -398,3 +398,49 @@ def test_lane_inbox_shows_waiting_badge(client, env, hook, monkeypatch, fake):  
     html = client.get("/personal").text
     assert html.count("data-waiting-repo") == 1 and "대기중" in html
     assert "같은 저장소" in html
+
+
+def held_by_env_file(client, fake):  # noqa: F811
+    fake.diff = "diff --git a/synology/.env.example b/synology/.env.example\n+FIXER_X=\n"
+    tid = end(client, fake)
+    assert fake.merged == [] and automerge.get_row(tid)["stage"] == "review"
+    return tid
+
+
+def test_owner_approves_held_pr_then_deploy_follows(client, fake):  # noqa: F811
+    tid = held_by_env_file(client, fake)
+    assert automerge.can_approve(db.get_task(tid), automerge.get_row(tid))
+    ok, msg = automerge.approve_merge(tid)
+    assert ok and fake.merged == [("menkinds/fixer", 9, "abc")]
+    assert fake.deploys == ["bot-update-fixer"] and automerge.advance(tid) == "done"
+    assert not automerge.can_approve(db.get_task(tid), automerge.get_row(tid))  # the button goes away
+
+
+@pytest.mark.parametrize("setup,word", [
+    (lambda f: f.pr.update(mergeable_state="dirty"), "충돌"),
+    (lambda f: f.runs.update(abc=[{"name": "test", "status": "completed", "conclusion": "failure"}]), "실패"),
+    (lambda f: f.runs.update(abc=[{"name": "test", "status": "in_progress", "conclusion": None}]), "돌고"),
+    (lambda f: f.pr.update(state="closed"), "닫혔"),
+])
+def test_approve_still_refuses_unsafe_pr(client, fake, setup, word):  # noqa: F811
+    tid = held_by_env_file(client, fake)
+    fake.ci["menkinds/fixer"] = True
+    setup(fake)
+    ok, msg = automerge.approve_merge(tid)
+    assert not ok and word in msg and fake.merged == []
+
+
+def test_approve_button_and_route(client, fake):  # noqa: F811
+    tid = held_by_env_file(client, fake)
+    page = client.get(f"/personal/tasks/{tid}").text
+    assert f"/personal/tasks/{tid}/approve-merge" in page and "확인하고 병합" in page
+    r = client.post(f"/personal/tasks/{tid}/approve-merge", follow_redirects=False)
+    assert r.status_code == 303 and fake.merged
+    assert "확인하고 병합" not in client.get(f"/personal/tasks/{tid}").text
+
+
+def test_no_button_for_multi_repo_task(client, fake):  # noqa: F811
+    tid = held_by_env_file(client, fake)
+    db.update_task(tid, {"extra_repos": "menkinds/parts"})
+    ok, _ = automerge.approve_merge(tid)
+    assert not ok and fake.merged == []
