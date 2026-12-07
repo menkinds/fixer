@@ -68,7 +68,7 @@ def known_repos() -> list[str]:
     finally:
         conn.close()
     env = [x.strip() for x in load_settings().values["FIXER_REPOS"].split(",") if x.strip()]
-    return sorted(set(saved) | set(used) | set(DEFAULT_ON) | set(env))
+    return sorted(set(saved) | set(used) | set(DEFAULT_ON) | set(env) | set(github.list_repos()))
 
 
 def page_policies(page=1) -> tuple[list[dict], int]:

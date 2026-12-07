@@ -3,6 +3,7 @@
 import json
 import os
 import re
+import time
 import urllib.error
 import urllib.request
 
@@ -69,6 +70,33 @@ def check_runs(repo: str, sha: str) -> list[dict]:
         if len(runs) < 100:
             break
     return out
+
+
+REPO_CACHE_SECONDS = 600
+_repo_cache: tuple[float, list[str]] = (0.0, [])
+
+
+def list_repos() -> list[str]:
+    """Repos the token can reach (not archived), cached 10 minutes. [] when off or on error. Never raise."""
+    global _repo_cache
+    if not enabled():
+        return []
+    at, repos = _repo_cache
+    if repos and time.monotonic() - at < REPO_CACHE_SECONDS:
+        return repos
+    try:
+        out: list[str] = []
+        for page in range(1, 11):
+            d = _request("GET", f"/user/repos?per_page=100&page={page}&sort=full_name")
+            if not isinstance(d, list):
+                break
+            out += [r["full_name"] for r in d if isinstance(r, dict) and r.get("full_name") and not r.get("archived")]
+            if len(d) < 100:
+                break
+        _repo_cache = (time.monotonic(), out)
+        return out
+    except GitHubError:
+        return repos  # keep the last good list
 
 
 def merge_pr(repo: str, number: int, sha: str | None) -> str | None:
