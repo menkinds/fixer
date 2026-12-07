@@ -14,7 +14,8 @@
 - 미확인: 실제 브라우저 렌더링(이 환경에서 안 봄). 토큰 수 자체는 저장 안 함 — 한도 사용률만 있음(추정: 요청의 "토큰 사용추이"는 이것으로 충분).
 
 ## 최신 작업 (자동 병합 화면에 GitHub 저장소 자동 표시, 2026-12-07)
-- `github.list_repos()`: 토큰이 닿는 저장소(보관 제외)를 `/user/repos`로 받아 10분 캐시, 실패하면 마지막 목록 유지. `automerge.known_repos()`에 합침. 새로 보이는 저장소는 기본값(자동 병합 꺼짐, CI 있음).
+- `github.list_repos()`: 토큰이 닿는 저장소(보관 제외)를 `/user/repos`로 받아 10분 캐시, 실패하면 마지막 목록 유지. `automerge.known_repos()`에 합침. 새로 보이는 저장소는 기본값(자동 병합 꺼짐, CI 자동).
+- CI 자동 감지: `repo_policy.ci_mode`(NULL/auto, on, off). auto면 `github.has_pr_ci()`가 `/actions/runs?event=pull_request`로 PR에서 Actions가 돈 적이 있는지 보고(1시간 캐시) has_ci를 정한다. GitHub가 답하지 못하면 예전 값(저장된 has_ci 또는 NO_CI_DEFAULT). 기존 저장 행은 컬럼 추가로 모두 auto가 된다.
 - 작업 만들기 폼의 저장소 목록(`ui.py`)은 그대로 FIXER_REPOS + 그 레인 작업 저장소.
 - fine-grained 토큰은 Checks 권한이 없어 check-runs가 403(NAS에서 확인). `github.check_runs`가 403이면 `/actions/runs?head_sha=`(Actions: Read)로 읽음. 다른 오류는 그대로 올림.
 

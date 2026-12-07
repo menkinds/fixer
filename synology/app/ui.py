@@ -265,9 +265,9 @@ def repos_page(request: Request):
 
 @router.post("/repos")
 def repos_save(request: Request, repo: str = Form(""), auto_merge: str = Form(""), deploy_task: str = Form(""),
-               has_ci: str = Form(""), page: str = Form("")):
+               ci_mode: str = Form("auto"), page: str = Form("")):
     try:
-        automerge.set_policy(repo, auto_merge == "1", deploy_task, has_ci == "1")
+        automerge.set_policy(repo, auto_merge == "1", deploy_task, ci_mode)
     except db.TaskError as e:
         raise HTTPException(status_code=e.code, detail=e.message)
     return RedirectResponse("/repos" + (f"?page={paging.parse_page(page)}" if paging.parse_page(page) > 1 else ""),

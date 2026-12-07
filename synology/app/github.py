@@ -112,6 +112,27 @@ def list_repos() -> list[str]:
         return repos  # keep the last good list
 
 
+CI_CACHE_SECONDS = 3600
+_ci_cache: dict[str, tuple[float, bool]] = {}
+
+
+def has_pr_ci(repo: str) -> bool | None:
+    """True when a GitHub Actions run was ever started by a pull request in this repo (so a PR gets checks).
+    Cached one hour. None when unknown (no token, or GitHub error). Never raises."""
+    if not enabled():
+        return None
+    hit = _ci_cache.get(repo)
+    if hit and time.monotonic() - hit[0] < CI_CACHE_SECONDS:
+        return hit[1]
+    try:
+        d = _request("GET", f"/repos/{repo}/actions/runs?event=pull_request&per_page=1")
+    except GitHubError:
+        return hit[1] if hit else None
+    found = bool(isinstance(d, dict) and d.get("total_count"))
+    _ci_cache[repo] = (time.monotonic(), found)
+    return found
+
+
 def merge_pr(repo: str, number: int, sha: str | None) -> str | None:
     """Squash merge. Return the merge commit sha. Raise GitHubError (405/409 mean not mergeable)."""
     d = _request("PUT", f"/repos/{repo}/pulls/{number}/merge",
