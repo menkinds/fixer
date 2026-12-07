@@ -146,7 +146,8 @@ def _task_page(request: Request, lane: str, task: dict, error, status_code: int 
     revs, info = db.list_revisions(task["id"], rp)
     rpg = paging.build(request, "rp", rp, info["total"])
     return _page(request, "task.html", status_code, lane=lane, task=task, error=error, repos=repo_choices(lane),
-                 pipeline=automerge.get_row(task["id"]), revisions=revs, rpg=rpg,
+                 pipeline=automerge.get_row(task["id"]),
+                 can_approve_merge=automerge.can_approve(task, automerge.get_row(task["id"])), revisions=revs, rpg=rpg,
                  files=attachments.list_for_task(task["id"]), max_count=attachments.max_count())
 
 
@@ -423,6 +424,17 @@ def approve(request: Request, lane: str, task_id: str):
 
 
 _CLOSE_NOTE = {"done": "완료", "closed": "종료", "new": "다시 열기"}
+
+
+@router.post("/{lane}/tasks/{task_id}/approve-merge")
+def approve_merge(request: Request, lane: str, task_id: str):
+    """Owner merges a PR the auto merge rules held back. Deploy and main CI follow as usual."""
+    _lane(lane)
+    task = _task(lane, task_id)
+    ok, msg = automerge.approve_merge(task_id)
+    if not ok:
+        return _task_page(request, lane, task, msg, 409)
+    return RedirectResponse(f"/{lane}/tasks/{task_id}", status_code=303)
 
 
 @router.post("/{lane}/tasks/{task_id}/status")

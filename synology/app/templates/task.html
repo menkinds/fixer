@@ -11,7 +11,9 @@
 {% if task.dispatch_status == 'waiting_repo' and task.dispatch_note %}<p>{{ icon('clock') }} <span class="badge">저장소 대기</span> {{ task.dispatch_note }}</p>{% endif %}
 {% if pipeline %}<div class="card"><p>{{ icon('git-merge') }} <strong>자동 병합</strong> · 단계 {{ pipeline.stage }}{% if pipeline.pr_url %} · <a href="{{ pipeline.pr_url }}" rel="noopener">PR</a>{% endif %}</p>
 <p class="muted">CI {{ pipeline.ci_result or '-' }} · 병합 {{ pipeline.merge_result or '-' }} · 배포 {{ pipeline.deploy_result or '-' }} · main CI {{ pipeline.main_ci_result or '-' }}{% if pipeline.conflict_count %} · 충돌 {{ pipeline.conflict_count }}회{% endif %}</p>
-{% if pipeline.note %}<p class="muted">{{ pipeline.note }}</p>{% endif %}</div>{% endif %}
+{% if pipeline.note %}<p class="muted">{{ pipeline.note }}</p>{% endif %}
+{% if can_approve_merge %}<form method="post" action="/{{ lane }}/tasks/{{ task.id }}/approve-merge" onsubmit="return confirm('이 PR을 병합할까요? 자동 병합 규칙이 멈춘 이유를 확인했는지 보세요.')">
+<button type="submit">{{ icon('git-merge') }} 확인하고 병합</button> <span class="muted">CI가 통과하고 충돌이 없을 때만 병합합니다. 병합 뒤 배포·main CI는 평소처럼 이어집니다.</span></form>{% endif %}</div>{% endif %}
 {% if task.created_at %}<p class="muted">{{ icon('clock') }} 작성 {{ task.created_at|kst }}{% if task.updated_at and task.updated_at != task.created_at %} · 수정 {{ task.updated_at|kst }}{% endif %}</p>{% endif %}
 {% if task.due %}<p>기한: {{ task.due|kst }}</p>{% endif %}
 {% if error %}<p class="err">{{ error }}</p>{% endif %}
