@@ -18,6 +18,11 @@
 - Hermes 상태 화면 "키를 거부했습니다": Hermes `data/.env`에 `API_SERVER_KEY`를 넣고 FIXER `FIXER_HERMES_API_KEY`와 같게(주인 확인 대기).
 - 저장소 설정: 자동 병합은 fixer·parts만 켬(meeting-minutes·studios는 선택). CI는 이제 자동.
 
+## 최신 작업 (헤더 FIXER 글씨 눌렀을 때 배경, 2026-12-09)
+- 증상: 헤더의 FIXER 글씨를 누르면 뒷배경이 이상함. 원인(추정, 브라우저 미확인): `header a.brand`가 왼쪽 padding만 4px로 줄여 둥근 알약 hover/탭 배경이 좌우 비대칭으로 보임. 모바일 기본 탭 하이라이트도 겹침.
+- 수정: `base.html`의 brand 규칙에 padding 7px 4px, 작은 radius, tap-highlight 투명, hover/active 배경 없음, focus-visible 윤곽선.
+- 바뀐 파일: `synology/app/templates/base.html`, `tests/test_header_brand.py`(새). 참고 이미지 없음 → 실제 렌더링 미확인.
+
 ## 최신 작업 (events.tags 마이그레이션 수정, 2026-12-09)
 - 원인(확인): PR #95가 schema.sql의 events에 `tags`를 넣었지만 `CREATE TABLE IF NOT EXISTS`는 기존 표를 바꾸지 않고, db.py `init_db`는 tasks·questions·owner_questions 컬럼만 보강했음. 기존 NAS DB는 `tags`가 없어 `events.record()`의 INSERT가 실패 → report_event가 500 "event could not be stored", ask_owner 텔레그램도 쓰기 뒤라 안 나감. 이전 README의 "시작 시 자동 추가"는 사실이 아니었음.
 - 수정: `init_db`가 events에 `tags`가 없으면 `ALTER TABLE events ADD COLUMN tags TEXT` 실행(여러 번 실행해도 안전, 기존 행 유지). 앱 시작 시 `app.py`가 init_db를 부름.
