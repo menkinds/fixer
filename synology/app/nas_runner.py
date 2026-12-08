@@ -34,6 +34,16 @@ def enabled() -> bool:
     return bool(os.environ.get("FIXER_NAS_RUNNER_URL", "").strip() and os.environ.get("FIXER_NAS_RUNNER_TOKEN", "").strip())
 
 
+def _reason(e: urllib.error.HTTPError) -> str:
+    """nas-runner's own reason for a refusal (its JSON reason/error), clipped. Never contains the token."""
+    try:
+        d = json.loads(e.read(4096) or b"{}")
+    except Exception:  # noqa: BLE001
+        return ""
+    why = d.get("reason") or d.get("error") if isinstance(d, dict) else ""
+    return f": {str(why)[:160]}" if why else ""
+
+
 def _call(method: str, path: str, body: dict | None = None, ok_codes: tuple = ()) -> dict:
     base = os.environ.get("FIXER_NAS_RUNNER_URL", "").strip().rstrip("/")
     req = urllib.request.Request(
@@ -46,7 +56,7 @@ def _call(method: str, path: str, body: dict | None = None, ok_codes: tuple = ()
     except urllib.error.HTTPError as e:
         if e.code in ok_codes:
             return {"http_status": e.code}
-        raise RunnerError(f"nas-runner HTTP {e.code}") from None
+        raise RunnerError(f"nas-runner HTTP {e.code}" + _reason(e)) from None
     except Exception as e:  # noqa: BLE001
         raise RunnerError(f"nas-runner call failed: {type(e).__name__}") from None
     try:
