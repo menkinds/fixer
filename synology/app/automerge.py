@@ -182,6 +182,8 @@ def check_rules(row: dict, policy: dict, pr: dict, diff: str | None, runs: list[
         bad.append("no_ci_test_summary_not_zero_failed")
     if pr.get("mergeable_state") != "clean":
         bad.append(f"mergeable_state_{pr.get('mergeable_state')}")
+    if pr.get("draft"):
+        bad.append("draft_pr")  # e.g. a job that timed out: only the owner's approval turns it ready
     if open_questions:
         bad.append("open_questions")
     if diff is None:
@@ -293,7 +295,8 @@ REVIEW_AGENT = "tachikoma"  # the questions FIXER asks itself when a PR stops; c
 
 _RULE_KO = {"auto_merge_off": "이 저장소는 자동 병합이 꺼져 있음", "multi_repo": "여러 저장소 작업(PR을 함께 병합해야 함)",
             "ci_not_green": "CI 실패", "ci_timeout": "CI가 시간 안에 끝나지 않음", "merge_failed": "병합 실패",
-            "github_unreachable": "GitHub에 닿지 않음"}
+            "github_unreachable": "GitHub에 닿지 않음",
+            "draft_pr": "초안 PR(작업이 시간 초과 등으로 끝나지 않았을 수 있음)"}
 
 
 def _ask_review(task: dict, row: dict | None, job_id: str, rules: list[str] | None, detail: str) -> None:
@@ -592,6 +595,13 @@ def approve_merge(task_id: str) -> tuple[bool, str]:
                 return False, why if extras else why.split(": ", 1)[1]
         held = (row["note"] or "-")[:150]  # type: ignore[index]
         _ev("other", "info", task, f"owner approved merge (held: {held})")
+        for (r, n), pr in prs.items():  # the owner approved: a draft becomes a normal PR (GitHub merges no draft)
+            if pr.get("draft") and not pr["merged"]:
+                try:
+                    github.mark_ready(pr["node_id"])
+                except github.GitHubError as e:
+                    return False, f"{r}#{n} 초안 PR을 일반 PR로 바꾸지 못했습니다: {e}"
+                _ev("other", "info", task, f"{r}#{n} draft marked ready by owner approval")
         for r, n in extras:  # the other repos first: the main repo usually calls what they add
             pr = prs[(r, n)]
             if pr["merged"]:
