@@ -9,7 +9,7 @@ hub: "[[gbrain-notes/bossard/project-logs/fixer/README_CLAUDE.md|README_CLAUDE]]
 pair: "[[fixer-2026-12-08-1-case]]"
 prev: "[[fixer-2026-12-07-1-handoff]]"
 next: ""
-gbrain: "미전송"
+gbrain: "전송됨"
 ---
 
 # 2026-12-08 — 질문 3단계(루시→용용 자동 이관)·병합 버튼·nas-runner 연동 시간대 수정·여러 저장소 PR 정리
