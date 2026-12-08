@@ -4,12 +4,26 @@
 {% block main %}
 <h1>{{ icon('circle-help') }} 질문함</h1>
 <nav class="qtabs" aria-label="질문 종류">
-  <a href="/questions?to=owner" class="{{ 'on' if to == 'owner' }}">{{ icon('user-round-check') }} 용용이 답할 질문 ({{ owner_open_count }})</a>
+  <a href="/questions?to=hermes" class="{{ 'on' if to == 'hermes' }}">{{ icon('bot-message-square') }} 에르메스가 답한 질문 ({{ hermes_count }})</a>
   <a href="/questions?to=lucy" class="{{ 'on' if to == 'lucy' }}">{{ icon('bot') }} 루시가 답할 질문 ({{ open_count }})</a>
+  <a href="/questions?to=owner" class="{{ 'on' if to == 'owner' }}">{{ icon('user-round-check') }} 용용이 답할 질문 ({{ owner_open_count }})</a>
 </nav>
 {% if error %}<p class="err">{{ icon('triangle-alert') }} {{ error }}</p>{% endif %}
-<p class="qview">{% if archive_view %}<a href="/questions?to={{ to }}">{{ icon('circle-help') }} 열린 질문 보기</a>{% else %}<a href="/questions?to={{ to }}&view=archive">{{ icon('archive') }} 보관함 보기 ({{ archive_count }}) · 답변 완료·거둔 질문</a>{% endif %}</p>
-{% if to == 'lucy' %}
+{% if to != 'hermes' %}<p class="qview">{% if archive_view %}<a href="/questions?to={{ to }}">{{ icon('circle-help') }} 열린 질문 보기</a>{% else %}<a href="/questions?to={{ to }}&view=archive">{{ icon('archive') }} 보관함 보기 ({{ archive_count }}) · 답변 완료·거둔 질문</a>{% endif %}</p>{% endif %}
+{% if to == 'hermes' %}
+<p class="muted">에르메스(또는 무료 LLM)가 루시에게 넘기기 전에 직접 답하고 닫은 질문입니다. 최근 답변 순입니다.</p>
+{% for q in rows %}
+<div class="card">
+  <p>{{ q.text }}</p>
+  {% if q.body %}<p style="white-space:pre-wrap">{{ q.body }}</p>{% endif %}
+  <p class="muted"><span class="badge">{{ icon('bot') }} {{ q.agent }}</span>
+  {% if q.task_id and q.task_title %}<a href="/{{ q.lane }}/tasks/{{ q.task_id }}">{{ q.task_title }}</a>{% endif %}
+  · {{ q.created_at|kst }}</p>
+  <p><span class="badge">{{ icon('bot-message-square') }} 에르메스 답변</span>{% if q.answered_at %} <span class="muted">{{ q.answered_at|kst }}</span>{% endif %}</p>
+  {% if q.answer %}<p class="answer">{{ icon('message-square') }} {{ q.answer }}</p>{% endif %}
+</div>
+{% else %}<p class="muted">에르메스가 답한 질문이 없습니다.</p>{% endfor %}
+{% elif to == 'lucy' %}
 {% if not archive_view %}<p class="muted">모든 에이전트가 루시에게 남긴 열린 질문입니다. 답변은 Lucy가 MCP로 합니다. Lucy가 쉬는 동안에는 '내가 대신 답하기'로 직접 답하거나 닫을 수 있습니다. 용진이 정해야 하는 것만 Lucy가 용진에게 넘깁니다.</p>{% endif %}
 {% for q in rows %}
 <div class="card">

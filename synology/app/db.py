@@ -934,7 +934,17 @@ def list_questions(status: str | None = "open", lanes: tuple[str, ...] = LANES) 
     return [_question(r) for r in rows if r["q_lane"] in lanes]
 
 
-def page_questions(statuses: tuple[str, ...], page=1) -> tuple[list[dict], int]:
+HERMES_ANSWERED = "q.status = 'answered' AND COALESCE(q.route_to, '') = 'hermes'"  # closed while the first responder (Hermes/LLM) still held it
+
+
+def _by_hermes(by_hermes: bool | None) -> str:
+    """SQL filter: True = answered by Hermes, False = not answered by Hermes, None = no filter."""
+    if by_hermes is None:
+        return ""
+    return f" AND {'' if by_hermes else 'NOT '}({HERMES_ANSWERED})"
+
+
+def page_questions(statuses: tuple[str, ...], page=1, by_hermes: bool | None = None) -> tuple[list[dict], int]:
     """One page of questions (both lanes). Open: newest created first. Others: newest answer first.
     Return (rows, total). The page is clamped by the caller through `page_info`."""
     from . import paging
@@ -942,9 +952,10 @@ def page_questions(statuses: tuple[str, ...], page=1) -> tuple[list[dict], int]:
     marks = ",".join("?" * len(statuses))
     conn = connect()
     try:
-        total = conn.execute(f"SELECT COUNT(*) FROM questions q WHERE q.status IN ({marks})", statuses).fetchone()[0]
+        flt = _by_hermes(by_hermes)
+        total = conn.execute(f"SELECT COUNT(*) FROM questions q WHERE q.status IN ({marks}){flt}", statuses).fetchone()[0]
         _, _, offset = paging.clamp(page, total)
-        rows = conn.execute(_Q_SELECT + f" WHERE q.status IN ({marks})"
+        rows = conn.execute(_Q_SELECT + f" WHERE q.status IN ({marks}){flt}"
                             " ORDER BY COALESCE(q.answered_at, q.created_at) DESC, q.rowid DESC LIMIT ? OFFSET ?",
                             (*statuses, paging.PAGE_SIZE, offset)).fetchall()
     finally:
@@ -952,11 +963,12 @@ def page_questions(statuses: tuple[str, ...], page=1) -> tuple[list[dict], int]:
     return [_question(r) for r in rows], total
 
 
-def count_questions(statuses: tuple[str, ...]) -> int:
+def count_questions(statuses: tuple[str, ...], by_hermes: bool | None = None) -> int:
     marks = ",".join("?" * len(statuses))
     conn = connect()
     try:
-        return conn.execute(f"SELECT COUNT(*) FROM questions WHERE status IN ({marks})", statuses).fetchone()[0]
+        return conn.execute(f"SELECT COUNT(*) FROM questions q WHERE q.status IN ({marks}){_by_hermes(by_hermes)}",
+                            statuses).fetchone()[0]
     finally:
         conn.close()
 

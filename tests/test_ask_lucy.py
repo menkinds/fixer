@@ -164,3 +164,20 @@ def test_old_database_is_migrated(tmp_path, monkeypatch):
     q = db.get_question("q1")
     assert q["lane"] == "personal" and q["agent"] == "lara" and q["repo"] == "a/b"
     assert db.withdraw_owner_question("o1", "n")["status"] == "withdrawn"
+
+
+def test_hermes_answered_tab(client):
+    """Tab order is Hermes, Lucy, owner. Hermes tab lists only questions Hermes closed; Lucy archive leaves them out."""
+    _, h = ask(client, LARA, title="헤르메스가 푼 질문")
+    _, l = ask(client, LARA, title="루시가 푼 질문")
+    _, o = ask(client, LARA, title="아직 열린 질문")
+    assert db.mark_sent_to_hermes(h["id"])
+    assert db.answer_from_first_responder(h["id"], "에르메스 답입니다")
+    db.close_question(l["id"], "루시 답입니다")
+    page = client.get("/questions?to=hermes").text
+    assert "헤르메스가 푼 질문" in page and "에르메스 답입니다" in page
+    assert "루시가 푼 질문" not in page and "아직 열린 질문" not in page
+    assert page.index("to=hermes") < page.index("to=lucy") < page.index("to=owner")
+    arch = client.get("/questions?to=lucy&view=archive").text
+    assert "루시가 푼 질문" in arch and "헤르메스가 푼 질문" not in arch
+    assert "에르메스가 답한 질문 (1)" in page
