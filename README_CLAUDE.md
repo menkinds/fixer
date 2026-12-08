@@ -17,6 +17,12 @@
 - Hermes 상태 화면 "키를 거부했습니다": Hermes `data/.env`에 `API_SERVER_KEY`를 넣고 FIXER `FIXER_HERMES_API_KEY`와 같게(주인 확인 대기).
 - 저장소 설정: 자동 병합은 fixer·parts만 켬(meeting-minutes·studios는 선택). CI는 이제 자동.
 
+## 최신 작업 (홈 헤더 숨김·아이콘 링크, 2026-12-08)
+- 한 일: 홈(`/`)에서 헤더를 뺌(`base.html`에 `{% block header %}`, `home.html`이 비움). 대신 흐름도 아이콘이 헤더 탭으로 연결: 개인/회사 패널 제목→/personal·/company, 질문함→/questions, 문서함→/events, 에르메스→/hermes, GitHub 레포→/repos, 새 "추이" 아이콘(주인 줄 오른쪽)→/usage. 에이전트 노드는 둥근 사각형 대신 원. 회사 패널도 개인처럼 왼쪽 선이 저장소 줄까지 이어짐(같은 위계).
+- 바뀐 파일: `synology/app/{flowsvg.py,templates/base.html,templates/home.html}`, `tests/{test_flow.py,test_question_badge.py,test_mcp_dispatch.py}`.
+- 결정(추정 해석): "개인/회사 같은 열 같은 위계"를 같은 폭·같은 x의 세로 배치 + 같은 연결선으로 해석. "작업함"은 대응 탭이 없어 링크 안 함. 홈에는 헤더 배지가 없어짐(흐름도 배지는 그대로).
+- 확인: 전체 pytest 473개 중 469 통과, 실패 4개(홈 헤더 기대 테스트)는 고친 뒤 관련 72개 통과. 미확인: 실제 브라우저 렌더링, 참고 이미지(563133.jpg, 다운로드가 HTML이라 못 봄).
+
 ## 최신 작업 (용용이 답할 질문 항상 5개 버그, 2026-12-08)
 - 증상: 홈 흐름도 "용용이 답할 질문"과 확인 배지가 항상 5. 참고 이미지(563104.jpg)는 다운로드가 302(로그인 리다이렉트)라 못 봄.
 - 원인(추정, 화면은 못 봄): `flow._counts()`가 열린 owner_questions에 더해 status 'escalated'인 작업과 제목이 '[확인]'인 미완료 작업까지 셌음. 이 작업들은 답할 질문이 아니고 닫히지도 않아 숫자가 고정됨.

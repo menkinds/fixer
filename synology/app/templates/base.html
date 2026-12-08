@@ -124,7 +124,7 @@ main.wide{max-width:1040px}
 <meta name="color-scheme" content="light dark">
 </head>
 <body>
-<header>
+{% block header %}<header>
   <a href="/" class="brand" aria-label="홈">FIXER</a>
   <a href="/personal" class="{{ 'on' if lane == 'personal' }}" aria-label="개인" title="개인">{{ icon('user') }}</a>
   <a href="/company" class="{{ 'on' if lane == 'company' }}" aria-label="회사" title="회사">{{ icon('building-2') }}</a>
@@ -133,7 +133,7 @@ main.wide{max-width:1040px}
   <a href="/usage" class="{{ 'on' if active == 'usage' }}" aria-label="추이" title="추이">{{ icon('chart-line') }}</a>
   <a href="/hermes" class="{{ 'on' if active == 'hermes' }}" aria-label="Hermes" title="Hermes">{{ icon('bot') }}</a>
   <a href="/events" class="{{ 'on' if active == 'events' }}" aria-label="문서함" title="문서함">{{ icon('scroll-text') }}</a>
-</header>
+</header>{% endblock %}
 <main class="{% block mainclass %}{% endblock %}">{% block main %}{% endblock %}</main>
 <script>
 if (navigator.serviceWorker && window.isSecureContext) navigator.serviceWorker.register("/sw.js").catch(() => {});

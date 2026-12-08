@@ -387,9 +387,11 @@ def test_init_db_migrates_old_schema(tmp_path, monkeypatch):
 def test_ui_brand_is_fixer(client):
     for path in ("/", "/personal"):
         html = client.get(path).text
-        assert "FIXER</title>" in html and 'class="brand" aria-label="홈">FIXER<' in html
-        if path != "/":  # the home page shows the 타치코마 agent card
-            assert "타치코마" not in html
+        assert "FIXER</title>" in html
+        if path == "/":  # the home page has no header; it shows the 타치코마 agent card
+            assert "<header>" not in html
+        else:
+            assert 'class="brand" aria-label="홈">FIXER<' in html and "타치코마" not in html
 
 
 def test_ui_repo_on_held_task_not_sent(client, env, hook, monkeypatch):
