@@ -180,4 +180,4 @@ def test_hermes_answered_tab(client):
     assert page.index("to=hermes") < page.index("to=lucy") < page.index("to=owner")
     arch = client.get("/questions?to=lucy&view=archive").text
     assert "루시가 푼 질문" in arch and "헤르메스가 푼 질문" not in arch
-    assert "에르메스가 답한 질문 (1)" in page
+    assert "에르메스가 답한 질문 (1)" in page and "</svg> 에르메스가 답한" not in page

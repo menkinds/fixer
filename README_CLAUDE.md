@@ -17,6 +17,12 @@
 - Hermes 상태 화면 "키를 거부했습니다": Hermes `data/.env`에 `API_SERVER_KEY`를 넣고 FIXER `FIXER_HERMES_API_KEY`와 같게(주인 확인 대기).
 - 저장소 설정: 자동 병합은 fixer·parts만 켬(meeting-minutes·studios는 선택). CI는 이제 자동.
 
+## 최신 작업 (질문함 탭 아이콘만, 2026-12-08)
+- 한 일: 질문함 탭 세 개(에르메스·루시·용용)를 아이콘+숫자만 보이게 함. 이름은 `title`/`aria-label`("에르메스가 답한 질문 (N)" 등)에 둠. 에르메스 탭 카드 배지는 "답변 완료"(루시 보관함과 같은 표기).
+- 바뀐 파일: `synology/app/templates/questions.html`, `tests/{test_question_badge.py,test_ask_lucy.py}`.
+- 결정(추정 해석): "아이콘만 남기기"=탭 글자 제거, "같은 보관함 형식"=카드 표기만 통일(에르메스는 열린 질문이 없어 보관함 링크는 안 붙임).
+- 확인: 전체 pytest 473개 중 472 통과, 실패 1개(탭 정규식)는 고친 뒤 관련 50개 통과. 미확인: 실제 브라우저, 참고 이미지(다운로드가 HTML이라 못 봄).
+
 ## 최신 작업 (홈 헤더 숨김·아이콘 링크, 2026-12-08)
 - 한 일: 홈(`/`)에서 헤더를 뺌(`base.html`에 `{% block header %}`, `home.html`이 비움). 대신 흐름도 아이콘이 헤더 탭으로 연결: 개인/회사 패널 제목→/personal·/company, 질문함→/questions, 문서함→/events, 에르메스→/hermes, GitHub 레포→/repos, 새 "추이" 아이콘(주인 줄 오른쪽)→/usage. 에이전트 노드는 둥근 사각형 대신 원. 회사 패널도 개인처럼 왼쪽 선이 저장소 줄까지 이어짐(같은 위계).
 - 바뀐 파일: `synology/app/{flowsvg.py,templates/base.html,templates/home.html}`, `tests/{test_flow.py,test_question_badge.py,test_mcp_dispatch.py}`.
