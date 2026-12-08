@@ -108,10 +108,8 @@ def _counts() -> dict:
         running = [dict(r) for r in conn.execute(
             "SELECT id, title, lane FROM tasks WHERE status = 'running' ORDER BY updated_at")]
         open_q = conn.execute("SELECT COUNT(*) FROM questions WHERE status = 'open'").fetchone()[0]
-        esc = conn.execute(
-            "SELECT COUNT(*) FROM tasks WHERE status = 'escalated'"
-            " OR (title LIKE '[확인]%' AND status NOT IN ('done', 'closed', 'archived'))").fetchone()[0]
-        esc += conn.execute("SELECT COUNT(*) FROM owner_questions WHERE status = 'open'").fetchone()[0]
+        # Same number as the 질문함 tab 용용이 답할 질문: open owner questions only. Tasks never count here.
+        esc = conn.execute("SELECT COUNT(*) FROM owner_questions WHERE status = 'open'").fetchone()[0]
     finally:
         conn.close()
     return {"running": running, "open_q": open_q, "esc": esc}

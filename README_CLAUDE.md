@@ -14,6 +14,13 @@
 - 주인이 닫을 PR: pantry #68, cBossard #109, gbrain-nas #237(모두 다른 PR이 대신함).
 - 저장소 설정: 자동 병합은 fixer·parts만 켬(meeting-minutes·studios는 선택). CI는 이제 자동.
 
+## 최신 작업 (용용이 답할 질문 항상 5개 버그, 2026-12-08)
+- 증상: 홈 흐름도 "용용이 답할 질문"과 확인 배지가 항상 5. 참고 이미지(563104.jpg)는 다운로드가 302(로그인 리다이렉트)라 못 봄.
+- 원인(추정, 화면은 못 봄): `flow._counts()`가 열린 owner_questions에 더해 status 'escalated'인 작업과 제목이 '[확인]'인 미완료 작업까지 셌음. 이 작업들은 답할 질문이 아니고 닫히지도 않아 숫자가 고정됨.
+- 고침: `synology/app/flow.py` esc를 열린 owner_questions 수만으로(질문함 탭 숫자와 같음). 새 테스트 `tests/test_flow.py::test_escalated_task_does_not_count_as_owner_question`(escalated 작업 5개 → 0).
+- 확인: 전체 pytest 결과는 PR 설명 참고. 미확인: 실제 브라우저·NAS 데이터.
+- 사람이 정할 것: 원인이 이것이 아니면(예: 질문함 탭 자체가 5) 스크린샷 다시 필요.
+
 ## 최신 작업 (질문함 "에르메스가 답한 질문" 탭, 2026-12-08)
 - 한 일: 질문함 탭을 에르메스 → 루시 → 용용 순으로 둠(기본 탭은 그대로 owner). `/questions?to=hermes`는 `status='answered'`이고 `route_to='hermes'`인 질문(에르메스 또는 무료 LLM이 루시에게 넘기기 전에 닫음)만 최근 답변 순으로 보여줌. 열린 질문·답 폼 없음.
 - 루시 탭 보관함에서는 에르메스가 답한 질문을 뺌(`db.page_questions/count_questions(by_hermes=...)`). route_to가 NULL인 행도 루시 쪽에 남도록 COALESCE 사용(처음엔 NOT(NULL)로 전부 빠지는 버그가 있었음).
@@ -107,19 +114,6 @@
 
 ---
 
-## 최신 작업 (PR #54 충돌 해결 2차: main 병합, 2026-12-07)
-- 충돌 파일 1개: `README_CLAUDE.md`만(가설 맞음). 원인: PR #52(f9fc829, 다시 보내기)가 main에 들어왔고 양쪽이 맨 위에 새 항목을 추가함. 코드 파일(`db.py`, `mcp.py`, `task.html`, `ui.py`, 테스트)은 자동 병합됨.
-- 해결: README는 양쪽 항목 모두 유지, 최신이 위. 모달 코드와 `resend_task`·다시 보내기 버튼 모두 유지.
-- 확인: 전체 pytest 343개 통과(`-n 4`, 약 7분).
-- 푸시: runner가 함. 이 세션의 작업 브랜치는 claude/hook-20261206-161941-b3d71f(시작 때 c1b7cc6).
-
-## 최신 작업 (PR #54 충돌 해결: main 병합, 2026-12-07)
-- 충돌 파일 2개: `README_CLAUDE.md`, `synology/app/templates/home.html`. 원인: main에 PR #53(Esc로 카드 닫기, 2609a67)과 #55가 들어왔고, 이 브랜치는 같은 스크립트를 모달로 바꿨음.
-- 해결: `home.html`은 모달 코드(`show(id,node)`/`hide()`, opener 포커스 복귀)를 유지. #53의 인라인 패널용 Esc 핸들러와 `#agent-panel` 코드는 뺌(모달 keydown 핸들러 하나만 남음). README는 양쪽 항목 모두 유지, 최신이 위.
-- 테스트: `tests/test_flow.py`의 옛 Esc 테스트(`panel.hidden` 기대)를 모달용으로 교체(Esc 핸들러 1개, 포커스 복귀 확인). 전체 pytest 336개 통과(`-n 4`, 약 7분).
-- 푸시: runner가 함. 이 세션은 현재 브랜치(claude/hook-20261206-160801-0e0138, 시작 때 151306과 같은 커밋)에서 병합함 — 151306으로의 push는 runner 몫.
-- 재현: `git merge origin/main` 후 위 2개 파일 충돌.
-
 ## 최신 작업 (에이전트 카드를 화면 가운데 모달로, 2026-12-07)
 - 한 일: 도표 에이전트 노드를 누르면 카드가 화면 정중앙 팝업(`#agent-modal` > `#agent-dialog`, `position:fixed`, flex 중앙)으로 뜸. 도표 위 인라인 패널(`#agent-panel`)은 없앴고 자리도 안 남김(모달은 도표 뒤 DOM, 숨김일 땐 `display:none`).
 - 닫기: X 버튼(Lucide `x`), 배경 클릭, Esc. 닫으면 눌렀던 노드로 포커스 복귀. 열려 있는 동안 `body{overflow:hidden}`로 뒤 스크롤 막음, 배경 어둡게(rgba .62), Tab은 X 버튼에 고정(간단한 포커스 가둠).
@@ -135,24 +129,6 @@
 ---
 
 # 이전 기록
-## 최신 작업 (PR #52 충돌 해결: main 병합, 2026-12-07)
-- 한 일: origin/main(df65220)을 병합(rebase·force 아님). 충돌 파일 2개: `README_CLAUDE.md`(다시 보내기·PR #50 기록 둘 다 유지), `tests/test_oauth.py`(도구 수 단언 2곳을 main의 숫자 16 대신 `len(mcp.TOOLS)`로 유지). db/mcp/ui.py는 자동 병합. 기능 동작은 바꾸지 않음.
-- 판단: 작업 브랜치는 claude/hook-20261206-155756-4fc23d(PR 브랜치 145123-57d5e2와 같은 커밋 fd2f0e3에서 시작). push는 runner가 하므로 직접 push 안 함. PR #52 브랜치로의 반영은 runner 확인 필요(미확인).
-- 확인: 전체 pytest 343개 통과.
-- 재현: `git merge origin/main` → 위 2개 충돌. 테스트 `env -u PYTHONPATH python3 -m pytest -q -n 4`.
-
-## 최신 작업 (PR #50 충돌 해결: main 병합, 2026-12-07)
-- 충돌 파일 4개: `README_CLAUDE.md`, `synology/app/ui.py`, `templates/questions.html`, `tests/test_questions.py`. 원인: 쪽 나누기(#49)·루시 질문함 통합(#51)이 같은 질문함 코드를 바꿈(가설 맞음).
-- 해결: `ui.py`는 main의 `_questions_ctx`(SQL 쪽 나누기)를 쓰고 기본 탭만 `owner`, 잘못된 `to`도 `owner`. `questions.html`은 main의 `rows`/`pg`/보관함 링크를 유지하고 탭 이름·순서(용용이 왼쪽, 루시 오른쪽)·안내문만 PR #50 대로, 탭 숫자는 `owner_open_count`/`open_count`. 배지(`ui.open_question_badge`, base.html)는 그대로(범위 규칙 그대로).
-- 이름 변경: '용진이 답할 질문' → '용용이 답할 질문' (`flowsvg.py`, `home.html`, `db.py`의 이전 메모 문구, `tests/test_flow.py`, `tests/test_paging.py`). 이 README의 옛 기록은 역사라 그대로 둠.
-- 테스트 수정: `tests/test_questions.py` 보관함 URL에 `to=lucy` 추가(기본 탭이 owner라서). 새 테스트: `test_paging.py::test_question_pager_keeps_tab_and_badge_matches_list`(쪽 링크가 `to` 유지, 배지 9+ = 목록 101개).
-- 테스트 수정 추가: 기본 탭이 owner라서 `tests/test_ask_lucy.py`의 루시 탭 URL에 `to=lucy` 추가, `test_question_badge.py`는 루시 탭 안내문을 main 문구('모든 에이전트가 루시에게 남긴')로 맞춤.
-- 확인: 전체 pytest 336개 통과(`-n 4`, 약 7분). 병합 직후 첫 실행은 4개 실패(위 기본 탭·문구 기대값) → 수정 후 통과. 브라우저 눈 확인 안 함(미확인).
-- 확인: 전체 pytest 343개 통과.
-- 재현: `git merge origin/main` 후 위 4개 파일 충돌, `env -u PYTHONPATH python3 -m pytest -q -n 4`.
-
-- PR #60 CI 수정: 금지어 가드 테스트가 automerge.py(diff에서 해당 단어를 탐지)만 명시적으로 제외, README에서는 '파일 권한 변경 명령'으로 표기. 이후 tests/test_automerge.py(규칙 4 샘플 diff 문자열이 테스트 데이터)도 정확한 파일 경로로 예외에 추가해 가드 테스트 통과.
-
 ## 질문
 none
 
