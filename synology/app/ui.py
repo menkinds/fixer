@@ -148,7 +148,8 @@ def _task_page(request: Request, lane: str, task: dict, error, status_code: int 
     return _page(request, "task.html", status_code, lane=lane, task=task, error=error, repos=repo_choices(lane),
                  pipeline=automerge.get_row(task["id"]),
                  can_approve_merge=automerge.can_approve(task, automerge.get_row(task["id"])), revisions=revs, rpg=rpg,
-                 files=attachments.list_for_task(task["id"]), max_count=attachments.max_count())
+                 files=attachments.list_for_task(task["id"]), max_count=attachments.max_count(),
+                 links=db.task_links(task["id"]))
 
 
 def _page(request: Request, name: str, status_code: int = 200, **ctx) -> HTMLResponse:
