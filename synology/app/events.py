@@ -12,7 +12,8 @@ log = get_logger("fixer.events")
 KINDS = ("pr_merged", "pr_closed", "deploy", "ci", "task_closed", "question_answered", "plan_approved",
          "priority_work", "cloudflare", "gbrain", "repo", "save", "routine_failed", "runner", "other")
 # Kinds that FIXER writes by itself from MCP calls.
-AUTO_KINDS = ("report_result", "answer_question", "approve_plan", "ask_owner", "withdraw_owner_question", "owner_answered", "status_change")
+AUTO_KINDS = ("report_result", "answer_question", "approve_plan", "ask_owner", "withdraw_owner_question", "owner_answered", "status_change",
+             "dispatched", "dispatch_failed")
 # Only these kinds go to Telegram. The owner must answer an ask_owner question. Everything else stays in the 문서함.
 TELEGRAM_KINDS = ("ask_owner",)
 TAG_MAX = 8

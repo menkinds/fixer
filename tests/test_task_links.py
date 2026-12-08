@@ -45,3 +45,26 @@ def test_empty_links(client):  # noqa: F811
     tid = make(client)
     sec = client.get(f"/personal/tasks/{tid}").text.split('id="links"')[1].split("</details>")[0]
     assert "아직 없습니다" in sec or "작업 기록" in sec  # creating a task may already record an event
+
+
+def test_send_records_dispatch_event_with_job_id(client, hook, monkeypatch):  # noqa: F811
+    from app import tachikoma
+    monkeypatch.setenv("FIXER_DISPATCH", "1")
+    tid = make(client, title="헤더")
+    tachikoma.run_pass()
+    evs = [e for e in db.task_links(tid)["events"] if e["kind"] == "dispatched"]
+    assert len(evs) == 1 and "job-1" in evs[0]["note"]
+    assert "job:job-1" in (events.list_events(tid)[0]["tags"] or "") or any(
+        "job:job-1" in (e["tags"] or "") for e in events.list_events(tid))
+    html = client.get(f"/personal/tasks/{tid}").text
+    assert "러너 작업 job-1" in html and "라라에게 보냄" in html
+
+
+def test_failed_send_records_dispatch_failed(client, hook, monkeypatch):  # noqa: F811
+    from app import tachikoma
+    monkeypatch.setenv("FIXER_DISPATCH", "1")
+    hook.status = 500
+    tid = make(client, title="헤더")
+    tachikoma.run_pass()
+    evs = [e for e in db.task_links(tid)["events"] if e["kind"] == "dispatch_failed"]
+    assert len(evs) == 1 and evs[0]["result"] == "fail" and "보내지 못함" in evs[0]["note"]
