@@ -1,8 +1,9 @@
 # README_CLAUDE (/save)
 
-> 최종 갱신: 2026-12-08
+> 최종 갱신: 2026-12-09
 
 ## 현재 상태
+- 2026-12-09 (저장소 없이 저장한 작업): 새 `synology/app/repo_pick.py`. 저장소를 고르지 않고 저장하면(웹 새 작업·작업 수정·POST /api/tasks) Hermes API(FIXER_HERMES_URL+FIXER_HERMES_API_KEY(모델은 보내지 않음))에 알려진 저장소 목록(repo_choices)을 주고 하나를 고르게 함. Hermes 키가 없으면 FIXER_QA_LLM_*로 대신 물음. 목록에 없는 답·오류·미설정이면 예전처럼 저장소 없이 저장. 테스트 tests/test_repo_pick.py. 실제 Hermes의 /v1/chat/completions 응답은 미확인(가짜 서버로만 확인). NAS 미반영.
 - 2026-12-08 오후 (초안 PR 병합·메인 흐름도): #88 "확인하고 병합"이 초안 PR(시간 초과 작업)을 일반 PR로 바꾼 뒤 병합, 자동 병합은 초안을 draft_pr 규칙으로 붙잡음. #89 메인 흐름도를 지금 구성으로(에르메스 노드·/hermes 링크·배지, 질문 → 에르메스 → 루시 → 용용, 멈춘 PR은 '멈추면 질문'). studios #372(프로젝트·보드 사진 추가)는 초안을 풀어 머지. 모두 NAS 미반영.
 - 2026-12-08 (질문 3단계·병합 버튼·nas-runner 연동 머지): 머지 완료·NAS 미반영 — #80 러너 재시작은 무료 재시도, #81 훅 400 이유 표시·프롬프트 2만 자 상한, #82 작업 화면 "확인하고 병합" 버튼, #84 needs_review 작업도 질문 생성(루시 → FIXER_LUCY_TIMEOUT_MIN 120분 뒤 용용), #83 nas-runner 실제 API 연동(+시간대 FIXER_NAS_RUNNER_UTC_OFFSET). nas-runner #111(/api/fixer/*)도 머지. parts #16 기본 CI 머지(테스트 2곳 수정), gbrain-nas #245 .env.example 설명.
 - 2026-12-07 (Hermes 구성·질문함·여러 저장소 작업): Hermes가 NAS에서 FIXER 질문의 1차 담당으로 동작함(웹훅 127.0.0.1:8644, routes fixer, 1+1 테스트 질문을 답하고 닫음 확인). 머지 완료·NAS 미반영: #71 루시 대신 답하기, #74 작업 하나에 여러 저장소(extra_repos, gbrain-nas 러너 #244 필요), #76 Hermes report_event 형식, #77 CI 자동 감지(ci_mode). 여러 저장소 작업은 자동 병합하지 않음.

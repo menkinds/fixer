@@ -11,7 +11,7 @@ from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 
-from . import attachments, automerge, db, events, flow, flowsvg, lucy_webhook, paging, tachikoma
+from . import attachments, automerge, db, events, flow, flowsvg, lucy_webhook, paging, repo_pick, tachikoma
 from .config import load_settings
 from .icons import icon
 
@@ -343,6 +343,9 @@ async def create(request: Request, lane: str, title: str = Form(""), body: str =
             "repo_typed": typed, "prompt": prompt, "timeout_min": timeout_min, "base": base}
     try:
         checked = attachments.validate_many(None, await _read_uploads(images))  # no task before every file passes
+        if not repos:  # no repo chosen: Hermes picks one from the known repos
+            picked = repo_pick.pick(lambda: repo_choices(lane), title, body, prompt)
+            repos = [picked] if picked else []
         task = db.create_task(lane, title, body, triage, repos[0] if repos else None, prompt, timeout_min, base,
                               extra_repos=repos[1:])
         if checked:
@@ -376,6 +379,8 @@ def edit(request: Request, lane: str, task_id: str,
     if extra_repos is not None:
         fields["extra_repos"] = extra_repos
     try:
+        if not repo.strip() and not _task(lane, task_id)["repo"]:  # still no repo: Hermes picks one
+            fields["repo"] = repo_pick.pick(lambda: repo_choices(lane), title, body, prompt) or ""
         db.update_task(task_id, fields)
     except db.TaskError as e:
         task = {**_task(lane, task_id), **fields}
