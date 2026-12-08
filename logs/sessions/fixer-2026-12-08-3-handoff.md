@@ -9,7 +9,7 @@ hub: "[[gbrain-notes/bossard/project-logs/fixer/README_CLAUDE.md|README_CLAUDE]]
 pair: "[[fixer-2026-12-08-3-case]]"
 prev: "[[fixer-2026-12-08-2-handoff]]"
 next: ""
-gbrain: "미전송"
+gbrain: "전송됨"
 ---
 
 # 2026-12-08 — 텔레그램 보고를 FIXER로: 관련 기록(백링크)·보냄 기록·러너 알림 대체 경로, 배포 401 이유 표시
