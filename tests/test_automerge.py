@@ -430,6 +430,40 @@ def test_approve_still_refuses_unsafe_pr(client, fake, setup, word):  # noqa: F8
     assert not ok and word in msg and fake.merged == []
 
 
+def test_draft_pr_is_held_then_marked_ready_on_approval(client, fake, monkeypatch):  # noqa: F811
+    fake.pr.update(draft=True, node_id="PR_x")
+    tid = end(client, fake)
+    row = automerge.get_row(tid)
+    assert fake.merged == [] and row["stage"] == "review" and "draft_pr" in (row["note"] or "")
+    readied = []
+    def ready(node):
+        readied.append(node)
+        fake.pr["draft"] = False
+    monkeypatch.setattr(github, "mark_ready", ready)
+    ok, msg = automerge.approve_merge(tid)
+    assert ok and readied == ["PR_x"] and fake.merged == [("menkinds/fixer", 9, "abc")]
+
+
+def test_draft_that_cannot_be_readied_is_not_merged(client, fake, monkeypatch):  # noqa: F811
+    tid = held_by_env_file(client, fake)
+    fake.pr.update(draft=True, node_id="PR_x")
+    def boom(node):
+        raise github.GitHubError("GitHub HTTP 403", 403)
+    monkeypatch.setattr(github, "mark_ready", boom)
+    ok, msg = automerge.approve_merge(tid)
+    assert not ok and "초안" in msg and fake.merged == []
+
+
+def test_mark_ready_uses_graphql(monkeypatch):
+    calls = []
+    monkeypatch.setattr(github, "_request", lambda m, path, body=None, **k: calls.append((m, path, body)) or {"data": {}})
+    github.mark_ready("PR_x")
+    assert calls[0][:2] == ("POST", "/graphql") and calls[0][2]["variables"] == {"id": "PR_x"}
+    monkeypatch.setattr(github, "_request", lambda *a, **k: {"errors": [{"message": "nope"}]})
+    with pytest.raises(github.GitHubError):
+        github.mark_ready("PR_x")
+
+
 def test_approve_button_and_route(client, fake):  # noqa: F811
     tid = held_by_env_file(client, fake)
     page = client.get(f"/personal/tasks/{tid}").text
