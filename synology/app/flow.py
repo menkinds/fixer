@@ -108,11 +108,12 @@ def _counts() -> dict:
         running = [dict(r) for r in conn.execute(
             "SELECT id, title, lane FROM tasks WHERE status = 'running' ORDER BY updated_at")]
         open_q = conn.execute("SELECT COUNT(*) FROM questions WHERE status = 'open'").fetchone()[0]
+        hermes_q = conn.execute("SELECT COUNT(*) FROM questions WHERE status = 'open' AND route_to = 'hermes'").fetchone()[0]
         # Same number as the 질문함 tab 용용이 답할 질문: open owner questions only. Tasks never count here.
         esc = conn.execute("SELECT COUNT(*) FROM owner_questions WHERE status = 'open'").fetchone()[0]
     finally:
         conn.close()
-    return {"running": running, "open_q": open_q, "esc": esc}
+    return {"running": running, "open_q": open_q, "esc": esc, "hermes_q": hermes_q}
 
 
 def state() -> dict:
@@ -142,12 +143,14 @@ def state() -> dict:
         glow.add("inbox")
     if c["esc"]:
         glow.add("you")
+    if c["hermes_q"]:
+        glow.add("hermes")
     glow |= on & {"tachikoma", "lucy", "motoko", "lara"}
     glow = {"tachi" if g == "tachikoma" else g for g in glow}
     return {
         "agents": agents, "agents_error": AGENTS_ERROR if agents_failed else "",
         "running": [{k: t[k] for k in ("id", "title", "lane", "agent")} for t in c["running"]],
-        "open_questions": c["open_q"], "escalated": c["esc"],
+        "open_questions": c["open_q"], "escalated": c["esc"], "hermes_questions": c["hermes_q"],
         "scheduler_tick": seen.get("tachikoma"), "scheduler_tick_text": _kst(seen.get("tachikoma")),
         "glow": sorted(glow),
     }

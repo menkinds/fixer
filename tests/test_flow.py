@@ -385,8 +385,9 @@ def test_flow_diagram_tiers_and_nodes(client, env):
         assert f">{label}</text>" in svg
     for name in FIXED_NAMES + ["YongJin", "루시", "FIXER", "작업함", "질문함", "문서함", "타치코마", "GitHub 레포", "GitHub PR", "nas-runner"]:
         assert name in svg
-    assert 'data-lucide' not in svg and "라라 -&gt; 루시" in svg and "루시 -&gt; 용진" in svg
-    assert "용용이 답할 질문" in svg and "루시가 답할 질문" in svg
+    assert 'data-lucide' not in svg and "에르메스 -&gt; 루시" in svg and "루시 -&gt; 용용" in svg
+    assert "용용이 답할 질문" in svg and "질문 → 에르메스" in svg and "라라 → 루시" not in svg
+    assert 'href="/hermes"' in svg and 'data-node="hermes"' in svg and "멈추면 질문" in svg and "루시 검토" not in svg
     assert "[확인]" not in svg and "루시 웹훅" not in svg and "업스트림" not in svg
     assert 'data-node="repo"' in svg and 'data-node="tachi"' in svg
     # one personal and one company group, company agents only in the company group
@@ -407,11 +408,24 @@ def test_flow_diagram_uses_agent_data_source_without_duplicates(client, env, gb)
 def test_flow_diagram_badges_and_company_pages(client, env, hook, on):
     svg = _svg(client.get("/").text)
     assert 'data-sub="inbox-q"' in svg and 'data-sub="confirm-n"' in svg and 'data-sub="lara-run"' in svg
+    assert 'data-sub="hermes-q"' in svg
     for path in ("/company", "/company/new", "/questions"):
         html = client.get(path).text
         assert '<svg class="flowsvg"' not in html
         for name in ("라라", "탈리아", "키위", "레베카", "Codex"):
             assert f"<h3>{name}</h3>" not in html and f'data-node="' not in html
+
+
+def test_hermes_node_glows_and_counts_questions_it_holds(client, env):
+    from app import flowsvg
+    q = db.create_lucy_question("personal", "lara", "쉬운 질문", "", None, None, None)
+    conn = db.connect()
+    conn.execute("UPDATE questions SET route_to = 'hermes' WHERE id = ?", (q["id"],))
+    conn.commit()
+    conn.close()
+    d = client.get("/flow.json").json()
+    assert d["hermes_questions"] == 1 and "hermes" in d["glow"]
+    assert flowsvg.sub_values(d)["hermes-q"] == "1"
 
 
 def test_flow_diagram_lines_are_orthogonal():

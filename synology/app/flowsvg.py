@@ -1,6 +1,7 @@
 """SVG of the FIXER chain of command. One layout for phone and desktop (the SVG scales).
 
 Top to bottom is rank: 주인 -> 대장 -> 운영 -> 에이전트 -> 저장소·배포.
+Questions go 에르메스 (1차, in FIXER) -> 루시 -> 용용; a PR the merge rules hold back becomes such a question.
 Agents = the fixed list below + every agent of the home cards (same data source), deduplicated by name.
 """
 
@@ -32,7 +33,7 @@ LEADERSHIP = {"lucy", "tachikoma"}  # shown in their own tiers, not as agents
 
 # Count badges: sub id -> (node, corner). Same ids as before, so the poll script keeps working.
 SUBS = {"lara-run": ("lara", "tr"), "lara-use": ("lara", "br"), "lucy-use": ("lucy", "br"),
-        "inbox-q": ("inbox", "tr"), "confirm-n": ("you", "tr")}
+        "inbox-q": ("inbox", "tr"), "confirm-n": ("you", "tr"), "hermes-q": ("hermes", "tr")}
 
 
 def _ident(name: str) -> str:
@@ -90,7 +91,7 @@ class _Svg:
 
     def node(self, key: str, cx: float, cy: float, size: float, icon: str, label: str, tier: int, *,
              title: str = "", kind: str = "", side: str = "", sub: str = "", accent: str = "",
-             agent: str = "") -> None:
+             agent: str = "", href: str = "") -> None:
         on = " on" if key in self.glow else ""
         acc = f" {accent}" if accent else ""
         if agent:  # clickable: opens the agent card (tap target at least 48 units wide)
@@ -98,6 +99,8 @@ class _Svg:
                    f'tabindex="0" role="button" aria-expanded="false" aria-label="{escape(label)} 카드 보기">']
             hit = max(size, 48)
             out.append(f'<rect class="hit" x="{cx - hit / 2:g}" y="{cy - hit / 2:g}" width="{hit}" height="{hit + 16}" fill="transparent"/>')
+        elif href:  # a link to a FIXER page (not an agent card)
+            out = [f'<a href="{escape(href)}" aria-label="{escape(label)} 보기"><g class="node t{tier} {kind}{acc}{on}" data-node="{escape(key)}">']
         else:
             out = [f'<g class="node t{tier} {kind}{acc}{on}" data-node="{escape(key)}">']
         if title:
@@ -118,7 +121,7 @@ class _Svg:
             text = self.subs.get(sid, "")
             out.append(f'<g class="sub{"" if text else " off"}" data-sub="{sid}"><circle cx="{bx:g}" cy="{by:g}" r="10"/>'
                        f'<text x="{bx:g}" y="{by + 3.5:g}" text-anchor="middle">{escape(text)}</text></g>')
-        out.append("</g>")
+        out.append("</g></a>" if href and not agent else "</g>")
         self.body.append("".join(out))
 
     def tier_label(self, tier: int, y0: float, y1: float) -> None:
@@ -155,11 +158,11 @@ def _layout(state: dict, glow: set[str], subs: dict[str, str]) -> str:
     # tier 1: 대장
     c1 = 148
     svg.edge(f"M{CX},{c0 + 36} V{c1 - 32}", arrow=True)
-    svg.node("lucy", CX, c1, 64, "bot", "루시", 1, title="대장 · 검토, 머지, 질문 답변", side="l", sub="대장 · 검토", kind="lead", agent="lucy")
+    svg.node("lucy", CX, c1, 64, "bot", "루시", 1, title="대장 · 질문 2차 답변, 작업 지시", side="l", sub="대장 · 질문 2차", kind="lead", agent="lucy")
     svg.body.append(f'<g class="crown">{_icon("crown", CX + 26, c1 - 28, 16, "#ffd36b")}</g>')
     svg.tier_label(1, 104, 192)
-    # tier 2: 운영 (FIXER with 타치코마 inside)
-    fy, fh = 200, 152
+    # tier 2: 운영 (FIXER with 타치코마 and the first responder 에르메스 inside)
+    fy, fh = 200, 204
     svg.edge(f"M{CX},{c1 + 32} V{fy}", arrow=True)
     svg.panel(fy, fh, "FIXER", "wrench", "ops")
     ny = fy + 34 + 26
@@ -167,18 +170,24 @@ def _layout(state: dict, glow: set[str], subs: dict[str, str]) -> str:
                                     ("docs", COLS[2], "scroll-text", "문서함", "문서함")):
         svg.node(key, cx, ny, 52, ic, label, 2, title=ttl, kind="ops")
     svg.node("tachi", COLS[3], ny, 56, "signpost", "타치코마", 2, title="타치코마 · FIXER 안의 스케줄러(디스패처)", kind="dispatch", agent="tachikoma")
-    for j, (a, b, tip) in enumerate((("라라 → 루시", "루시가 답할 질문", "라라 -> 루시"), ("루시 → 용진", "용용이 답할 질문", "루시 -> 용진"))):
-        yy = fy + 104 + j * 20
-        svg.body.append(f'<g class="chip"><title>{escape(tip)}</title><rect x="{LX + 14}" y="{yy:g}" width="92" height="16" rx="8"/>'
-                        f'<text x="{LX + 60}" y="{yy + 11.5:g}" text-anchor="middle">{a}</text>'
-                        f'<text class="cdesc" x="{LX + 114}" y="{yy + 11.5:g}">{b}</text></g>')
+    hy = ny + 92
+    svg.node("hermes", COLS[3], hy, 52, "bot-message-square", "에르메스", 2,
+             title="에르메스 · 질문 1차 답변(무료 LLM). 못 풀면 루시에게", kind="ops", href="/hermes")
+    chips = (("질문 → 에르메스", "1차 · 무료 LLM", "질문 -> 에르메스"),
+             ("에르메스 → 루시", "못 풀면 넘김", "에르메스 -> 루시"),
+             ("루시 → 용용", "용용이 답할 질문", "루시 -> 용용 (2시간 무응답도)"))
+    for j, (a, b, tip) in enumerate(chips):
+        yy = fy + 116 + j * 24
+        svg.body.append(f'<g class="chip"><title>{escape(tip)}</title><rect x="{LX + 14}" y="{yy:g}" width="100" height="16" rx="8"/>'
+                        f'<text x="{LX + 64}" y="{yy + 11.5:g}" text-anchor="middle">{a}</text>'
+                        f'<text class="cdesc" x="{LX + 122}" y="{yy + 11.5:g}">{b}</text></g>')
     svg.tier_label(2, fy, fy + fh)
     # tier 3: 에이전트
     py = fy + fh + 22
     pb, pm = _group(svg, py, "개인", "personal", personal)
     cy_ = pb + 14
     cb, cm = _group(svg, cy_, "회사", "company", company)
-    svg.edge(f"M{COLS[3]},{fy + fh} V{fy + fh + 11} H{SPINE_R} V{cm} H{RX}")
+    svg.edge(f"M{COLS[3] + 28},{ny} H{SPINE_R} V{cm} H{RX}")  # 타치코마 sends work to the agents
     svg.edge(f"M{SPINE_R},{pm} H{RX}", dot=False)
     svg.tier_label(3, py, cb)
     # tier 4: 저장소·배포
@@ -186,17 +195,19 @@ def _layout(state: dict, glow: set[str], subs: dict[str, str]) -> str:
     svg.edge(f"M{LX},{pm} H{SPINE_L} V{ry} H{COLS[0] - 24}", arrow=True, cls="personal")
     svg.edge(f"M{LX},{cm} H{SPINE_L}", dot=False, cls="company")
     svg.node("repo", COLS[0], ry, 48, "github", "GitHub 레포", 4, title="GitHub 레포", kind="repo")
-    svg.node("pr", CX, ry, 48, "git-pull-request", "GitHub PR", 4, title="GitHub PR", kind="repo")
-    svg.node("deploy", COLS[3], ry, 48, "rocket", "nas-runner", 4, title="nas-runner · NAS 배포", kind="repo")
+    svg.node("pr", CX, ry, 48, "git-pull-request", "GitHub PR", 4,
+             title="GitHub PR · CI 통과·충돌 없으면 FIXER가 병합", kind="repo")
+    svg.node("deploy", COLS[3], ry, 48, "rocket", "nas-runner", 4, title="nas-runner · 병합 뒤 NAS 배포", kind="repo")
     svg.edge(f"M{COLS[0] + 24},{ry} H{CX - 24}", arrow=True)
     jx = (CX + COLS[3]) / 2
     svg.edge(f"M{CX + 24},{ry} H{COLS[3] - 24}", arrow=True)
     yb = ry + 50
-    svg.edge(f"M{jx:g},{ry} V{yb} H{RET_X} V{c1} H{CX + 32 + 2}", arrow=True, cls="review")
+    # a PR the merge rules hold back becomes a question: back up to the first responder
+    svg.edge(f"M{jx:g},{ry} V{yb} H{RET_X} V{hy} H{COLS[3] + 26 + 2}", arrow=True, cls="review")
     svg.body.append(f'<circle class="junction" cx="{jx:g}" cy="{ry}" r="3"/>'
-                    f'<text class="rlabel" x="{RET_X - 6}" y="{yb - 5}" text-anchor="end">루시 검토</text>')
+                    f'<text class="rlabel" x="{RET_X - 6}" y="{yb + 13}" text-anchor="end">멈추면 질문</text>')
     svg.tier_label(4, ry - 30, yb + 4)
-    height = yb + 14
+    height = yb + 22
     head = (f'<svg class="flowsvg" viewBox="0 0 {W} {height:g}" xmlns="http://www.w3.org/2000/svg" role="img" '
             'aria-label="FIXER 작업 흐름 · 지휘 체계">'
             '<defs><linearGradient id="pf" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2a2a6a" stop-opacity=".55"/>'
@@ -222,6 +233,8 @@ def sub_values(state: dict) -> dict[str, str]:
         out["inbox-q"] = str(state["open_questions"])
     if state["escalated"]:
         out["confirm-n"] = str(state["escalated"])
+    if state.get("hermes_questions"):
+        out["hermes-q"] = str(state["hermes_questions"])
     return out
 
 
