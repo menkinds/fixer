@@ -9,7 +9,7 @@ hub: "[[gbrain-notes/bossard/project-logs/fixer/README_CLAUDE.md|README_CLAUDE]]
 pair: "[[fixer-2026-12-08-2-case]]"
 prev: "[[fixer-2026-12-08-1-handoff]]"
 next: ""
-gbrain: "미전송"
+gbrain: "전송됨"
 ---
 
 # 2026-12-08 — 초안 PR도 확인하고 병합, 메인 흐름도를 에르메스·질문 3단계 구성으로
