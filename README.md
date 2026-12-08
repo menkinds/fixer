@@ -125,3 +125,14 @@ Copy `synology/` onto `/volume1/docker/fixer`. Do not edit the compose file on t
 The service uses `network_mode: host`. It listens on `127.0.0.1:8830`.
 `DATA_HOST_DIR` mounts at `/data`. `APP_DATA_HOST_DIR` (default `./app-data`) mounts at `/app-data`. SQLite data goes to `/app-data`.
 Updates use the nas-runner task `bot-update-fixer`. The app has no update feature.
+
+### Deploy link to nas-runner
+
+After an auto merge, FIXER runs a `bot-update-*` task through nas-runner.
+Set two values in FIXER `.env`:
+- `FIXER_NAS_RUNNER_URL`: for example `http://127.0.0.1:<nas-runner port>`.
+- `FIXER_NAS_RUNNER_TOKEN`: the same value as `NAS_RUNNER_FIXER_TOKEN` in the nas-runner `.env`.
+
+FIXER calls `POST /api/fixer/run` and `GET /api/fixer/result?name=...`. The API has no run id.
+FIXER keeps a run mark `<task name>|<UTC time>`. A finish counts for this run only when `finished_at` is not before the mark.
+`finished_at` has no time zone. FIXER reads it as NAS time with `FIXER_NAS_RUNNER_UTC_OFFSET` (default `+09:00`).
