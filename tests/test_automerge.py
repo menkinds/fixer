@@ -78,11 +78,11 @@ def test_happy_path_merges_deploys_logs_and_never_wakes(client, fake):
     assert (r["merge_result"], r["deploy_result"], r["main_ci_result"]) == ("merged", "ok", "green")
 
 
-def test_events_have_telegram_line_and_archive_entry(client, fake, monkeypatch):
+def test_events_go_to_archive_not_telegram(client, fake, monkeypatch):
     sent = []
     monkeypatch.setattr(events.telegram, "send", lambda t: sent.append(t))
     tid = end(client, fake)
-    assert any(s.startswith("FIXER tachikoma pr_merged OK menkinds/fixer") for s in sent)
+    assert not any("pr_merged" in s for s in sent)  # only ask_owner goes to Telegram
     assert len([e for e in events.list_events(tid) if e["kind"] == "pr_merged"]) == 1  # one event per action
     automerge.advance(tid)
     assert len([e for e in events.list_events(tid) if e["kind"] == "pr_merged"]) == 1

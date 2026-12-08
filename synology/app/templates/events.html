@@ -3,7 +3,7 @@
 {% block title %}문서함{% endblock %}
 {% block main %}
 <h1>{{ icon('scroll-text') }} 문서함</h1>
-<p class="muted">Lucy가 보고한 일과 MCP로 바뀐 작업 상태를 날짜별로 남깁니다.{% if task %} 작업 {{ task }}만 보는 중. <a href="/events">전체</a>{% endif %}</p>
+<p class="muted">Lucy가 보고한 일과 MCP로 바뀐 작업 상태를 날짜별로 남깁니다.{% if task %} 작업 {{ task }}만 보는 중. <a href="/events">전체</a>{% endif %}{% if tag %} 태그 {{ tag }}만 보는 중. <a href="/events">전체</a>{% endif %}</p>
 {% for day, evs in days.items() %}
 <h2>{{ day }}</h2>
 {% for e in evs %}
@@ -11,6 +11,7 @@
   <p><strong>{{ e.kind }}</strong> · {{ e.result }} · {{ e.actor }}{% if e.repo %} · {{ e.repo }}{% endif %}
   {% if e.pr %} · {% if e.pr.startswith("https://") %}<a href="{{ e.pr }}" rel="noopener">{{ e.pr }}</a>{% else %}{{ e.pr }}{% endif %}{% endif %}</p>
   {% if e.note %}<p>{{ e.note }}</p>{% endif %}
+  {% if e.tags %}<p>{% for t in e.tags.split(",") %}<a class="badge" href="/events?tag={{ t|urlencode }}">#{{ t }}</a> {% endfor %}</p>{% endif %}
   <p class="muted">{% if e.task_id %}{% if e.task_title %}<a href="/events?task={{ e.task_id }}">{{ e.task_title }}</a>{% else %}{{ e.task_id }}{% endif %} · {% endif %}{{ e.created_at|kst }}</p>
 </div>
 {% endfor %}

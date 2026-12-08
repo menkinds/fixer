@@ -1,6 +1,6 @@
-"""Event log (문서함) and one-line Telegram notice for what Lucy did.
+"""Event log (문서함) and the Telegram notice for owner questions.
 
-record() writes one row, then sends one Telegram line. It never raises.
+record() writes one row. It sends a Telegram line only for kinds in TELEGRAM_KINDS. It never raises.
 """
 
 from . import db, telegram
@@ -10,9 +10,12 @@ log = get_logger("fixer.events")
 
 # Kinds that Lucy may report with report_event.
 KINDS = ("pr_merged", "pr_closed", "deploy", "ci", "task_closed", "question_answered", "plan_approved",
-         "priority_work", "cloudflare", "gbrain", "repo", "save", "routine_failed", "other")
+         "priority_work", "cloudflare", "gbrain", "repo", "save", "routine_failed", "runner", "other")
 # Kinds that FIXER writes by itself from MCP calls.
 AUTO_KINDS = ("report_result", "answer_question", "approve_plan", "ask_owner", "withdraw_owner_question", "owner_answered", "status_change")
+# Only these kinds go to Telegram. The owner must answer an ask_owner question. Everything else stays in the 문서함.
+TELEGRAM_KINDS = ("ask_owner",)
+TAG_MAX = 8
 RESULTS = ("ok", "fail", "skipped", "info")
 NOTE_MAX = 500
 
@@ -20,6 +23,18 @@ NOTE_MAX = 500
 def _clean(value, limit: int) -> str | None:
     text = " ".join(str(value or "").split())[:limit]
     return text or None
+
+
+def clean_tags(tags) -> str | None:
+    """Return a comma list of short tags. Accept a list or a comma text. Drop empty and repeated tags."""
+    if isinstance(tags, str):
+        tags = tags.split(",")
+    out: list[str] = []
+    for t in tags or []:
+        t = "".join(ch for ch in str(t).strip().lower() if ch.isalnum() or ch in "-_.:/")[:40]
+        if t and t not in out:
+            out.append(t)
+    return ",".join(out[:TAG_MAX]) or None
 
 
 def line(ev: dict) -> str:
@@ -37,7 +52,7 @@ def line(ev: dict) -> str:
 
 
 def record(kind: str, result: str, *, actor: str = "lucy", task_id=None, repo=None, pr=None, note=None,
-           notify: bool = True) -> dict | None:
+           notify: bool = True, tags=None) -> dict | None:
     """Store one event and notify. Return the row, or None when the write failed."""
     try:
         from .tachikoma import _scrub
@@ -45,16 +60,16 @@ def record(kind: str, result: str, *, actor: str = "lucy", task_id=None, repo=No
         day = telegram.seoul_today()
         with db.immediate() as conn:
             cur = conn.execute(
-                "INSERT INTO events (kind, task_id, repo, pr, result, note, actor, day, created_at)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "INSERT INTO events (kind, task_id, repo, pr, result, note, actor, day, created_at, tags)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (kind, _clean(task_id, 40), _clean(repo, 120), _clean(pr, 300), result,
-                 _scrub(_clean(note, NOTE_MAX) or "") or None, actor, day, db._now()))
+                 _scrub(_clean(note, NOTE_MAX) or "") or None, actor, day, db._now(), clean_tags(tags)))
             row = conn.execute("SELECT * FROM events WHERE id = ?", (cur.lastrowid,)).fetchone()
         ev = dict(row)
     except Exception as e:  # noqa: BLE001 - a log write must never break the tool call
         log.warning("event write failed: %s", type(e).__name__)
         return None
-    if notify:
+    if notify and kind in TELEGRAM_KINDS:
         telegram.send(line(ev))
     return ev
 
@@ -69,9 +84,18 @@ def last_reported_at(actor: str = "lucy") -> str | None:
     return r[0] if r else None
 
 
-def list_events(task_id: str | None = None, limit: int = 300, offset: int = 0) -> list[dict]:
+def _where(task_id: str | None, tag: str | None) -> tuple[str, list]:
+    conds, args = [], []
+    if task_id:
+        conds.append("e.task_id = ?"); args.append(task_id)
+    if tag:
+        conds.append("(',' || COALESCE(e.tags, '') || ',') LIKE ?"); args.append(f"%,{clean_tags(tag) or '-'},%")
+    return ("WHERE " + " AND ".join(conds)) if conds else "", args
+
+
+def list_events(task_id: str | None = None, limit: int = 300, offset: int = 0, tag: str | None = None) -> list[dict]:
     """Newest first. SQL slices with LIMIT/OFFSET."""
-    where, args = ("WHERE e.task_id = ?", [task_id]) if task_id else ("", [])
+    where, args = _where(task_id, tag)
     conn = db.connect()
     try:
         rows = conn.execute("SELECT e.*, t.title AS task_title, t.lane AS task_lane FROM events e"
@@ -82,11 +106,10 @@ def list_events(task_id: str | None = None, limit: int = 300, offset: int = 0) -
     return [dict(r) for r in rows]
 
 
-def count_events(task_id: str | None = None) -> int:
+def count_events(task_id: str | None = None, tag: str | None = None) -> int:
+    where, args = _where(task_id, tag)
     conn = db.connect()
     try:
-        if task_id:
-            return conn.execute("SELECT COUNT(*) FROM events WHERE task_id = ?", (task_id,)).fetchone()[0]
-        return conn.execute("SELECT COUNT(*) FROM events").fetchone()[0]
+        return conn.execute(f"SELECT COUNT(*) FROM events e {where}", args).fetchone()[0]
     finally:
         conn.close()
