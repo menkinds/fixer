@@ -3,18 +3,22 @@
 > 최종 갱신: 2026-12-09
 
 ## 현재 상태
+- 2026-12-09 오전 (텔레그램 보고 → FIXER 대체 마무리): #98 작업 화면 '관련 기록'(백링크: 답을 기다리는 질문, 에르메스·루시·용용 답변, 작업 기록, 문서함 링크). #99 라라에게 보낼 때 문서함 `dispatched`/`dispatch_failed`(태그 dispatch, job:<id>), 작업 화면에 '러너 작업 <id>'. nas-runner #112 + fixer #91 배포 401에 이유 표시·따옴표 토큰 허용(nas-runner 401은 주인이 토큰을 맞춰 해결, 배포 ok 확인). gbrain-nas #247 러너 알림이 FIXER에 못 쌓이면 텔레그램으로, 알림에 task_id(thread) 붙임. 모두 NAS 미반영.
 - 2026-12-09 (저장소 없이 저장한 작업): 새 `synology/app/repo_pick.py`. 저장소를 고르지 않고 저장하면(웹 새 작업·작업 수정·POST /api/tasks) Hermes API(FIXER_HERMES_URL+FIXER_HERMES_API_KEY(모델은 보내지 않음))에 알려진 저장소 목록(repo_choices)을 주고 하나를 고르게 함. Hermes 키가 없으면 FIXER_QA_LLM_*로 대신 물음. 목록에 없는 답·오류·미설정이면 예전처럼 저장소 없이 저장. 테스트 tests/test_repo_pick.py. 실제 Hermes의 /v1/chat/completions 응답은 미확인(가짜 서버로만 확인). NAS 미반영.
 - 2026-12-08 오후 (초안 PR 병합·메인 흐름도): #88 "확인하고 병합"이 초안 PR(시간 초과 작업)을 일반 PR로 바꾼 뒤 병합, 자동 병합은 초안을 draft_pr 규칙으로 붙잡음. #89 메인 흐름도를 지금 구성으로(에르메스 노드·/hermes 링크·배지, 질문 → 에르메스 → 루시 → 용용, 멈춘 PR은 '멈추면 질문'). studios #372(프로젝트·보드 사진 추가)는 초안을 풀어 머지. 모두 NAS 미반영.
-- 2026-12-08 (질문 3단계·병합 버튼·nas-runner 연동 머지): 머지 완료·NAS 미반영 — #80 러너 재시작은 무료 재시도, #81 훅 400 이유 표시·프롬프트 2만 자 상한, #82 작업 화면 "확인하고 병합" 버튼, #84 needs_review 작업도 질문 생성(루시 → FIXER_LUCY_TIMEOUT_MIN 120분 뒤 용용), #83 nas-runner 실제 API 연동(+시간대 FIXER_NAS_RUNNER_UTC_OFFSET). nas-runner #111(/api/fixer/*)도 머지. parts #16 기본 CI 머지(테스트 2곳 수정), gbrain-nas #245 .env.example 설명.
-- 2026-12-07 (Hermes 구성·질문함·여러 저장소 작업): Hermes가 NAS에서 FIXER 질문의 1차 담당으로 동작함(웹훅 127.0.0.1:8644, routes fixer, 1+1 테스트 질문을 답하고 닫음 확인). 머지 완료·NAS 미반영: #71 루시 대신 답하기, #74 작업 하나에 여러 저장소(extra_repos, gbrain-nas 러너 #244 필요), #76 Hermes report_event 형식, #77 CI 자동 감지(ci_mode). 여러 저장소 작업은 자동 병합하지 않음.
-- 배포 연동(nas-runner): 양쪽 PR 머지됨(fixer #83, nas-runner #111). NAS에 .env 값을 넣기 전까지 꺼짐.
+- 옮긴 옛 기록: [[fixer-readme-archive-2026-12]] #2026-12
+
+## 확정된 결정
+- 텔레그램(2026-12-09 주인 결정): 러너 알림은 FIXER 문서함으로. FIXER 주소·토큰이 없을 때 텔레그램 대체는 유지, FIXER가 못 받을 때도 텔레그램으로(#247). 사용량 한도·escalated 알림은 텔레그램에 남김. 텔레그램 답장으로 질문 답하기는 만들지 않음. 용용 질문 알림(ask_owner)만 텔레그램, 답은 FIXER 질문함.
 
 ## 다음에 할 일
+- 텔레그램 대체 확인: FIXER 업데이트 → 러너 .env `RUNNER_FIXER_URL`(http://127.0.0.1:<FIXER 포트>)·`RUNNER_FIXER_TOKEN`(라라 에이전트 토큰) 확인 → gbrain-nas 다시 빌드 → 작업 하나 보내 관련 기록에 '라라에게 보냄 → 시작 → 완료'가 찍히는지. 텔레그램에 시작·완료가 오면 러너→FIXER 설정이 틀린 것.
 - NAS 업데이트 순서: ① gbrain-nas(claude-runner·claude-agent) → ② nas-runner(.env `NAS_RUNNER_FIXER_TOKEN`, 다시 빌드) → ③ FIXER(.env `FIXER_NAS_RUNNER_URL=http://127.0.0.1:7856`, `FIXER_NAS_RUNNER_TOKEN`=같은 값) → ④ Hermes 재시작 확인.
 - 배포 뒤 확인: nas-runner를 쓰는 작업 하나가 끝까지 가는지(401=토큰 불일치, 404=nas-runner 토큰 없음). needs_review 작업이 질문함 루시 탭에 뜨는지.
 - Hermes: data/config.yaml 방식으로 바꾼 compose를 저장소 `deploy/hermes`에도 반영(아직 저장소는 단일 파일 마운트). `API_SERVER_KEY` 사용 여부 미확인.
 - 주인이 닫을 PR: pantry #68, cBossard #109, gbrain-nas #237(모두 다른 PR이 대신함).
 - 참고 이미지가 러너에서 안 보임: 작업 첨부 서명 URL(fixer.effortlesslab.com/api/attachments/…)을 받으면 이미지 대신 HTML(로그인 302)이 옴(studios #372, 용용 질문 버그 작업 둘 다). Cloudflare Access 우회 경로 또는 러너가 내부 주소로 받게 고치기(원인 추정, 미확인).
+- 픽서 헤더 작업(12-09 07:35 보냄): 실제로 러너에 들어갔는지 미확인. PR이 안 생겼으면 다시 보내기.
 - Hermes 상태 화면 "키를 거부했습니다": Hermes `data/.env`에 `API_SERVER_KEY`를 넣고 FIXER `FIXER_HERMES_API_KEY`와 같게(주인 확인 대기).
 - 저장소 설정: 자동 병합은 fixer·parts만 켬(meeting-minutes·studios는 선택). CI는 이제 자동.
 
@@ -74,19 +78,6 @@
 - 바뀐 파일: `synology/app/{hermes_status.py(새),ui.py,config.py,templates/hermes.html(새),templates/base.html}`, `synology/.env.example`, `tests/test_hermes_status.py`(새, 가짜 Hermes 서버 7개).
 - 확인: 새 테스트 7개 통과. 전체 pytest 441개 통과(`-n 8`).
 - 미확인: 키가 있을 때 실제 `/api/sessions` 응답 모양(키가 없어 못 봄; 파서는 list 또는 sessions/data/items/results를 받고 id·title·source·last_active를 추정해 읽음). 실제 브라우저 렌더링.
-
-## 최신 작업 (인박스 "대기중" 딱지, 2026-12-07)
-- 한 일: 개인/회사 인박스 카드(`templates/lane.html`)에 `dispatch_status == 'waiting_repo'`(같은 저장소의 다른 작업·열린 PR 때문에 대기)이면 시계 아이콘 "대기중" 딱지(`data-waiting-repo`) 표시. 딱지에 마우스를 올리면 사유(dispatch_note).
-- 바뀐 파일: `synology/app/templates/lane.html`, `tests/test_automerge.py`(새 테스트 1개).
-- 확인: test_automerge 32개 통과. 전체 pytest 431개 통과(`-n 8`).
-- 미확인: 실제 브라우저 렌더링. 한도 대기(waiting_limit) 딱지는 기존 그대로.
-
-## 최신 작업 (토큰 사용추이 대시보드 `/usage`, 2026-12-07)
-- 한 일: 헤더 chart-line 아이콘(라벨 "추이") → `/usage`. 이미 쌓이던 `usage_samples`(라라 5시간·주간 한도 %)를 기간(`?range=1|7|30`, 기본 7, 잘못된 값은 7)별로 서버에서 SVG 선 그래프로 그림. 현재값·리셋, 날짜별(KST) 최고치 표, 루시 자기 보고(`agent_usage`) 한 줄. 표본이 없으면 빈 안내(`data-empty`).
-- 새 코드: `usage.series/chart_points/daily_peaks`, `ui.usage_page`, `templates/usage.html`, 아이콘 `chart-line`. DB·env·인증 변경 없음(다른 페이지처럼 UI 인증 그대로).
-- 주의: 기존 테스트가 회사 페이지에 "사용량" 글자가 없어야 한다고 봄 → 헤더 라벨을 "추이"로 함.
-- 확인: `tests/test_usage.py` 새 2개(페이지 기간 필터·표·빈 상태, 그래프 좌표 계산). 전체 pytest 426개 통과(`-n 8`).
-- 미확인: 실제 브라우저 렌더링(이 환경에서 안 봄). 토큰 수 자체는 저장 안 함 — 한도 사용률만 있음(추정: 요청의 "토큰 사용추이"는 이것으로 충분).
 
 ## 최신 작업 (자동 병합 화면에 GitHub 저장소 자동 표시, 2026-12-07)
 - `github.list_repos()`: 토큰이 닿는 저장소(보관 제외)를 `/user/repos`로 받아 10분 캐시, 실패하면 마지막 목록 유지. `automerge.known_repos()`에 합침. 새로 보이는 저장소는 기본값(자동 병합 꺼짐, CI 자동).
@@ -198,8 +189,8 @@ none
 
 ## 세션 기록
 
+- [[fixer-2026-12-08-3-handoff]] — 텔레그램 보고를 FIXER로: 관련 기록(백링크)·보냄 기록·러너 알림 대체 경로, 배포 401 이유 표시 #2026-12
 - [[fixer-2026-12-08-2-handoff]] — 초안 PR도 확인하고 병합, 메인 흐름도를 에르메스·질문 3단계 구성으로 #2026-12
 - [[fixer-2026-12-08-1-handoff]] — 질문 3단계(루시→용용 자동 이관)·병합 버튼·nas-runner 연동 시간대 수정·여러 저장소 PR 정리 #2026-12
 - [[fixer-2026-12-07-1-handoff]] — Hermes 1차 담당 NAS 가동, 루시 대신 답하기, 작업 하나에 여러 저장소(extra_repos), CI 자동 감지 #2026-12
 - [[fixer-readme-archive-2026-12]] — 허브에서 옮긴 기록 #2026-12
-- 옮긴 옛 기록: [[fixer-readme-archive-2026-12]] #2026-12
