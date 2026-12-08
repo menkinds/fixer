@@ -38,7 +38,7 @@ def runner(monkeypatch):
 
         def _auth(self):
             if self.headers.get("Authorization") != f"Bearer {TOKEN}":
-                self._send(401, {"error": "unauthorized"})
+                self._send(401, {"error": "unauthorized", "reason": "토큰이 NAS_RUNNER_FIXER_TOKEN 과 다름"})
                 return False
             return True
 
@@ -110,8 +110,9 @@ def test_409_counts_as_started(runner):
 
 def test_401_is_runner_error(runner, monkeypatch):
     monkeypatch.setenv("FIXER_NAS_RUNNER_TOKEN", "wrong")
-    with pytest.raises(nas_runner.RunnerError):
+    with pytest.raises(nas_runner.RunnerError) as e:
         nas_runner.start("bot-update-fixer")
+    assert str(e.value) == "nas-runner HTTP 401: 토큰이 NAS_RUNNER_FIXER_TOKEN 과 다름" and "wrong" not in str(e.value)
     with pytest.raises(nas_runner.RunnerError):
         nas_runner.status("bot-update-fixer|2026-12-08T00:00:00+00:00")
 
