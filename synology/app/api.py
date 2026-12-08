@@ -2,7 +2,7 @@
 
 from fastapi import APIRouter, Body, Depends, Header, HTTPException, Response
 
-from . import attachments, db, gtasks_import, mcp, tachikoma
+from . import attachments, db, gtasks_import, mcp, repo_pick, tachikoma
 from .auth import agent_lanes, require_lane
 
 router = APIRouter(prefix="/api", dependencies=[Depends(agent_lanes)])
@@ -42,9 +42,14 @@ def create_task(payload: dict = Body(...), lanes: tuple[str, ...] = Depends(agen
     extra = set(payload) - {"lane", "title", "body", "triage", "repo", "prompt", "timeout_min", "base", "extra_repos"}
     if extra:
         raise HTTPException(status_code=400, detail="unknown field")
+    repo = payload.get("repo")
+    if not repo and isinstance(payload.get("title"), str):  # no repo: Hermes picks one from the known repos
+        from . import ui
+        repo = repo_pick.pick(lambda: ui.repo_choices(lane), payload["title"], payload.get("body") or "",
+                              payload.get("prompt") or "") if not payload.get("extra_repos") else repo
     try:
         task = db.create_task(lane, payload.get("title"), payload.get("body"), payload.get("triage"),
-                              payload.get("repo"), payload.get("prompt"), payload.get("timeout_min"),
+                              repo, payload.get("prompt"), payload.get("timeout_min"),
                               payload.get("base"), payload.get("extra_repos"))
         tachikoma.kick()
         return task
