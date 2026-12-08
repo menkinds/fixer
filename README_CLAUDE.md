@@ -15,7 +15,7 @@
 
 ## 최신 작업 (nas-runner 연동 B, 2026-12-08)
 - 한 일: `nas_runner.py`를 실제 API(nas-runner `/api/fixer/run`·`/result`, 지시서 A는 nas-runner 저장소 같은 작업의 별도 PR)에 맞춤. `start`는 `POST /api/fixer/run`, started/queued/409면 표식 `"<이름>|<UTC ISO>"` 반환(automerge.py 변경 없음). `status`는 표식을 나눠 result를 보고: running/queued·표식보다 앞선 finished → running, 이번 finished는 rc 0이면 done 아니면 failed, note는 `output_tail` 마지막 300자. 401 등 그 밖의 오류는 RunnerError. 머리 주석·`.env.example`·README(배포 연동 절) 갱신.
-- 결정: 로그의 `finished_at`은 시간대가 없어서 FIXER 프로세스 로컬 시간으로 읽음(컨테이너 TZ를 NAS와 맞춰야 함, README에 적음). 초 단위라서 표식은 초로 내려 비교(`>=`).
+- 결정: 로그의 `finished_at`은 시간대가 없음. 처음엔 FIXER 프로세스 로컬 시간으로 읽었으나 FIXER 컨테이너는 UTC라 KST 시각이 9시간 뒤로 읽혀 옛 실행이 이번 완료로 잡힐 수 있었음 → 검토에서 `FIXER_NAS_RUNNER_UTC_OFFSET`(기본 +09:00)으로 읽게 고침. 초 단위라서 표식은 초로 내려 비교(`>=`).
 - 바뀐 파일: `synology/app/nas_runner.py`, `synology/.env.example`, `README.md`, `tests/test_nas_runner.py`(새, 가짜 서버 8개).
 - 확인: 전체 pytest 452개 통과(`-n 8`), 새 테스트 8개. 미확인: 실제 NAS 호출, NAS 컨테이너 TZ.
 - 사람이 할 일: nas-runner PR 머지·배포(`NAS_RUNNER_FIXER_TOKEN`) 뒤 FIXER `.env`에 `FIXER_NAS_RUNNER_URL`·`FIXER_NAS_RUNNER_TOKEN` 넣고 FIXER 재시작.
@@ -150,6 +150,18 @@ none
 
 ---
 # 이전 기록
+
+## 최신 작업 (홈 에이전트 카드 숨김 + 도표 노드로 열기, 2026-12-06)
+- 한 일: 홈(`/`)의 에이전트 섹션(`#agent-panel`)을 기본 숨김(`hidden`)으로 바꿈. 작업 흐름 도표에서 에이전트 노드(개인/회사 그룹의 모든 에이전트 + 루시 + 타치코마)를 누르면 도표 위에 그 에이전트 카드가 보임. 다른 노드 → 카드 교체, 같은 노드 다시 누르기 또는 닫기 버튼(Lucide `x`) → 숨김.
+- 키보드: 노드는 `tabindex=0 role=button aria-expanded`, Enter/Space로 토글. 눌림 영역은 투명 `rect.hit`(폭 ≥ 48).
+- 카드 연결: 카드 `data-ident`(= `flowsvg._ident(이름)`) ↔ 노드 `data-agent`. 타치코마 노드는 agent="tachikoma". 홈 카드가 없는 고정 에이전트(Codex·탈리아·키위·레베카·쿠사나기·바토)는 `flowsvg.stub_cards`로 간단 카드(`.gcard.stub`, 역할만) 생성. 폴링 스크립트는 stub을 무시(`:not(.stub)`).
+- 분리 규칙: 도표·카드는 개인 메인(`/`)에만 있음. 회사 화면에는 없음(테스트).
+- 바뀐 파일: `synology/app/{flowsvg,ui,icons}.py`(x 아이콘 추가), `templates/{home,base}.html`, `tests/test_flow.py`(새 테스트 4개, 카드/도표 순서 기대 반전).
+- 확인: 전체 pytest 295개 중 293 통과 후 실패 2개(테스트 기대값 오류)를 고쳐 tests/test_flow.py 38개 통과(전체 재실행은 못 함). 실제 브라우저 클릭은 이 환경에 브라우저가 없어 못 봄(HTML 구조·스크립트 문자열만 테스트). NAS 배포 후 400px/데스크톱에서 눈으로 확인 필요(미확인). 새 env 없음, 재빌드 필요.
+- 재현: `env -u PYTHONPATH python3 -m pytest -q -n 4`.
+
+## 질문
+none
 
 ## 최신 작업 (홈 에이전트 카드: Esc로 닫기, 2026-12-07)
 - 한 일: PR #48에서 빠진 "Escape로 카드 닫기"를 추가. 에이전트 카드(`#agent-panel`)가 보일 때 Esc를 누르면 `show("")`로 닫고, 카드를 연 노드가 아직 있으면 그 노드에 포커스를 돌려줌.

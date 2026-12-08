@@ -135,4 +135,4 @@ Set two values in FIXER `.env`:
 
 FIXER calls `POST /api/fixer/run` and `GET /api/fixer/result?name=...`. The API has no run id.
 FIXER keeps a run mark `<task name>|<UTC time>`. A finish counts for this run only when `finished_at` is not before the mark.
-`finished_at` has no time zone. FIXER reads it as the local time of the FIXER process. Set the container time zone to the NAS time zone.
+`finished_at` has no time zone. FIXER reads it as NAS time with `FIXER_NAS_RUNNER_UTC_OFFSET` (default `+09:00`).

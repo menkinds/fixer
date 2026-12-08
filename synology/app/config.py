@@ -21,6 +21,7 @@ DEFAULTS: dict[str, str] = {
     "FIXER_QUESTION_ROUTE": "lucy",
     "FIXER_HERMES_TIMEOUT_MIN": "10",
     "FIXER_LUCY_TIMEOUT_MIN": "120",
+    "FIXER_NAS_RUNNER_UTC_OFFSET": "+09:00",
 }
 
 SECRET_KEYS: tuple[str, ...] = (

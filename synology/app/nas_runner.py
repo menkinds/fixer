@@ -10,15 +10,17 @@ Real API (nas-runner, Bearer only). The API has no run id. The task name is the 
                                              "output_tail": "..."}
 start() returns a run mark "<task name>|<UTC ISO time>". status() reads the task result
 and counts a finish as this run only when finished_at is not before the mark time.
-finished_at has no time zone in the log. It is read as the local time of this process (the NAS).
+finished_at has no time zone in the log. It is NAS local time: read with FIXER_NAS_RUNNER_UTC_OFFSET
+(default +09:00, Korea). The FIXER container itself runs in UTC, so its local time must not be used.
 """
 
 import json
 import os
+import re
 import urllib.error
 import urllib.parse
 import urllib.request
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 TIMEOUT = 20.0
 USER_AGENT = "fixer-tachikoma/0.4"
@@ -66,12 +68,21 @@ def start(task_name: str) -> str:
     raise RunnerError("nas-runner did not start the task")
 
 
+def nas_tz() -> timezone:
+    """The NAS time zone as a fixed offset ("+09:00"). A bad value falls back to +09:00."""
+    m = re.fullmatch(r"([+-])(\d{2}):?(\d{2})", os.environ.get("FIXER_NAS_RUNNER_UTC_OFFSET", "").strip() or "+09:00")
+    if not m:
+        return timezone(timedelta(hours=9))
+    sign = -1 if m.group(1) == "-" else 1
+    return timezone(sign * timedelta(hours=int(m.group(2)), minutes=int(m.group(3))))
+
+
 def _parse_finished(text: str) -> datetime | None:
     try:
         dt = datetime.fromisoformat(str(text).strip().replace("T", " "))
     except ValueError:
         return None
-    return dt.astimezone() if dt.tzinfo is None else dt
+    return dt.replace(tzinfo=nas_tz()) if dt.tzinfo is None else dt
 
 
 def status(run: str) -> tuple[str, str]:

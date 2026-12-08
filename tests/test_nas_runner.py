@@ -65,7 +65,8 @@ def runner(monkeypatch):
 
 
 def _local(delta_sec):
-    return (datetime.now().astimezone() + timedelta(seconds=delta_sec)).strftime("%Y-%m-%d %H:%M:%S")
+    """NAS local time (+09:00) as the task log writes it, no zone."""
+    return (datetime.now(nas_runner.nas_tz()) + timedelta(seconds=delta_sec)).strftime("%Y-%m-%d %H:%M:%S")
 
 
 def test_start_returns_mark_and_status_running(runner):
@@ -118,3 +119,21 @@ def test_401_is_runner_error(runner, monkeypatch):
 def test_bad_mark_is_runner_error(runner):
     with pytest.raises(nas_runner.RunnerError):
         nas_runner.status("run1")
+
+
+def test_old_finish_is_not_this_run_in_a_utc_container(runner, monkeypatch):
+    # FIXER runs in UTC. A KST finish 10 minutes before the start must not count, even though
+    # its clock digits are 9 hours "ahead" of UTC.
+    monkeypatch.setenv("TZ", "UTC")
+    mark = nas_runner.start("bot-update-fixer")
+    runner.result = {"status": "finished", "exit_code": 0, "finished_at": _local(-600), "output_tail": "old"}
+    assert nas_runner.status(mark)[0] == "running"
+    runner.result["finished_at"] = _local(30)
+    assert nas_runner.status(mark)[0] == "done"
+
+
+def test_offset_setting(monkeypatch):
+    monkeypatch.setenv("FIXER_NAS_RUNNER_UTC_OFFSET", "-05:00")
+    assert nas_runner.nas_tz().utcoffset(None).total_seconds() == -5 * 3600
+    monkeypatch.setenv("FIXER_NAS_RUNNER_UTC_OFFSET", "junk")
+    assert nas_runner.nas_tz().utcoffset(None).total_seconds() == 9 * 3600
