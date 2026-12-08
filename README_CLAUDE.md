@@ -18,8 +18,15 @@
 - Hermes 상태 화면 "키를 거부했습니다": Hermes `data/.env`에 `API_SERVER_KEY`를 넣고 FIXER `FIXER_HERMES_API_KEY`와 같게(주인 확인 대기).
 - 저장소 설정: 자동 병합은 fixer·parts만 켬(meeting-minutes·studios는 선택). CI는 이제 자동.
 
+## 최신 작업 (events.tags 마이그레이션 수정, 2026-12-09)
+- 원인(확인): PR #95가 schema.sql의 events에 `tags`를 넣었지만 `CREATE TABLE IF NOT EXISTS`는 기존 표를 바꾸지 않고, db.py `init_db`는 tasks·questions·owner_questions 컬럼만 보강했음. 기존 NAS DB는 `tags`가 없어 `events.record()`의 INSERT가 실패 → report_event가 500 "event could not be stored", ask_owner 텔레그램도 쓰기 뒤라 안 나감. 이전 README의 "시작 시 자동 추가"는 사실이 아니었음.
+- 수정: `init_db`가 events에 `tags`가 없으면 `ALTER TABLE events ADD COLUMN tags TEXT` 실행(여러 번 실행해도 안전, 기존 행 유지). 앱 시작 시 `app.py`가 init_db를 부름.
+- 바뀐 파일: `synology/app/db.py`, `tests/test_events_migration.py`(새), `README_CLAUDE.md`.
+- 확인: 아래 최종 보고. 미확인: 실제 NAS(재시작·배포 후 report_event 호출로 확인 필요).
+- 재현: 옛 스키마(tags 없는 events)로 DB를 만들고 `events.record()` 호출 → 수정 전 None.
+
 ## 최신 작업 (클로드러너 알림을 문서함으로, 2026-12-09)
-- 한 일: 러너(gbrain-nas) 시작·완료 알림을 FIXER `POST /api/events`(에이전트 토큰, kind는 항상 runner, 텔레그램 없음)로 쌓음. 태그: `claude-runner`, 상태(started/done/failed/timeout/cancelled), 저장소, `job:<id>`. `/events?tag=...`로 걸러 보고 카드에 #태그 링크. events 테이블에 `tags` 컬럼(시작 시 자동 추가).
+- 한 일: 러너(gbrain-nas) 시작·완료 알림을 FIXER `POST /api/events`(에이전트 토큰, kind는 항상 runner, 텔레그램 없음)로 쌓음. 태그: `claude-runner`, 상태(started/done/failed/timeout/cancelled), 저장소, `job:<id>`. `/events?tag=...`로 걸러 보고 카드에 #태그 링크. events 테이블에 `tags` 컬럼. 처음엔 자동 추가 코드가 없어 기존 DB에서 INSERT가 실패했음(아래 2026-12-09 수정 참고).
 - 텔레그램은 이제 `ask_owner`(용용이 답할 질문)만: `events.TELEGRAM_KINDS`. 다른 이벤트(pr_merged, report_result 등)는 문서함에만. 남겨 둔 것: 한도 사용률 알림(usage.py), escalated 알림(telegram.alert_escalated) — 요청 범위 밖이라 안 건드림(주인이 끄라 하면 끌 것).
 - 바뀐 파일: `synology/app/{events.py,api.py,db.py,schema.sql,ui.py,templates/events.html}`, `tests/{test_events.py,test_automerge.py}`(텔레그램 기대를 문서함으로 바꿈, 새 테스트 2개).
 - 러너 쪽(gbrain-nas 같은 작업의 별도 PR): `RUNNER_FIXER_URL`·`RUNNER_FIXER_TOKEN`이 둘 다 있으면 문서함에 쌓고 텔레그램 안 씀. 없으면 예전처럼 텔레그램(알림 유실 방지용 선택).

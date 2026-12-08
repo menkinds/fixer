@@ -73,6 +73,8 @@ def init_db() -> None:
                 conn.execute(f"ALTER TABLE questions ADD COLUMN {col} TEXT")
         if "source_task_id" not in {r[1] for r in conn.execute("PRAGMA table_info(owner_questions)")}:
             conn.execute("ALTER TABLE owner_questions ADD COLUMN source_task_id TEXT")
+        if "tags" not in {r[1] for r in conn.execute("PRAGMA table_info(events)")}:
+            conn.execute("ALTER TABLE events ADD COLUMN tags TEXT")  # added in PR #95
         conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_owner_questions_source ON owner_questions (source_task_id)"
                      " WHERE source_task_id IS NOT NULL")
         conn.commit()
