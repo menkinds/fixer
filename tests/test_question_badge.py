@@ -62,7 +62,7 @@ def test_company_view_does_not_count_personal(client):
 def test_tab_names_order_and_default(client):
     html = client.get("/questions").text
     assert "용진이 답할 질문" not in html
-    tabs = re.findall(r'<a href="/questions\?to=(\w+)" class="([^"]*)">.*?</a>', html.split('class="qtabs"')[1].split("</nav>")[0], re.S)
+    tabs = re.findall(r'<a href="/questions\?to=(\w+)" class="([^"]*)"[^>]*>.*?</a>', html.split('class="qtabs"')[1].split("</nav>")[0], re.S)
     assert [t[0] for t in tabs] == ["hermes", "lucy", "owner"]
     assert [t[1] for t in tabs] == ["", "", "on"]
     nav = html.split('class="qtabs"')[1].split("</nav>")[0]
