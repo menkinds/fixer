@@ -18,6 +18,12 @@
 - Hermes 상태 화면 "키를 거부했습니다": Hermes `data/.env`에 `API_SERVER_KEY`를 넣고 FIXER `FIXER_HERMES_API_KEY`와 같게(주인 확인 대기).
 - 저장소 설정: 자동 병합은 fixer·parts만 켬(meeting-minutes·studios는 선택). CI는 이제 자동.
 
+## 최신 작업 (events.tags 마이그레이션, PR #95 보완, 2026-12-09)
+- 문제: PR #95가 schema.sql의 events에 `tags`를 넣었지만 `CREATE TABLE IF NOT EXISTS`라 NAS의 옛 테이블에는 컬럼이 안 생김. db.py에 마이그레이션이 없어 INSERT가 실패하고 `events.record()`가 None을 돌려줌 → 문서함 기록·ask_owner 텔레그램이 멈춤. 기존 테스트는 빈 DB로 시작해서 못 잡음.
+- 고침: `synology/app/db.py` init_db에 `PRAGMA table_info(events)` 확인 후 `ALTER TABLE events ADD COLUMN tags TEXT`(컬럼이 있으면 아무것도 안 함, 다른 마이그레이션과 같은 방식).
+- 테스트(tests/test_events.py): 옛 events 스키마 DB로 시작 → 컬럼 추가·재실행 무변화·`events.record`·`POST /api/events` 저장·옛 행 유지·태그 필터, 그리고 옛 DB에서 ask_owner가 텔레그램을 부름. 고치기 전에는 둘 다 실패함을 확인.
+- 확인: 전체 pytest 487개 통과(새 테스트 2개). 미확인: 실제 NAS DB(재시작 뒤 `tags` 컬럼 생겼는지 확인 필요).
+
 ## 최신 작업 (클로드러너 알림을 문서함으로, 2026-12-09)
 - 한 일: 러너(gbrain-nas) 시작·완료 알림을 FIXER `POST /api/events`(에이전트 토큰, kind는 항상 runner, 텔레그램 없음)로 쌓음. 태그: `claude-runner`, 상태(started/done/failed/timeout/cancelled), 저장소, `job:<id>`. `/events?tag=...`로 걸러 보고 카드에 #태그 링크. events 테이블에 `tags` 컬럼(시작 시 자동 추가).
 - 텔레그램은 이제 `ask_owner`(용용이 답할 질문)만: `events.TELEGRAM_KINDS`. 다른 이벤트(pr_merged, report_result 등)는 문서함에만. 남겨 둔 것: 한도 사용률 알림(usage.py), escalated 알림(telegram.alert_escalated) — 요청 범위 밖이라 안 건드림(주인이 끄라 하면 끌 것).
@@ -162,30 +168,6 @@ none
 
 ## 질문
 none
-
-## 최신 작업 (홈 에이전트 카드: Esc로 닫기, 2026-12-07)
-- 한 일: PR #48에서 빠진 "Escape로 카드 닫기"를 추가. 에이전트 카드(`#agent-panel`)가 보일 때 Esc를 누르면 `show("")`로 닫고, 카드를 연 노드가 아직 있으면 그 노드에 포커스를 돌려줌.
-- 바뀐 파일: `synology/app/templates/home.html`(스크립트 끝, `opener` 변수 + `document` keydown), `tests/test_flow.py`(테스트 1개).
-- 안 바뀐 것: 개인/회사 분리(회사 화면은 도표·카드 없음), 다른 동작.
-- 확인 방법: `env -u PYTHONPATH python3 -m pytest -q -n 4`. 새 테스트는 스크립트 문자열 검사(기존 테스트 방식).
-- 남은 일: 브라우저에서 직접 Esc 동작 확인 안 함.
-
----
-# 이전 기록
-
-## 질문
-none
-
----
-# 이전 기록
-
-## 질문
-none
-
----
-# 이전 기록
-
----
 
 (더 오래된 기록은 git 이력 참고: 줄 수 제한 200줄 때문에 이 병합에서 잘라냄)
 
