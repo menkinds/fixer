@@ -18,6 +18,15 @@
 - Hermes 상태 화면 "키를 거부했습니다": Hermes `data/.env`에 `API_SERVER_KEY`를 넣고 FIXER `FIXER_HERMES_API_KEY`와 같게(주인 확인 대기).
 - 저장소 설정: 자동 병합은 fixer·parts만 켬(meeting-minutes·studios는 선택). CI는 이제 자동.
 
+## 최신 작업 (클로드러너 알림을 문서함으로, 2026-12-09)
+- 한 일: 러너(gbrain-nas) 시작·완료 알림을 FIXER `POST /api/events`(에이전트 토큰, kind는 항상 runner, 텔레그램 없음)로 쌓음. 태그: `claude-runner`, 상태(started/done/failed/timeout/cancelled), 저장소, `job:<id>`. `/events?tag=...`로 걸러 보고 카드에 #태그 링크. events 테이블에 `tags` 컬럼(시작 시 자동 추가).
+- 텔레그램은 이제 `ask_owner`(용용이 답할 질문)만: `events.TELEGRAM_KINDS`. 다른 이벤트(pr_merged, report_result 등)는 문서함에만. 남겨 둔 것: 한도 사용률 알림(usage.py), escalated 알림(telegram.alert_escalated) — 요청 범위 밖이라 안 건드림(주인이 끄라 하면 끌 것).
+- 바뀐 파일: `synology/app/{events.py,api.py,db.py,schema.sql,ui.py,templates/events.html}`, `tests/{test_events.py,test_automerge.py}`(텔레그램 기대를 문서함으로 바꿈, 새 테스트 2개).
+- 러너 쪽(gbrain-nas 같은 작업의 별도 PR): `RUNNER_FIXER_URL`·`RUNNER_FIXER_TOKEN`이 둘 다 있으면 문서함에 쌓고 텔레그램 안 씀. 없으면 예전처럼 텔레그램(알림 유실 방지용 선택).
+- 텔레그램으로 답 등록 — 조사 결과(구현 안 함): 가능. 방법 A(권장): FIXER 스케줄러가 `getUpdates`를 주기적으로 읽어, 질문 알림 메시지에 "답장"한 글을 `reply_to_message.message_id`로 열린 owner_question에 연결해 답으로 저장(chat id가 FIXER_TELEGRAM_CHAT_ID와 같을 때만). 필요: 보낸 message_id를 질문에 저장(새 컬럼), 마지막 update_id 저장, 답 저장 함수 재사용(ui.py의 owner answer 경로). 방법 B: setWebhook — Cloudflare Access 뒤라 `secret_token` 헤더 검증 + 해당 경로 우회가 필요. 주의: 같은 봇 토큰을 러너 `telegram-chats`도 getUpdates로 읽으므로 한 곳만 소비해야 함. 주인이 정할 것: A/B 중 선택, 답장 방식 허용 여부.
+- 확인: 아래 최종 보고 참고. 미확인: 실제 텔레그램·NAS.
+- NAS 반영: FIXER 재시작 + 러너 .env에 `RUNNER_FIXER_URL`(FIXER 주소)·`RUNNER_FIXER_TOKEN`(에이전트 토큰) 넣고 gbrain-nas 다시 빌드.
+
 ## 최신 작업 (질문함 탭 아이콘만, 2026-12-08)
 - 한 일: 질문함 탭 세 개(에르메스·루시·용용)를 아이콘+숫자만 보이게 함. 이름은 `title`/`aria-label`("에르메스가 답한 질문 (N)" 등)에 둠. 에르메스 탭 카드 배지는 "답변 완료"(루시 보관함과 같은 표기).
 - 바뀐 파일: `synology/app/templates/questions.html`, `tests/{test_question_badge.py,test_ask_lucy.py}`.

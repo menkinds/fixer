@@ -191,7 +191,8 @@ CREATE TABLE IF NOT EXISTS events (
     note       TEXT,
     actor      TEXT NOT NULL,
     day        TEXT NOT NULL,
-    created_at TEXT NOT NULL
+    created_at TEXT NOT NULL,
+    tags       TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_events_day ON events (day, id);
 CREATE INDEX IF NOT EXISTS idx_events_task ON events (task_id, id);

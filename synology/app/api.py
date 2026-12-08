@@ -2,7 +2,7 @@
 
 from fastapi import APIRouter, Body, Depends, Header, HTTPException, Response
 
-from . import attachments, db, gtasks_import, mcp, repo_pick, tachikoma
+from . import attachments, db, events, gtasks_import, mcp, repo_pick, tachikoma
 from .auth import agent_lanes, require_lane
 
 router = APIRouter(prefix="/api", dependencies=[Depends(agent_lanes)])
@@ -92,6 +92,30 @@ def ask_lucy(payload: dict = Body(...), lanes: tuple[str, ...] = Depends(agent_l
         return mcp.ask_lucy(payload, lanes)
     except mcp.ToolFail as e:
         raise HTTPException(status_code=e.code, detail=e.message)
+
+
+@router.post("/events", status_code=201)
+def add_event(payload: dict = Body(...), lanes: tuple[str, ...] = Depends(agent_lanes)) -> dict:
+    """Store one 문서함 event from a worker such as claude-runner. No Telegram. Kind is always runner."""
+    if set(payload) - {"actor", "result", "task_id", "repo", "pr", "note", "tags"}:
+        raise HTTPException(status_code=400, detail="unknown field")
+    if payload.get("result") not in events.RESULTS:
+        raise HTTPException(status_code=400, detail="result must be one of: " + ", ".join(events.RESULTS))
+    for k in ("actor", "task_id", "repo", "pr", "note"):
+        if payload.get(k) is not None and not isinstance(payload[k], str):
+            raise HTTPException(status_code=400, detail=f"{k} must be text")
+    tags = payload.get("tags")
+    if tags is not None and not isinstance(tags, (list, str)):
+        raise HTTPException(status_code=400, detail="tags must be a list or text")
+    if payload.get("task_id"):
+        require_lane(lanes, _task_for(payload["task_id"], lanes)["lane"])
+    actor = events.clean_tags(payload.get("actor") or "claude-runner") or "claude-runner"
+    ev = events.record("runner", payload["result"], actor=actor, task_id=payload.get("task_id"),
+                       repo=payload.get("repo"), pr=payload.get("pr"), note=payload.get("note"),
+                       notify=False, tags=tags)
+    if ev is None:
+        raise HTTPException(status_code=500, detail="event could not be stored")
+    return ev
 
 
 @router.post("/import")

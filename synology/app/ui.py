@@ -295,13 +295,13 @@ def repos_save(request: Request, repo: str = Form(""), auto_merge: str = Form(""
 
 
 @router.get("/events", response_class=HTMLResponse)
-def events_page(request: Request, task: str = ""):
+def events_page(request: Request, task: str = "", tag: str = ""):
     """문서함: what Lucy did and every MCP state change, by day and task. Read only. 100 per page, newest first (?page=N)."""
-    pg = paging.build(request, "page", request.query_params.get("page"), events.count_events(task or None))
+    pg = paging.build(request, "page", request.query_params.get("page"), events.count_events(task or None, tag or None))
     days: dict[str, list[dict]] = {}
-    for ev in events.list_events(task or None, pg["limit"], pg["offset"]):
+    for ev in events.list_events(task or None, pg["limit"], pg["offset"], tag or None):
         days.setdefault(ev["day"], []).append(ev)
-    return _page(request, "events.html", lane=None, active="events", days=days, task=task, pg=pg)
+    return _page(request, "events.html", lane=None, active="events", days=days, task=task, tag=tag, pg=pg)
 
 
 @router.get("/{lane}", response_class=HTMLResponse)
