@@ -63,10 +63,10 @@ def test_tab_names_order_and_default(client):
     html = client.get("/questions").text
     assert "용진이 답할 질문" not in html
     tabs = re.findall(r'<a href="/questions\?to=(\w+)" class="([^"]*)">.*?</a>', html.split('class="qtabs"')[1].split("</nav>")[0], re.S)
-    assert [t[0] for t in tabs] == ["owner", "lucy"]
-    assert tabs[0][1] == "on" and tabs[1][1] == ""
+    assert [t[0] for t in tabs] == ["hermes", "lucy", "owner"]
+    assert [t[1] for t in tabs] == ["", "", "on"]
     nav = html.split('class="qtabs"')[1].split("</nav>")[0]
-    assert nav.index("용용이 답할 질문") < nav.index("루시가 답할 질문")
+    assert nav.index("에르메스가 답한 질문") < nav.index("루시가 답할 질문") < nav.index("용용이 답할 질문")
     assert "용용이 답할 질문입니다" in html
     assert "모든 에이전트가 루시에게 남긴" not in html
     lucy = client.get("/questions?to=lucy").text

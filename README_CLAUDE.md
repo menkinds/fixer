@@ -13,6 +13,13 @@
 - FIXER 작업: parts·studios·nas-runner·pantry에 기본 CI 추가(저장소 4개를 한 작업으로, 지시서는 세션 기록 참고).
 - NAS: FIXER `.env`에 `FIXER_HERMES_API_KEY`(Hermes API_SERVER_KEY) 넣어야 세션 목록이 보임. 없으면 상태만. 넣은 뒤 `/hermes`에서 세션 응답 모양 확인(미확인).
 
+## 최신 작업 (질문함 "에르메스가 답한 질문" 탭, 2026-12-08)
+- 한 일: 질문함 탭을 에르메스 → 루시 → 용용 순으로 둠(기본 탭은 그대로 owner). `/questions?to=hermes`는 `status='answered'`이고 `route_to='hermes'`인 질문(에르메스 또는 무료 LLM이 루시에게 넘기기 전에 닫음)만 최근 답변 순으로 보여줌. 열린 질문·답 폼 없음.
+- 루시 탭 보관함에서는 에르메스가 답한 질문을 뺌(`db.page_questions/count_questions(by_hermes=...)`). route_to가 NULL인 행도 루시 쪽에 남도록 COALESCE 사용(처음엔 NOT(NULL)로 전부 빠지는 버그가 있었음).
+- 바뀐 파일: `synology/app/{db.py,ui.py,icons.py(bot-message-square),templates/questions.html}`, `tests/test_ask_lucy.py`(새 1개), `tests/test_question_badge.py`(탭 순서 갱신).
+- 한계: 에르메스가 답한 뒤 루시/용용이 다시 route_to를 바꾸는 경로는 없음(추정). 에르메스와 무료 LLM 답은 구분하지 않음(답 앞 "(무료 LLM)" 표시만 다름).
+- 미확인: 실제 브라우저 렌더링.
+
 ## 최신 작업 (nas-runner 연동 B, 2026-12-08)
 - 한 일: `nas_runner.py`를 실제 API(nas-runner `/api/fixer/run`·`/result`, 지시서 A는 nas-runner 저장소 같은 작업의 별도 PR)에 맞춤. `start`는 `POST /api/fixer/run`, started/queued/409면 표식 `"<이름>|<UTC ISO>"` 반환(automerge.py 변경 없음). `status`는 표식을 나눠 result를 보고: running/queued·표식보다 앞선 finished → running, 이번 finished는 rc 0이면 done 아니면 failed, note는 `output_tail` 마지막 300자. 401 등 그 밖의 오류는 RunnerError. 머리 주석·`.env.example`·README(배포 연동 절) 갱신.
 - 결정: 로그의 `finished_at`은 시간대가 없음. 처음엔 FIXER 프로세스 로컬 시간으로 읽었으나 FIXER 컨테이너는 UTC라 KST 시각이 9시간 뒤로 읽혀 옛 실행이 이번 완료로 잡힐 수 있었음 → 검토에서 `FIXER_NAS_RUNNER_UTC_OFFSET`(기본 +09:00)으로 읽게 고침. 초 단위라서 표식은 초로 내려 비교(`>=`).
