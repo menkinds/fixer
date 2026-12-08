@@ -61,3 +61,50 @@ def test_only_owner_question_goes_to_telegram(client, tg, on):
     assert len(tg.calls) == 1 and "ask_owner" in tg.calls[0]["body"]["text"]
     mcp(client, LUCY, "report_event", kind="deploy", result="ok")
     assert len(tg.calls) == 1
+
+
+def _old_events_db(path):
+    """Make a database whose events table has no tags column (the live NAS shape)."""
+    import sqlite3
+    path.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(path / "fixer.db")
+    conn.executescript(
+        "CREATE TABLE events (id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, task_id TEXT, repo TEXT,"
+        " pr TEXT, result TEXT NOT NULL, note TEXT, actor TEXT NOT NULL, day TEXT NOT NULL, created_at TEXT NOT NULL);"
+        "INSERT INTO events (kind, result, note, actor, day, created_at)"
+        " VALUES ('deploy', 'ok', 'old row', 'lucy', '2026-01-01', '2026-01-01T00:00:00');")
+    conn.commit()
+    conn.close()
+
+
+def test_old_events_table_gets_tags_column(env, tg, on):
+    import sqlite3
+    from fastapi.testclient import TestClient
+    from app import db, events
+    from app.app import create_app
+    from tests.test_ask_lucy import MOTOKO
+    _old_events_db(env)
+    with TestClient(create_app()) as c:
+        cols = [r[1] for r in sqlite3.connect(db.db_path()).execute("PRAGMA table_info(events)")]
+        assert cols.count("tags") == 1
+        db.init_db()  # second run must do nothing
+        ev = events.record("deploy", "ok", note="new row", tags=["Alpha", "beta"], notify=False)
+        assert ev is not None and ev["tags"] == "alpha,beta"
+        h = {"Authorization": f"Bearer {MOTOKO}"}
+        r = c.post("/api/events", json={"result": "ok", "note": "api row", "tags": ["gamma"]}, headers=h)
+        assert r.status_code == 201 and r.json()["tags"] == "gamma"
+        notes = [e["note"] for e in events.list_events()]
+        assert {"old row", "new row", "api row"} <= set(notes)
+        assert [e["note"] for e in events.list_events(tag="alpha")] == ["new row"]
+        assert "api row" in c.get("/events?tag=gamma").text and "new row" not in c.get("/events?tag=gamma").text
+
+
+def test_ask_owner_still_notifies_on_migrated_old_db(env, tg, on):
+    from fastapi.testclient import TestClient
+    from app import events
+    from app.app import create_app
+    _old_events_db(env)
+    with TestClient(create_app()):
+        ev = events.record("ask_owner", "ok", note="머지해도 될까요?")
+        assert ev is not None and ev["id"] > 1
+        assert len(tg.calls) == 1 and "ask_owner" in tg.calls[0]["body"]["text"]
