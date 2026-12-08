@@ -28,7 +28,7 @@ def test_no_badge_when_no_open_questions(client):
 def test_badge_counts_both_tabs_on_every_page(client, env, hook, on):
     lara_question(client, hook, 2)
     mcp(client, LUCY, "ask_owner", title="OK?")
-    for url in ("/", "/personal", "/questions", "/questions?to=lucy", "/events"):
+    for url in ("/personal", "/questions", "/questions?to=lucy", "/events"):
         html = client.get(url).text
         assert badge(html) == "3", url
         assert "<svg" in html.split('aria-label="질문함')[1].split("</a>")[0]  # Lucide icon inside the link
@@ -36,16 +36,16 @@ def test_badge_counts_both_tabs_on_every_page(client, env, hook, on):
 
 def test_badge_9_plus_and_exact_nine(client, env, hook, on):
     lara_question(client, hook, 9)
-    assert badge(client.get("/").text) == "9"
+    assert badge(client.get("/personal").text) == "9"
     mcp(client, LUCY, "ask_owner", title="one more")
-    assert badge(client.get("/").text) == "9+"
+    assert badge(client.get("/personal").text) == "9+"
 
 
 def test_badge_disappears_after_answer(client):
     code, q = mcp(client, LUCY, "ask_owner", title="OK?")
-    assert badge(client.get("/").text) == "1"
+    assert badge(client.get("/personal").text) == "1"
     client.post(f"/questions/owner/{q['id']}/answer", data={"answer": "yes"})
-    assert badge(client.get("/").text) is None
+    assert badge(client.get("/personal").text) is None
 
 
 def test_company_view_does_not_count_personal(client):

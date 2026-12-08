@@ -365,8 +365,21 @@ def test_home_has_no_space_picker_but_keeps_agents_and_header_links(client, env)
     assert "공간을 고르세요" not in html
     assert "homebtns" not in html
     assert "에이전트" in html and 'id="agent-cards"' in html
-    head = re.search(r"<header>(.*?)</header>", html, re.S).group(1)
-    assert 'href="/personal"' in head and 'href="/company"' in head
+    assert "<header>" not in html  # the home page has no header
+    svg = _svg(html)
+    for href in ("/personal", "/company", "/questions", "/events", "/repos", "/usage", "/hermes"):
+        assert f'<a href="{href}"' in svg  # each icon opens a header tab
+
+
+def test_home_agents_are_circles_and_lanes_share_one_level(client, env):
+    svg = _svg(client.get("/").text)
+    assert re.search(r'<circle class="sq" [^>]*/>', svg) and svg.count('class="node t3 agent') >= 8
+    for m in re.finditer(r'<g class="node t3 agent.*?</g>', svg, re.S):
+        assert '<circle class="sq"' in m.group(0) and '<rect class="sq"' not in m.group(0)
+    # both lanes use the same panel width and x, and both feed the repo spine
+    panels = re.findall(r'<rect class="panel (personal|company)" x="(\d+)" y="[\d.]+" width="(\d+)"', svg)
+    assert {(x, w) for _, x, w in panels} == {("54", "320")} and len(panels) == 2
+    assert svg.count('class="edge personal"') == 1 and svg.count('class="edge company"') == 1
 
 
 # ---- hierarchy diagram ------------------------------------------------------
