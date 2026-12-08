@@ -6,6 +6,7 @@
 <p>상태: <span class="badge s-{{ task.status }}">{{ STATUS_LABEL[task.status] }}</span></p>
 <p>저장소: {% if task.repo %}<span class="badge">{{ task.repo }}</span>{% for r in (task.extra_repos or '').split(',') if r %}<span class="badge">+ {{ r }}</span>{% endfor %}{% else %}<span class="muted">없음</span>{% endif %}</p>
 {% if task.extra_prs %}<p>{{ icon('git-pull-request') }} 함께 고친 저장소 PR: {% for x in task.extra_prs %}{% if x.pr_url and x.pr_url.startswith('https://') %}<a href="{{ x.pr_url }}" rel="noopener">{{ x.repo }}</a>{% else %}{{ x.repo }}{% endif %}{{ ' · ' if not loop.last }}{% endfor %} <span class="muted">(여러 저장소 작업은 자동 병합하지 않습니다. 아래 '확인하고 병합'은 PR을 모두 확인한 뒤 다른 저장소부터 함께 병합합니다)</span></p>{% endif %}
+{% if task.job_id %}<p class="muted">{{ icon('send') }} 러너 작업 {{ task.job_id }}</p>{% endif %}
 {% if dispatch_reason(task) %}<p class="err">{{ dispatch_reason(task) }}</p>{% endif %}
 {% if task.dispatch_status == 'waiting_limit' %}<p>{{ icon('clock') }} <span class="badge">한도 대기</span>{% if task.next_attempt_at %} 다음 시도: {{ task.next_attempt_at|kst }}{% endif %}</p>{% endif %}
 {% if task.dispatch_status == 'waiting_repo' and task.dispatch_note %}<p>{{ icon('clock') }} <span class="badge">저장소 대기</span> {{ task.dispatch_note }}</p>{% endif %}
