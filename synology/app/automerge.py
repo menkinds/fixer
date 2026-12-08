@@ -285,6 +285,47 @@ def wake(task_id: str, event_type: str, rules: list[str] | None = None, detail: 
     job_id = (row or {}).get("job_id") or task.get("job_id") or ""
     lucy_webhook.notify(task, job_id, (row or {}).get("test_summary") or task.get("result_note") or "",
                         event_type=event_type, rules=rules, detail=detail)
+    _ask_review(task, row, job_id, rules, detail or event_type)
+
+
+REVIEW_AGENT = "tachikoma"  # the questions FIXER asks itself when a PR stops; closed again when the PR lands
+
+
+_RULE_KO = {"auto_merge_off": "이 저장소는 자동 병합이 꺼져 있음", "multi_repo": "여러 저장소 작업(PR을 함께 병합해야 함)",
+            "ci_not_green": "CI 실패", "ci_timeout": "CI가 시간 안에 끝나지 않음", "merge_failed": "병합 실패",
+            "github_unreachable": "GitHub에 닿지 않음"}
+
+
+def _ask_review(task: dict, row: dict | None, job_id: str, rules: list[str] | None, detail: str) -> None:
+    """A PR stopped on its way to main: ask in the 질문함 (Hermes → Lucy → owner) once per job. Never raises."""
+    if not row or not row.get("pr_url"):
+        return
+    try:
+        if not db.claim_webhook(f"review:{task['id']}:{job_id}"):
+            return
+        why = ", ".join(_RULE_KO.get(r.split(":")[0], r) for r in (rules or [])) or detail
+        prs = [row["pr_url"]] + [x["pr_url"] for x in (task.get("extra_prs") or []) if x.get("pr_url")]
+        body = "\n".join([
+            f"작업: {task['title']}",
+            f"멈춘 이유: {why}",
+            "PR: " + " , ".join(prs),
+            "할 일: PR을 보고 병합하거나(작업 화면의 '확인하고 병합' 버튼), 고칠 점을 답하세요.",
+            "PR이 병합되거나 닫히면 이 질문은 저절로 닫힙니다.",
+        ])
+        q = db.create_lucy_question(task["lane"], REVIEW_AGENT, f"PR 병합 확인 필요: {task['title']}"[:200], body,
+                                    task["id"], task.get("repo"), row["pr_url"])
+        from . import question_route
+
+        question_route.notify_asked(q)
+    except Exception as e:  # noqa: BLE001 - the webhook above already went out
+        log.warning("review question for %s failed: %s", task.get("id"), type(e).__name__)
+
+
+def _close_review(task_id: str, how: str) -> None:
+    try:
+        db.close_task_questions(task_id, REVIEW_AGENT, f"(자동으로 닫힘) PR이 {how}")
+    except Exception as e:  # noqa: BLE001
+        log.warning("closing review question %s failed: %s", task_id, type(e).__name__)
 
 
 def _ev(kind: str, result: str, task: dict, note: str) -> None:
@@ -401,8 +442,10 @@ def _refresh_pr_state(task: dict, row: dict) -> None:
             return
         if pr["merged"]:
             _upd(task["id"], pr_state="merged")
+            _close_review(task["id"], "병합되었습니다.")
         elif pr["state"] == "closed":
             _upd(task["id"], pr_state="closed")
+            _close_review(task["id"], "병합 없이 닫혔습니다.")
 
 
 def _ci_wait(task: dict, row: dict) -> None:
@@ -474,8 +517,97 @@ def _merge(task: dict, row: dict, policy: dict, repo: str, number: int, pr: dict
         wake(tid, "needs_review", ["merge_failed"], str(e))
         return
     _upd(tid, merge_result="merged", merge_sha=sha, pr_state="merged")
+    _close_review(tid, "병합되었습니다.")
     _ev("pr_merged", "ok", task, "squash merged by FIXER")
     _start_deploy(task, policy)
+
+
+def _extra_prs(task: dict) -> list[tuple[str, int]] | None:
+    """(repo, number) of each extra repo's PR. None when an extra repo has no readable PR (it changed nothing)."""
+    if db.extra_repo_list(task) and not task.get("extra_prs"):
+        return None  # no PR list from the runner: a person checks the other repos on GitHub
+    out = []
+    for x in task.get("extra_prs") or []:
+        ref = github.parse_pr_url(x.get("pr_url") or "")
+        if not ref:
+            return None
+        out.append(ref)
+    return out
+
+
+def can_approve(task: dict | None, row: dict | None) -> bool:
+    """The owner may merge by hand: the pipeline waits in review with an open PR and GitHub is on.
+    A multi-repo task needs a readable PR list (extra repos that changed nothing have no PR and are skipped)."""
+    return bool(task and row and row["stage"] == "review" and row["pr_state"] == "open" and row["pr_url"]
+                and github.enabled() and _extra_prs(task) is not None)
+
+
+def _pr_blocker(repo: str, number: int, pr: dict) -> str | None:
+    """Why this PR must not be merged now (Korean), or None. A merged PR is fine (nothing to do)."""
+    if pr["merged"]:
+        return None
+    if pr["state"] == "closed":
+        return f"{repo}#{number}: PR이 병합 없이 닫혔습니다."
+    if pr["mergeable_state"] == "dirty":
+        return f"{repo}#{number}: PR에 충돌이 있어 병합할 수 없습니다."
+    if get_policy(repo)["has_ci"]:
+        try:
+            runs = github.check_runs(repo, pr["head_sha"])
+        except github.GitHubError as e:
+            return f"{repo}#{number}: CI 결과를 읽지 못했습니다: {e}"
+        if any(r["status"] != "completed" for r in runs):
+            return f"{repo}#{number}: CI가 아직 돌고 있습니다. 끝난 뒤 다시 누르세요."
+        if any(r["conclusion"] not in GOOD_CONCLUSIONS for r in runs):
+            return f"{repo}#{number}: CI가 실패한 PR은 병합하지 않습니다."
+    return None
+
+
+def approve_merge(task_id: str) -> tuple[bool, str]:
+    """The owner approves PRs the rules held back (risky file, auto merge off, multi-repo, ...).
+    Every PR is checked first (open or merged, no conflict, CI green); nothing merges if one fails.
+    Order: the extra repos' PRs, then the main PR (deploy and main CI follow for the main repo as usual).
+    Return (ok, Korean message)."""
+    with _lock:
+        task, row = db.get_task(task_id), get_row(task_id)
+        if not can_approve(task, row):
+            return False, "병합 승인은 검토 대기 중인 열린 PR에만 할 수 있습니다."
+        ref = github.parse_pr_url(row["pr_url"])  # type: ignore[index]
+        if not ref:
+            return False, "PR 주소를 읽지 못했습니다."
+        repo, number = ref
+        extras = _extra_prs(task) or []  # type: ignore[arg-type]
+        prs: dict[tuple[str, int], dict] = {}
+        for r, n in extras + [(repo, number)]:
+            try:
+                prs[(r, n)] = github.get_pr(r, n)
+            except github.GitHubError as e:
+                return False, f"GitHub에서 {r}#{n}을 읽지 못했습니다: {e}"
+        main = prs[(repo, number)]
+        if main["merged"] or main["state"] == "closed":
+            _upd(task_id, pr_state="merged" if main["merged"] else "closed")
+            return False, "PR이 이미 병합되었거나 닫혔습니다."
+        for (r, n), pr in prs.items():
+            why = _pr_blocker(r, n, pr)
+            if why:
+                return False, why if extras else why.split(": ", 1)[1]
+        held = (row["note"] or "-")[:150]  # type: ignore[index]
+        _ev("other", "info", task, f"owner approved merge (held: {held})")
+        for r, n in extras:  # the other repos first: the main repo usually calls what they add
+            pr = prs[(r, n)]
+            if pr["merged"]:
+                continue
+            try:
+                github.merge_pr(r, n, pr["head_sha"])
+            except github.GitHubError as e:
+                _ev("pr_merged", "fail", task, f"{r}#{n} merge failed: {e}")
+                return False, f"{r}#{n} 병합에 실패해 멈췄습니다(앞선 저장소는 이미 병합됨): {e}"
+            _ev("pr_merged", "ok", task, f"{r}#{n} squash merged by owner approval")
+        policy = get_policy(repo)
+        _merge(task, row, policy, repo, number, main)  # type: ignore[arg-type]
+        after = get_row(task_id) or {}
+        if after.get("merge_result") == "merged":
+            return True, "병합했습니다." + (f" (저장소 {len(extras) + 1}곳)" if extras else "")
+        return False, "병합하지 못했습니다: " + str(after.get("note") or "")[:200]
 
 
 def _start_deploy(task: dict, policy: dict) -> None:

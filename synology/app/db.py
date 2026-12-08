@@ -1156,7 +1156,7 @@ def answer_from_first_responder(question_id: str, answer: str) -> bool:
     return True
 
 
-def escalate_question(question_id: str, answer: str | None) -> dict:
+def escalate_question(question_id: str, answer: str | None, reason: str | None = None) -> dict:
     """Mark the question escalated and make one owner question (same list as ask_owner). Return the owner question."""
     with immediate() as conn:
         q = _open_question(conn, question_id)
@@ -1170,6 +1170,8 @@ def escalate_question(question_id: str, answer: str | None) -> dict:
             lines.append(f"Lucy 답변: {answer}")
         if q["agent"]:
             lines.append(f"질문한 에이전트: {q['agent']}")
+        if reason:
+            lines.append(reason)
         pr = q["pr_url"] or (t["pr_url"] if t else None)
         now, new_id = _now(), uuid.uuid4().hex
         conn.execute(
@@ -1218,6 +1220,30 @@ def hermes_timed_out(cutoff: str) -> list[str]:
     finally:
         conn.close()
     return [r["id"] for r in rows]
+
+
+def lucy_timed_out(cutoff: str) -> list[str]:
+    """Ids of open questions that sit with Lucy (not Hermes, no follow-up job running) since before `cutoff`.
+
+    The clock starts when the question was asked: Hermes' few minutes count too.
+    """
+    conn = connect()
+    try:
+        rows = conn.execute("SELECT id FROM questions WHERE status = 'open' AND (route_to IS NULL OR route_to = 'lucy')"
+                            " AND follow_up_job_id IS NULL AND created_at <= ? ORDER BY created_at",
+                            (cutoff,)).fetchall()
+    finally:
+        conn.close()
+    return [r["id"] for r in rows]
+
+
+def close_task_questions(task_id: str, agent: str, answer: str) -> int:
+    """Close the open questions one agent asked about a task (e.g. the PR was merged meanwhile). Return how many."""
+    with immediate() as conn:
+        cur = conn.execute("UPDATE questions SET status = 'answered', answer = ?, answered_at = ?"
+                           " WHERE task_id = ? AND agent = ? AND status = 'open'", (answer, _now(), task_id, agent))
+        _settle(conn, task_id)
+        return cur.rowcount
 
 
 def reserve_follow_up(question_id: str) -> tuple[dict, dict]:

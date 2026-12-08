@@ -398,3 +398,109 @@ def test_lane_inbox_shows_waiting_badge(client, env, hook, monkeypatch, fake):  
     html = client.get("/personal").text
     assert html.count("data-waiting-repo") == 1 and "대기중" in html
     assert "같은 저장소" in html
+
+
+def held_by_env_file(client, fake):  # noqa: F811
+    fake.diff = "diff --git a/synology/.env.example b/synology/.env.example\n+FIXER_X=\n"
+    tid = end(client, fake)
+    assert fake.merged == [] and automerge.get_row(tid)["stage"] == "review"
+    return tid
+
+
+def test_owner_approves_held_pr_then_deploy_follows(client, fake):  # noqa: F811
+    tid = held_by_env_file(client, fake)
+    assert automerge.can_approve(db.get_task(tid), automerge.get_row(tid))
+    ok, msg = automerge.approve_merge(tid)
+    assert ok and fake.merged == [("menkinds/fixer", 9, "abc")]
+    assert fake.deploys == ["bot-update-fixer"] and automerge.advance(tid) == "done"
+    assert not automerge.can_approve(db.get_task(tid), automerge.get_row(tid))  # the button goes away
+
+
+@pytest.mark.parametrize("setup,word", [
+    (lambda f: f.pr.update(mergeable_state="dirty"), "충돌"),
+    (lambda f: f.runs.update(abc=[{"name": "test", "status": "completed", "conclusion": "failure"}]), "실패"),
+    (lambda f: f.runs.update(abc=[{"name": "test", "status": "in_progress", "conclusion": None}]), "돌고"),
+    (lambda f: f.pr.update(state="closed"), "닫혔"),
+])
+def test_approve_still_refuses_unsafe_pr(client, fake, setup, word):  # noqa: F811
+    tid = held_by_env_file(client, fake)
+    fake.ci["menkinds/fixer"] = True
+    setup(fake)
+    ok, msg = automerge.approve_merge(tid)
+    assert not ok and word in msg and fake.merged == []
+
+
+def test_approve_button_and_route(client, fake):  # noqa: F811
+    tid = held_by_env_file(client, fake)
+    page = client.get(f"/personal/tasks/{tid}").text
+    assert f"/personal/tasks/{tid}/approve-merge" in page and "확인하고 병합" in page
+    r = client.post(f"/personal/tasks/{tid}/approve-merge", follow_redirects=False)
+    assert r.status_code == 303 and fake.merged
+    assert "확인하고 병합" not in client.get(f"/personal/tasks/{tid}").text
+
+
+def test_no_button_for_multi_repo_task(client, fake):  # noqa: F811
+    tid = held_by_env_file(client, fake)
+    db.update_task(tid, {"extra_repos": "menkinds/parts"})
+    ok, _ = automerge.approve_merge(tid)
+    assert not ok and fake.merged == []
+
+
+# ---- review questions (Hermes -> Lucy -> owner) and multi-repo approve ----
+
+def review_qs(tid):
+    return [q for q in db.list_questions(None) if q["task_id"] == tid and q["agent"] == automerge.REVIEW_AGENT]
+
+
+def test_held_pr_asks_one_question_and_routes_it(client, fake, monkeypatch):  # noqa: F811
+    from app import question_route
+    asked = []
+    monkeypatch.setattr(question_route, "notify_asked", lambda q: asked.append(q["id"]))
+    tid = held_by_env_file(client, fake)
+    qs = review_qs(tid)
+    assert len(qs) == 1 and qs[0]["status"] == "open" and qs[0]["lane"] == "personal"
+    assert "PR 병합 확인 필요" in qs[0]["text"] and PR in (qs[0]["body"] or "")
+    assert asked == [qs[0]["id"]]  # went to the first responder (Hermes), like any question
+    automerge.wake(tid, "needs_review", ["merge_failed"], "again")  # same job: no second question
+    assert len(review_qs(tid)) == 1
+    ok, _ = automerge.approve_merge(tid)
+    assert ok and review_qs(tid)[0]["status"] == "answered"  # closed by itself once merged
+
+
+def test_review_question_closes_when_pr_is_merged_on_github(client, fake):  # noqa: F811
+    tid = end(client, fake, repo="menkinds/other")  # auto merge off
+    assert review_qs(tid)[0]["status"] == "open"
+    fake.pr.update(merged=True, state="closed")
+    automerge.advance(tid)
+    assert review_qs(tid)[0]["status"] == "answered"
+
+
+def multi_task(client, fake, extra_state=None):  # noqa: F811
+    task, _ = task_with_pr(client)
+    tid = task["id"]
+    db.update_task(tid, {"extra_repos": "menkinds/nas-runner"})
+    db.set_extra_prs(tid, "j1", [{"repo": "menkinds/nas-runner", "pr_url": "https://github.com/menkinds/nas-runner/pull/111"}])
+    prs = {"menkinds/fixer": dict(fake.pr), "menkinds/nas-runner": {**fake.pr, "head_sha": "nr", **(extra_state or {})}}
+    fake.runs["nr"] = list(GREEN)
+    import app.github as gh
+    gh_get = lambda r, n: dict(prs[r])  # noqa: E731
+    automerge.github.get_pr = gh_get
+    automerge.on_job_end(db.get_task(tid), "done", "ok", "ok")
+    assert automerge.get_row(tid)["stage"] == "review" and fake.merged == []
+    return tid, gh
+
+
+def test_multi_repo_approve_merges_other_repo_first(client, fake, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(github, "get_pr", github.get_pr)  # restored after the test
+    tid, _ = multi_task(client, fake)
+    assert automerge.can_approve(db.get_task(tid), automerge.get_row(tid))
+    ok, msg = automerge.approve_merge(tid)
+    assert ok and "2곳" in msg
+    assert fake.merged == [("menkinds/nas-runner", 111, "nr"), ("menkinds/fixer", 9, "abc")]
+
+
+def test_multi_repo_approve_merges_nothing_when_one_pr_is_bad(client, fake, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(github, "get_pr", github.get_pr)
+    tid, _ = multi_task(client, fake, {"mergeable_state": "dirty"})
+    ok, msg = automerge.approve_merge(tid)
+    assert not ok and "menkinds/nas-runner#111" in msg and "충돌" in msg and fake.merged == []

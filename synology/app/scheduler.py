@@ -228,6 +228,7 @@ def tick() -> None:
         except Exception as e:  # noqa: BLE001 - presence is best effort
             log.warning("tick mark failed: %s", type(e).__name__)
         question_route.fallback_pass()
+        question_route.owner_fallback_pass()
         poll_once()
         try:
             automerge.process_all()
