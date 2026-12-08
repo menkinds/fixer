@@ -3,15 +3,16 @@
 > 최종 갱신: 2026-12-08
 
 ## 현재 상태
+- 2026-12-08 (질문 3단계·병합 버튼·nas-runner 연동 머지): 머지 완료·NAS 미반영 — #80 러너 재시작은 무료 재시도, #81 훅 400 이유 표시·프롬프트 2만 자 상한, #82 작업 화면 "확인하고 병합" 버튼, #84 needs_review 작업도 질문 생성(루시 → FIXER_LUCY_TIMEOUT_MIN 120분 뒤 용용), #83 nas-runner 실제 API 연동(+시간대 FIXER_NAS_RUNNER_UTC_OFFSET). nas-runner #111(/api/fixer/*)도 머지. parts #16 기본 CI 머지(테스트 2곳 수정), gbrain-nas #245 .env.example 설명.
 - 2026-12-07 (Hermes 구성·질문함·여러 저장소 작업): Hermes가 NAS에서 FIXER 질문의 1차 담당으로 동작함(웹훅 127.0.0.1:8644, routes fixer, 1+1 테스트 질문을 답하고 닫음 확인). 머지 완료·NAS 미반영: #71 루시 대신 답하기, #74 작업 하나에 여러 저장소(extra_repos, gbrain-nas 러너 #244 필요), #76 Hermes report_event 형식, #77 CI 자동 감지(ci_mode). 여러 저장소 작업은 자동 병합하지 않음.
-- 배포 연동(nas-runner): 코드는 실제 API에 맞춤(2026-12-08, PR 머지 전). NAS에 .env 두 값을 넣기 전까지 꺼짐.
+- 배포 연동(nas-runner): 양쪽 PR 머지됨(fixer #83, nas-runner #111). NAS에 .env 값을 넣기 전까지 꺼짐.
 
 ## 다음에 할 일
-- NAS: gbrain-nas 러너(claude-runner·claude-agent) 먼저 업데이트 → FIXER 업데이트(bot-update-fixer). 순서가 바뀌면 extra_repos가 조용히 무시됨.
-- NAS Hermes `SOUL.md`에 report_event result 한 단어 규칙 두 줄 덧붙이고 hermes 재시작(저장소 #76과 같은 내용).
+- NAS 업데이트 순서: ① gbrain-nas(claude-runner·claude-agent) → ② nas-runner(.env `NAS_RUNNER_FIXER_TOKEN`, 다시 빌드) → ③ FIXER(.env `FIXER_NAS_RUNNER_URL=http://127.0.0.1:7856`, `FIXER_NAS_RUNNER_TOKEN`=같은 값) → ④ Hermes 재시작 확인.
+- 배포 뒤 확인: nas-runner를 쓰는 작업 하나가 끝까지 가는지(401=토큰 불일치, 404=nas-runner 토큰 없음). needs_review 작업이 질문함 루시 탭에 뜨는지.
+- Hermes: data/config.yaml 방식으로 바꾼 compose를 저장소 `deploy/hermes`에도 반영(아직 저장소는 단일 파일 마운트). `API_SERVER_KEY` 사용 여부 미확인.
+- 주인이 닫을 PR: pantry #68, cBossard #109, gbrain-nas #237(모두 다른 PR이 대신함).
 - 저장소 설정: 자동 병합은 fixer·parts만 켬(meeting-minutes·studios는 선택). CI는 이제 자동.
-- FIXER 작업: parts·studios·nas-runner·pantry에 기본 CI 추가(저장소 4개를 한 작업으로, 지시서는 세션 기록 참고).
-- NAS: FIXER `.env`에 `FIXER_HERMES_API_KEY`(Hermes API_SERVER_KEY) 넣어야 세션 목록이 보임. 없으면 상태만. 넣은 뒤 `/hermes`에서 세션 응답 모양 확인(미확인).
 
 ## 최신 작업 (질문함 "에르메스가 답한 질문" 탭, 2026-12-08)
 - 한 일: 질문함 탭을 에르메스 → 루시 → 용용 순으로 둠(기본 탭은 그대로 owner). `/questions?to=hermes`는 `status='answered'`이고 `route_to='hermes'`인 질문(에르메스 또는 무료 LLM이 루시에게 넘기기 전에 닫음)만 최근 답변 순으로 보여줌. 열린 질문·답 폼 없음.
@@ -158,15 +159,6 @@ none
 ---
 # 이전 기록
 
-## 최신 작업 (홈 에이전트 카드 숨김 + 도표 노드로 열기, 2026-12-06)
-- 한 일: 홈(`/`)의 에이전트 섹션(`#agent-panel`)을 기본 숨김(`hidden`)으로 바꿈. 작업 흐름 도표에서 에이전트 노드(개인/회사 그룹의 모든 에이전트 + 루시 + 타치코마)를 누르면 도표 위에 그 에이전트 카드가 보임. 다른 노드 → 카드 교체, 같은 노드 다시 누르기 또는 닫기 버튼(Lucide `x`) → 숨김.
-- 키보드: 노드는 `tabindex=0 role=button aria-expanded`, Enter/Space로 토글. 눌림 영역은 투명 `rect.hit`(폭 ≥ 48).
-- 카드 연결: 카드 `data-ident`(= `flowsvg._ident(이름)`) ↔ 노드 `data-agent`. 타치코마 노드는 agent="tachikoma". 홈 카드가 없는 고정 에이전트(Codex·탈리아·키위·레베카·쿠사나기·바토)는 `flowsvg.stub_cards`로 간단 카드(`.gcard.stub`, 역할만) 생성. 폴링 스크립트는 stub을 무시(`:not(.stub)`).
-- 분리 규칙: 도표·카드는 개인 메인(`/`)에만 있음. 회사 화면에는 없음(테스트).
-- 바뀐 파일: `synology/app/{flowsvg,ui,icons}.py`(x 아이콘 추가), `templates/{home,base}.html`, `tests/test_flow.py`(새 테스트 4개, 카드/도표 순서 기대 반전).
-- 확인: 전체 pytest 295개 중 293 통과 후 실패 2개(테스트 기대값 오류)를 고쳐 tests/test_flow.py 38개 통과(전체 재실행은 못 함). 실제 브라우저 클릭은 이 환경에 브라우저가 없어 못 봄(HTML 구조·스크립트 문자열만 테스트). NAS 배포 후 400px/데스크톱에서 눈으로 확인 필요(미확인). 새 env 없음, 재빌드 필요.
-- 재현: `env -u PYTHONPATH python3 -m pytest -q -n 4`.
-
 ## 질문
 none
 
@@ -186,17 +178,6 @@ none
 ---
 # 이전 기록
 
-## 최신 작업 (목록 100개씩 쪽 나누기, 2026-12-06)
-- 한 일: 문서함·레인 목록(섹션별)·질문함(열린/보관)을 한 쪽 100개로 나눔. 서버가 SQL `LIMIT/OFFSET`으로 자름(전부 읽고 브라우저에서 자르지 않음). 무한 스크롤은 원래 없었음(문서함은 300개 상한이었음 → 쪽 나누기로 대체).
-- 화면: 이전/다음 버튼(Lucide `chevron-left`/`chevron-right` 인라인 SVG, 44px 터치 영역)과 `현재 / 전체` 글자. 쪽이 2개 이상일 때만 보임. 400px에서도 가운데 한 줄.
-- URL: 문서함 `?page=N`. 질문함 열린 목록 `?page=N`, 보관함 `?page_archive=N`. 레인 목록은 섹션이 여러 개라서 섹션마다 `?page_<섹션키>=N`(내 판단: 한 `page`로 여러 섹션을 같이 넘기면 쪽 수가 달라 혼란). 키: inbox, answer, ready, active, held, finished, archived, other. 쪽 번호가 있는 섹션은 열린 채로 보임.
-- 필터·검색: 우선순위 탭(`p`)과 문서함 작업 필터(`task`)는 SQL 조건. 탭·필터 링크는 쪽 값을 버려서 1쪽으로 감. 쪽 링크는 다른 쿼리 값을 유지. 잘못된 값(글자, 0, 음수)은 1쪽, 끝 넘는 값은 마지막 쪽.
-- 바뀐 파일: `synology/app/{paging(새),db,events,ui,icons}.py`, `templates/{_pager(새),events,lane,questions,base}.html`, `tests/test_paging.py`(새).
-- 검색창은 앱에 없음(필터는 우선순위 탭·작업 필터만).
-- 확인: tests/test_paging.py 통과(101개 → 2쪽, 경계 100/101/200, 잘못된 쪽 값, 필터+쪽). 전체 pytest 315개 통과. 실제 브라우저 400px 렌더는 못 봄(CSS·HTML 문자열만 테스트). 새 env 없음, 재빌드 필요.
-- 남은 일: NAS 배포 후 400px/데스크톱 눈 확인. MCP `list_tasks`/`list_questions`와 `/api` 목록은 그대로(전부 반환) — 필요하면 따로 쪽 나누기.
-- 재현: `env -u PYTHONPATH python3 -m pytest -q -n 4`.
-
 ## 질문
 none
 
@@ -209,5 +190,7 @@ none
 
 ## 세션 기록
 
+- [[fixer-2026-12-08-1-handoff]] — 질문 3단계(루시→용용 자동 이관)·병합 버튼·nas-runner 연동 시간대 수정·여러 저장소 PR 정리 #2026-12
 - [[fixer-2026-12-07-1-handoff]] — Hermes 1차 담당 NAS 가동, 루시 대신 답하기, 작업 하나에 여러 저장소(extra_repos), CI 자동 감지 #2026-12
+- [[fixer-readme-archive-2026-12]] — 허브에서 옮긴 기록 #2026-12
 - 옮긴 옛 기록: [[fixer-readme-archive-2026-12]] #2026-12
