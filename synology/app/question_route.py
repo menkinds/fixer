@@ -193,6 +193,39 @@ def escalate(question_id: str, note: str | None) -> dict:
     return moved
 
 
+def lucy_timeout_min() -> int:
+    """Minutes a question may wait for Lucy before it goes to the owner. 0 turns it off. Default 120."""
+    try:
+        return max(0, int(os.environ.get("FIXER_LUCY_TIMEOUT_MIN") or 120))
+    except ValueError:
+        return 120
+
+
+def owner_fallback_pass(now: datetime | None = None) -> int:
+    """Third tier: a question Lucy did not answer in time becomes an owner question (+ Telegram). Never raise."""
+    sent = 0
+    minutes = lucy_timeout_min()
+    if not minutes:
+        return 0
+    try:
+        now = now or datetime.now(timezone.utc)
+        cutoff = (now - timedelta(minutes=minutes)).isoformat(timespec="seconds")
+        for qid in db.lucy_timed_out(cutoff):
+            try:
+                oq = db.escalate_question(qid, None, reason=f"루시가 {minutes}분 안에 답하지 않아 자동으로 넘어왔어요.")
+            except db.TaskError:
+                continue  # answered or escalated meanwhile
+            events.record("other", "info", actor="tachikoma", task_id=oq.get("task_id"), repo=oq.get("repo"),
+                          pr=oq.get("pr"), note=f"루시 무응답 {minutes}분: 용용에게 질문 - {oq['title'][:150]}")
+            sent += 1
+    except Exception as e:  # noqa: BLE001
+        try:
+            log.warning("owner fallback failed: %s", type(e).__name__)
+        except Exception:  # noqa: BLE001
+            pass
+    return sent
+
+
 def fallback_pass(now: datetime | None = None) -> int:
     """Send every question that waited for Hermes longer than the timeout to Lucy. Return how many. Never raise."""
     sent = 0

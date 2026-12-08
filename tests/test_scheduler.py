@@ -283,3 +283,26 @@ def test_runner_restart_is_a_free_retry(client, env, hook, on):
         assert (r["status"], r["retry_count"], r["next_attempt_at"], r["claimed_by"]) == ("new", 0, None, None)
         tachikoma.run_pass()
         assert len(hook.calls) == n + 1  # no backoff: sent again right away
+
+
+def test_lucy_silence_goes_to_owner(client, env, monkeypatch):
+    from app import question_route
+    q = db.create_lucy_question("personal", "lara", "어느 쪽으로 할까요?", None, None, "menkinds/fixer", None)
+    old = db.create_lucy_question("personal", "lara", "오래된 질문", None, None, "menkinds/fixer", None)
+    hermes = db.create_lucy_question("personal", "lara", "헤르메스가 보는 중", None, None, None, None)
+    db.mark_sent_to_hermes(hermes["id"])
+    with db.immediate() as conn:
+        conn.execute("UPDATE questions SET created_at = '2026-01-01T00:00:00+00:00' WHERE id IN (?, ?)",
+                     (old["id"], hermes["id"]))
+    monkeypatch.delenv("FIXER_LUCY_TIMEOUT_MIN", raising=False)
+    assert question_route.owner_fallback_pass() == 1
+    assert db.get_question(old["id"])["status"] == "escalated"
+    assert db.get_question(q["id"])["status"] == "open"  # still within 120 minutes
+    assert db.get_question(hermes["id"])["status"] == "open"  # Hermes' own timeout handles it first
+    owner = db.list_owner_questions("open")
+    assert [o["title"] for o in owner] == ["오래된 질문"] and "120분" in owner[0]["body"]
+    assert question_route.owner_fallback_pass() == 0  # once
+    monkeypatch.setenv("FIXER_LUCY_TIMEOUT_MIN", "0")
+    with db.immediate() as conn:
+        conn.execute("UPDATE questions SET created_at = '2026-01-01T00:00:00+00:00' WHERE id = ?", (q["id"],))
+    assert question_route.owner_fallback_pass() == 0  # off
