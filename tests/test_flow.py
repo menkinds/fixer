@@ -479,3 +479,16 @@ def test_home_script_closes_modal_on_escape(client, env):
     # Escape closes the modal and returns focus to the node that opened it.
     assert "shown = id; opener = node || opener;" in html
     assert "if (opener && document.contains(opener)) opener.focus();" in html
+
+
+def test_escalated_task_does_not_count_as_owner_question(client, env):
+    """The 용용이 답할 질문 number equals the open owner questions. A stuck escalated task adds nothing."""
+    c = db.connect()
+    for i in range(5):
+        c.execute("INSERT INTO tasks (id, lane, title, status, created_at, updated_at) VALUES (?, 'personal', ?, 'escalated',"
+                  " '2026-01-01T00:00:00+00:00', '2026-01-01T00:00:00+00:00')", (f"stuck{i}", f"t{i}"))
+    c.commit()
+    c.close()
+    d = client.get("/flow.json").json()
+    assert d["escalated"] == 0 and "you" not in d["glow"]
+    assert db.count_owner_questions(("open",)) == d["escalated"]
