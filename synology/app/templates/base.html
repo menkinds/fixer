@@ -127,8 +127,7 @@ main.wide{max-width:1040px}
 <body>
 {% block header %}<header>
   <a href="/" class="brand" aria-label="홈">FIXER</a>
-  <a href="/personal" class="{{ 'on' if lane == 'personal' }}" aria-label="개인" title="개인">{{ icon('user') }}</a>
-  <a href="/company" class="{{ 'on' if lane == 'company' }}" aria-label="회사" title="회사">{{ icon('building-2') }}</a>
+  <a href="/inbox" class="{{ 'on' if active == 'inbox' or lane in ('personal', 'company') }}" aria-label="인박스" title="인박스">{{ icon('inbox') }}</a>
   <a href="/questions" class="{{ 'on' if active == 'questions' }}" {% set qb = open_question_badge(lane) %}aria-label="질문함{% if qb %} (열린 질문 {{ qb }}){% endif %}" title="질문함">{{ icon('circle-help') }}{% if qb %}<span class="qbadge" data-qbadge>{{ qb }}</span>{% endif %}</a>
   <a href="/repos" class="{{ 'on' if active == 'repos' }}" aria-label="저장소 설정" title="저장소 설정">{{ icon('git-merge') }}</a>
   <a href="/usage" class="{{ 'on' if active == 'usage' }}" aria-label="추이" title="추이">{{ icon('chart-line') }}</a>

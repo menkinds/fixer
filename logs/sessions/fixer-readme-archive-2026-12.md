@@ -58,3 +58,55 @@
 - 확인: tests/test_paging.py 통과(101개 → 2쪽, 경계 100/101/200, 잘못된 쪽 값, 필터+쪽). 전체 pytest 315개 통과. 실제 브라우저 400px 렌더는 못 봄(CSS·HTML 문자열만 테스트). 새 env 없음, 재빌드 필요.
 - 남은 일: NAS 배포 후 400px/데스크톱 눈 확인. MCP `list_tasks`/`list_questions`와 `/api` 목록은 그대로(전부 반환) — 필요하면 따로 쪽 나누기.
 - 재현: `env -u PYTHONPATH python3 -m pytest -q -n 4`.
+
+## 2026-12-09에 옮김 (README_CLAUDE 200줄 제한)
+## 최신 작업 (에이전트 카드를 화면 가운데 모달로, 2026-12-07)
+- 한 일: 도표 에이전트 노드를 누르면 카드가 화면 정중앙 팝업(`#agent-modal` > `#agent-dialog`, `position:fixed`, flex 중앙)으로 뜸. 도표 위 인라인 패널(`#agent-panel`)은 없앴고 자리도 안 남김(모달은 도표 뒤 DOM, 숨김일 땐 `display:none`).
+- 닫기: X 버튼(Lucide `x`), 배경 클릭, Esc. 닫으면 눌렀던 노드로 포커스 복귀. 열려 있는 동안 `body{overflow:hidden}`로 뒤 스크롤 막음, 배경 어둡게(rgba .62), Tab은 X 버튼에 고정(간단한 포커스 가둠).
+- 크기: `width:min(420px, 100vw - 32px)`, `max-height:100dvh - 32px`, 넘치면 팝업 안에서 스크롤. `role="dialog" aria-modal="true"`, aria-label은 열 때 "<이름> 에이전트 카드"로 설정.
+- 카드 내용·폴링 갱신은 그대로(카드는 모달 안에 있고 하나만 보임). 같은 노드 다시 누르기로 닫는 동작은 없어짐(배경이 가려서 누를 수 없음). 18e90090(Esc 닫기) 포함.
+- 바뀐 파일: `synology/app/templates/{home,base}.html`, `tests/test_flow.py`.
+- 확인: 모달 마크업·인라인 패널 없음·스크립트 문자열 테스트 갱신. 실제 브라우저 400px/데스크톱 확인은 못 함(이 환경 크롬에 libglib 없음) → 배포 후 눈 확인 필요.
+- 재현: `env -u PYTHONPATH python3 -m pytest -q -n 4`.
+
+## 질문
+- 카드의 '레인 배지': 실제 에이전트 카드는 활성/대기 배지만 있고 개인/회사 배지는 stub 카드에만 있음. '내용 그대로' 요구에 따라 바꾸지 않음.
+
+---
+
+# 이전 기록
+## 질문
+none
+
+---
+# 이전 기록
+
+## 질문
+none
+
+## 최신 작업 (홈 에이전트 카드: Esc로 닫기, 2026-12-07)
+- 한 일: PR #48에서 빠진 "Escape로 카드 닫기"를 추가. 에이전트 카드(`#agent-panel`)가 보일 때 Esc를 누르면 `show("")`로 닫고, 카드를 연 노드가 아직 있으면 그 노드에 포커스를 돌려줌.
+- 바뀐 파일: `synology/app/templates/home.html`(스크립트 끝, `opener` 변수 + `document` keydown), `tests/test_flow.py`(테스트 1개).
+- 안 바뀐 것: 개인/회사 분리(회사 화면은 도표·카드 없음), 다른 동작.
+- 확인 방법: `env -u PYTHONPATH python3 -m pytest -q -n 4`. 새 테스트는 스크립트 문자열 검사(기존 테스트 방식).
+- 남은 일: 브라우저에서 직접 Esc 동작 확인 안 함.
+
+---
+# 이전 기록
+
+## 질문
+none
+
+---
+# 이전 기록
+
+## 질문
+none
+
+---
+# 이전 기록
+
+---
+
+(더 오래된 기록은 git 이력 참고: 줄 수 제한 200줄 때문에 이 병합에서 잘라냄)
+

@@ -1,16 +1,21 @@
 {% extends "base.html" %}
 {% from "_pager.html" import pager with context %}
-{% block title %}{{ LANE_LABEL[lane] }}{% endblock %}
+{% block title %}인박스{% endblock %}
 {% block main %}
-<h1>{{ icon(LANE_ICON[lane]) }} {{ LANE_LABEL[lane] }} · 인박스</h1>
+<h1>{{ icon('inbox') }} 인박스{% if lane %} · {{ LANE_LABEL[lane] }}{% endif %}</h1>
+<nav class="qtabs" aria-label="개인·회사" data-lane-select>
+<a href="/inbox{% if tab %}?p={{ tab }}{% endif %}"{% if not lane %} class="on" aria-current="page"{% endif %}>{{ icon('layers') }} 전체</a>
+{% for k in ('personal', 'company') %}<a href="/inbox?l={{ k }}{% if tab %}&amp;p={{ tab }}{% endif %}"{% if lane == k %} class="on" aria-current="page"{% endif %}>{{ icon(LANE_ICON[k]) }} {{ LANE_LABEL[k] }}</a>{% endfor %}
+</nav>
 {% if usage %}<p class="muted usage">{{ icon('gauge') }} 사용량 5시간 {{ usage.five_pct }}%{% if usage.five_reset %} (리셋 {{ usage.five_reset }}){% endif %} · 7일 {{ usage.seven_pct }}%{% if usage.seven_reset %} (리셋 {{ usage.seven_reset }}){% endif %}</p>{% endif %}
-<a class="btn" href="/{{ lane }}/new">{{ icon('plus') }} 새 작업</a>
-<nav class="tabs" aria-label="우선순위">{% for key, label in PRIORITY_TABS %}<a href="/{{ lane }}{% if key %}?p={{ key }}{% endif %}"{% if key == tab %} class="on" aria-current="page"{% endif %}>{{ label }}</a>{% endfor %}</nav>
+{% if lane %}<a class="btn" href="/{{ lane }}/new">{{ icon('plus') }} 새 작업</a>{% else %}<a class="btn" href="/personal/new">{{ icon('plus') }} 개인 새 작업</a> <a class="btn" href="/company/new">{{ icon('plus') }} 회사 새 작업</a>{% endif %}
+<nav class="tabs" aria-label="우선순위">{% for key, label in PRIORITY_TABS %}<a href="/inbox?{% if lane %}l={{ lane }}{% if key %}&amp;{% endif %}{% endif %}{% if key %}p={{ key }}{% endif %}"{% if key == tab %} class="on" aria-current="page"{% endif %}>{{ label }}</a>{% endfor %}</nav>
 {% for key, label, ic, items, opened, pg in groups %}{% if items or pg.total or key == 'inbox' %}
 <details class="sec" id="sec-{{ key }}"{% if opened %} open{% endif %}><summary>{{ icon(ic) }} {{ label }} ({{ pg.total }})</summary>
 {% for t in items %}
-<div class="card"><a href="/{{ lane }}/tasks/{{ t.id }}">
+<div class="card"><a href="/{{ t.lane }}/tasks/{{ t.id }}">
   {{ t.title }}
+  {% if not lane %}<span class="badge">{{ icon(LANE_ICON[t.lane]) }} {{ LANE_LABEL[t.lane] }}</span>{% endif %}
   <span class="badge s-{{ t.status }}">{{ STATUS_LABEL[t.status] }}</span>
   {% if dispatch_reason(t) %}<span class="muted">{{ dispatch_reason(t) }}</span>{% endif %}
   {% if t.repo %}<span class="badge">{{ t.repo }}{% if t.extra_repos %} +{{ t.extra_repos.split(',')|length }}{% endif %}</span>{% endif %}

@@ -18,6 +18,13 @@
 - Hermes 상태 화면 "키를 거부했습니다": Hermes `data/.env`에 `API_SERVER_KEY`를 넣고 FIXER `FIXER_HERMES_API_KEY`와 같게(주인 확인 대기).
 - 저장소 설정: 자동 병합은 fixer·parts만 켬(meeting-minutes·studios는 선택). CI는 이제 자동.
 
+## 최신 작업 (헤더 인박스 하나로 병합, 2026-12-09)
+- 한 일: 헤더의 개인·회사 아이콘 둘을 인박스 아이콘 하나(`/inbox`)로 합침. `/inbox`는 두 레인 작업을 함께 보여주고, 안의 탭(전체·개인·회사)으로 고름(`?l=personal|company`, 모르는 값은 전체). 전체 보기에서는 카드에 레인 배지를 달고 새 작업 버튼을 두 개(개인·회사) 둠.
+- 그대로 둔 것: `/personal`·`/company` 주소와 작업 상세 `/{lane}/tasks/…`(같은 화면을 렌더링, 옛 링크 호환). DB·API 형식 변경 없음. 흐름도의 개인/회사 제목 링크는 `/inbox?l=…`로 바꿈.
+- 바뀐 파일: `synology/app/{ui.py,db.py(page_tasks가 lane=None 허용),icons.py(layers),flowsvg.py,templates/{base,lane}.html}`, `tests/{test_inbox_merged.py(새),test_paging.py}`.
+- 결정(추정 해석): "병합"=목록 화면만 합침(작업의 lane 값은 유지). 헤더 질문 배지는 레인 화면에서만 레인별, `/inbox` 전체에서는 전체.
+- 확인: 아래 최종 보고. 미확인: 실제 브라우저.
+
 ## 최신 작업 (events.tags 마이그레이션 수정, 2026-12-09)
 - 원인(확인): PR #95가 schema.sql의 events에 `tags`를 넣었지만 `CREATE TABLE IF NOT EXISTS`는 기존 표를 바꾸지 않고, db.py `init_db`는 tasks·questions·owner_questions 컬럼만 보강했음. 기존 NAS DB는 `tags`가 없어 `events.record()`의 INSERT가 실패 → report_event가 500 "event could not be stored", ask_owner 텔레그램도 쓰기 뒤라 안 나감. 이전 README의 "시작 시 자동 추가"는 사실이 아니었음.
 - 수정: `init_db`가 events에 `tags`가 없으면 `ALTER TABLE events ADD COLUMN tags TEXT` 실행(여러 번 실행해도 안전, 기존 행 유지). 앱 시작 시 `app.py`가 init_db를 부름.
@@ -145,56 +152,6 @@
 - 지시에는 "작업 다시 실행"이 쉬운 일이지만 허용 도구 목록에 resend_task가 없어서, SOUL.md는 새 후속 작업(create_task, triage now)으로 하게 함. resend_task 허용이 필요하면 `HERMES_TOOLS`에 추가.
 
 ---
-
-## 최신 작업 (에이전트 카드를 화면 가운데 모달로, 2026-12-07)
-- 한 일: 도표 에이전트 노드를 누르면 카드가 화면 정중앙 팝업(`#agent-modal` > `#agent-dialog`, `position:fixed`, flex 중앙)으로 뜸. 도표 위 인라인 패널(`#agent-panel`)은 없앴고 자리도 안 남김(모달은 도표 뒤 DOM, 숨김일 땐 `display:none`).
-- 닫기: X 버튼(Lucide `x`), 배경 클릭, Esc. 닫으면 눌렀던 노드로 포커스 복귀. 열려 있는 동안 `body{overflow:hidden}`로 뒤 스크롤 막음, 배경 어둡게(rgba .62), Tab은 X 버튼에 고정(간단한 포커스 가둠).
-- 크기: `width:min(420px, 100vw - 32px)`, `max-height:100dvh - 32px`, 넘치면 팝업 안에서 스크롤. `role="dialog" aria-modal="true"`, aria-label은 열 때 "<이름> 에이전트 카드"로 설정.
-- 카드 내용·폴링 갱신은 그대로(카드는 모달 안에 있고 하나만 보임). 같은 노드 다시 누르기로 닫는 동작은 없어짐(배경이 가려서 누를 수 없음). 18e90090(Esc 닫기) 포함.
-- 바뀐 파일: `synology/app/templates/{home,base}.html`, `tests/test_flow.py`.
-- 확인: 모달 마크업·인라인 패널 없음·스크립트 문자열 테스트 갱신. 실제 브라우저 400px/데스크톱 확인은 못 함(이 환경 크롬에 libglib 없음) → 배포 후 눈 확인 필요.
-- 재현: `env -u PYTHONPATH python3 -m pytest -q -n 4`.
-
-## 질문
-- 카드의 '레인 배지': 실제 에이전트 카드는 활성/대기 배지만 있고 개인/회사 배지는 stub 카드에만 있음. '내용 그대로' 요구에 따라 바꾸지 않음.
-
----
-
-# 이전 기록
-## 질문
-none
-
----
-# 이전 기록
-
-## 질문
-none
-
-## 최신 작업 (홈 에이전트 카드: Esc로 닫기, 2026-12-07)
-- 한 일: PR #48에서 빠진 "Escape로 카드 닫기"를 추가. 에이전트 카드(`#agent-panel`)가 보일 때 Esc를 누르면 `show("")`로 닫고, 카드를 연 노드가 아직 있으면 그 노드에 포커스를 돌려줌.
-- 바뀐 파일: `synology/app/templates/home.html`(스크립트 끝, `opener` 변수 + `document` keydown), `tests/test_flow.py`(테스트 1개).
-- 안 바뀐 것: 개인/회사 분리(회사 화면은 도표·카드 없음), 다른 동작.
-- 확인 방법: `env -u PYTHONPATH python3 -m pytest -q -n 4`. 새 테스트는 스크립트 문자열 검사(기존 테스트 방식).
-- 남은 일: 브라우저에서 직접 Esc 동작 확인 안 함.
-
----
-# 이전 기록
-
-## 질문
-none
-
----
-# 이전 기록
-
-## 질문
-none
-
----
-# 이전 기록
-
----
-
-(더 오래된 기록은 git 이력 참고: 줄 수 제한 200줄 때문에 이 병합에서 잘라냄)
 
 ## 세션 기록
 

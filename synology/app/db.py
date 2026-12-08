@@ -441,15 +441,15 @@ def list_tasks(lane: str) -> list[dict]:
     return [_row(r) for r in rows]
 
 
-def page_tasks(lane: str, statuses: tuple[str, ...] | None, exclude: tuple[str, ...] = (), triage: str = "",
+def page_tasks(lane: str | None, statuses: tuple[str, ...] | None, exclude: tuple[str, ...] = (), triage: str = "",
                page=1) -> tuple[list[dict], dict]:
-    """One page of a lane list, newest first. `statuses` keeps only those; `exclude` drops those.
+    """One page of a lane list (lane None = both lanes), newest first. `statuses` keeps only those; `exclude` drops those.
     `triage` is "" (all), "none" (no triage), or a triage value. Return (rows, page info)."""
     from . import paging
 
-    if lane not in LANES:
+    if lane is not None and lane not in LANES:  # None = both lanes merged
         raise TaskError("lane must be personal or company", 400)
-    where, args = ["lane = ?"], [lane]
+    where, args = (["lane = ?"], [lane]) if lane else (["1 = 1"], [])
     if statuses is not None:
         where.append("status IN (%s)" % ",".join("?" * len(statuses)))
         args += list(statuses)

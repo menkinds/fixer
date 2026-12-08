@@ -85,7 +85,7 @@ def test_lane_section_101_tasks_two_pages_and_filter(client):
     f = client.get("/personal?p=now&page_inbox=5").text
     assert len(re.findall(r'class="card"><a href="/personal/tasks/', f)) == 50 and text_of(f) is None and "(50)" in f
     # tab links drop the page
-    assert 'href="/personal?p=now"' in p2
+    assert 'href="/inbox?l=personal&amp;p=now"' in p2
     assert len(re.findall(r'class="card"><a href="/personal/tasks/', client.get("/personal?page_inbox=zzz").text)) == 100
     # company lane is separate
     assert "T000" not in client.get("/company").text

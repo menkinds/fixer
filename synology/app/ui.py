@@ -305,10 +305,8 @@ def events_page(request: Request, task: str = "", tag: str = ""):
     return _page(request, "events.html", lane=None, active="events", days=days, task=task, tag=tag, pg=pg)
 
 
-@router.get("/{lane}", response_class=HTMLResponse)
-def lane_page(request: Request, lane: str, p: str = ""):
-    """Lane list. Each section is sliced in SQL, 100 per page. Section page: ?page_<key>=N. Priority tab `p` is a filter."""
-    _lane(lane)
+def _inbox_page(request: Request, lane: str | None, p: str):
+    """Shared list page. `lane` None = personal and company merged. Each section is sliced in SQL, 100 per page."""
     # Priority tab = triage value. "" is all, "none" is tasks without triage.
     if p not in PRIORITY_TABS_KEYS:
         p = ""
@@ -322,7 +320,21 @@ def lane_page(request: Request, lane: str, p: str = ""):
         items, info = db.page_tasks(lane, sts, excl or (), p, raw)
         pg = paging.build(request, pname, raw, info["total"])
         groups.append((key, label, ic, items, opened or raw is not None, pg))
-    return _page(request, "lane.html", lane=lane, groups=groups, tab=p, usage=_usage_view() if lane == "personal" else None)
+    return _page(request, "lane.html", lane=lane, active="inbox", groups=groups, tab=p,
+                 usage=_usage_view() if lane in (None, "personal") else None)
+
+
+@router.get("/inbox", response_class=HTMLResponse)
+def inbox_page(request: Request, l: str = "", p: str = ""):
+    """The one inbox. `l` picks personal or company. Empty = both lanes merged."""
+    return _inbox_page(request, l if l in db.LANES else None, p)
+
+
+@router.get("/{lane}", response_class=HTMLResponse)
+def lane_page(request: Request, lane: str, p: str = ""):
+    """Lane list (kept for old links). Same page as /inbox?l=<lane>."""
+    _lane(lane)
+    return _inbox_page(request, lane, p)
 
 
 @router.get("/{lane}/new", response_class=HTMLResponse)
