@@ -53,6 +53,7 @@ button.ok{background:var(--ok)}
 main>p>a{color:var(--brand);text-decoration:none;display:inline-flex;gap:6px;align-items:center}
 
 main.wide{max-width:1040px}
+html:has(body.noscroll),body.noscroll{overflow:hidden;height:100%;overscroll-behavior:none}body.noscroll main{height:100vh;height:100dvh;padding-bottom:14px;overflow:hidden}body.noscroll .flowsvg{max-height:calc(100dvh - 120px);width:auto;max-width:100%}
 .fx{--gl:rgba(120,110,230,.16);position:relative;border-radius:28px;padding:22px 18px 26px;margin:4px 0 18px;color:#eef0ff;
  background:radial-gradient(120% 120% at 100% 0%,#9b1fa8 0%,#4a1b86 28%,#1a1850 58%,#070a1c 100%);border:1px solid rgba(255,255,255,.08);overflow:hidden}
 .fx h1,.fx h2{color:#f4f2ff;text-transform:none;letter-spacing:0}
@@ -126,7 +127,7 @@ main.wide{max-width:1040px}
 <meta name="theme-color" content="#2F7DF6">
 <meta name="color-scheme" content="light dark">
 </head>
-<body>
+<body class="{% block bodyclass %}{% endblock %}">
 {% block header %}<header>
   <a href="/" class="brand" aria-label="홈">FIXER</a>
   <a href="/inbox" class="{{ 'on' if active == 'inbox' or lane in ('personal', 'company') }}" aria-label="인박스" title="인박스">{{ icon('inbox') }}</a>
