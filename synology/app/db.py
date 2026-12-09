@@ -1369,6 +1369,17 @@ def latest_agent_usage(agent: str) -> dict | None:
     return dict(r) if r else None
 
 
+def agent_usage_since(agent: str, cutoff: str) -> list[dict]:
+    """Self-reported usage rows of one agent since `cutoff` (ISO text), oldest first."""
+    conn = connect()
+    try:
+        rows = conn.execute("SELECT percent_used, recorded_at FROM agent_usage"
+                            " WHERE agent = ? AND recorded_at >= ? ORDER BY id", (agent, cutoff)).fetchall()
+    finally:
+        conn.close()
+    return [dict(r) for r in rows]
+
+
 # ---- 관련 기록: everything that points at one task (backlinks on the task page) ----------------
 
 OWNER_MARKS = ("(용용 답변)", "(용용이 닫음)")

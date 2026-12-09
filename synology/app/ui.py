@@ -268,8 +268,13 @@ def usage_page(request: Request, range: str = "7"):
 
     key = range if range in usage.RANGES else "7"
     pts = usage.series(usage.RANGES[key])
+    lucy_pts = usage.lucy_series(usage.RANGES[key])
+    times = [p["t"] for p in pts + lucy_pts]
+    span = (min(times), max(times)) if times else None
     return _page(request, "usage.html", lane=None, active="usage", range=key, ranges=list(usage.RANGES),
-                 n=len(pts), five_line=usage.chart_points(pts, "five"), seven_line=usage.chart_points(pts, "seven"),
+                 n=len(pts) + len(lucy_pts), five_line=usage.chart_points(pts, "five", span),
+                 seven_line=usage.chart_points(pts, "seven", span), lucy_line=usage.chart_points(lucy_pts, "lucy", span),
+                 lucy_n=len(lucy_pts),
                  peaks=usage.daily_peaks(pts), now=usage.view(usage.latest()), w=usage.CHART_W, h=usage.CHART_H,
                  lucy=db.latest_agent_usage("lucy"))
 

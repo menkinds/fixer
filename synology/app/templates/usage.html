@@ -20,9 +20,10 @@
     <line x1="0" y1="{{ h // 2 }}" x2="{{ w }}" y2="{{ h // 2 }}" stroke="var(--line)" stroke-dasharray="4 4"/>
     <line x1="0" y1="{{ h }}" x2="{{ w }}" y2="{{ h }}" stroke="var(--line)"/>
     {% if seven_line %}<polyline data-series="seven" points="{{ seven_line }}" fill="none" stroke="var(--brand)" stroke-width="2" vector-effect="non-scaling-stroke"/>{% endif %}
+    {% if lucy_line %}<polyline data-series="lucy" points="{{ lucy_line }}" fill="none" stroke="var(--lucy)" stroke-width="2" stroke-dasharray="6 3" vector-effect="non-scaling-stroke"/>{% endif %}
     {% if five_line %}<polyline data-series="five" points="{{ five_line }}" fill="none" stroke="var(--ok)" stroke-width="2" vector-effect="non-scaling-stroke"/>{% endif %}
   </svg>
-  <p class="muted">세로 0~100%. <span style="color:var(--brand)">━</span> 주간 <span style="color:var(--ok)">━</span> 5시간 · 표본 {{ n }}개</p>
+  <p class="muted">세로 0~100%. <span style="color:var(--brand)">━</span> 주간 <span style="color:var(--ok)">━</span> 5시간 <span style="color:var(--lucy)">╌</span> 루시(자기 보고, 표본 {{ lucy_n }}개) · 표본 {{ n }}개</p>
 </div>
 <h2>{{ icon('clock') }} 날짜별 최고치</h2>
 <table data-peaks>
@@ -31,5 +32,5 @@
 </table>
 {% endif %}
 {% if lucy %}<p class="muted">루시(자기 보고): {{ lucy.percent_used|round|int }}%{% if lucy.plan_note %} · {{ lucy.plan_note }}{% endif %} · {{ lucy.recorded_at|kst }}</p>{% endif %}
-<style>.range a{display:inline-block;padding:8px 14px;min-height:44px;box-sizing:border-box;border:1px solid var(--line);border-radius:12px;text-decoration:none;color:var(--brand);background:var(--surface)}.range a.on{background:var(--brand);color:#fff}table[data-peaks]{width:100%;border-collapse:collapse}table[data-peaks] td,table[data-peaks] th{padding:6px 8px;border-bottom:1px solid var(--line);text-align:left}</style>
+<style>:root{--lucy:#d9822b}@media(prefers-color-scheme:dark){:root{--lucy:#f0a050}}.range a{display:inline-block;padding:8px 14px;min-height:44px;box-sizing:border-box;border:1px solid var(--line);border-radius:12px;text-decoration:none;color:var(--brand);background:var(--surface)}.range a.on{background:var(--brand);color:#fff}table[data-peaks]{width:100%;border-collapse:collapse}table[data-peaks] td,table[data-peaks] th{padding:6px 8px;border-bottom:1px solid var(--line);text-align:left}</style>
 {% endblock %}

@@ -184,3 +184,24 @@ def test_chart_points_math():
     assert usage.chart_points(pts, "five") == "0,200 640,0"
     assert usage.chart_points(pts, "seven") == "640,100"
     assert usage.chart_points([], "five") == ""
+
+
+def test_usage_page_lucy_series(client, env, hook, on):
+    sent(client, env, hook, on)
+    assert "data-empty" in client.get("/usage").text
+    c = sqlite3.connect(env / "fixer.db")
+    for pct, ago in ((10.0, -3600 * 30), (40.0, -3600 * 5), (55.0, -3600), (99.0, -3600 * 24 * 20)):
+        c.execute("INSERT INTO agent_usage (agent, percent_used, recorded_at) VALUES ('lucy', ?, ?)",
+                  (pct, db.ts_after(ago)))
+    c.execute("INSERT INTO agent_usage (agent, percent_used, recorded_at) VALUES ('other', 77, ?)", (db.ts_after(-60),))
+    c.commit()
+    c.close()
+    r = client.get("/usage")
+    assert 'data-series="lucy"' in r.text and "data-empty" not in r.text
+    line = r.text.split('data-series="lucy" points="')[1].split('"')[0]
+    assert len(line.split()) == 3  # 20-day-old and other-agent rows left out
+    assert len(client.get("/usage?range=30").text.split('data-series="lucy" points="')[1].split('"')[0].split()) == 4
+
+
+def test_chart_points_shared_span():
+    assert usage.chart_points([{"t": 5, "lucy": 100}], "lucy", (0, 10)) == "320,0"
