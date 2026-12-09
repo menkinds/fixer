@@ -346,7 +346,7 @@ def test_home_html_structure(client, env):
         assert name in html
     assert 'data-lucide="bot"' in html and 'data-lucide="signpost"' in html
     assert "#4ff0b0" in html and "prefers-reduced-motion" in html and "radial-gradient" in html
-    assert "href=\"/personal\"" in html and "href=\"/company\"" in html
+    assert "href=\"/inbox?l=personal\"" in html and "href=\"/inbox?l=company\"" in html
 
 
 def test_header_brand_is_home_link_and_nav_is_icon_only(client, env):
@@ -354,7 +354,7 @@ def test_header_brand_is_home_link_and_nav_is_icon_only(client, env):
     head = re.search(r"<header>(.*?)</header>", html, re.S).group(1)
     assert re.search(r'<a href="/" class="brand"[^>]*>FIXER</a>', head)
     assert ">홈<" not in head
-    for href, name in (("/personal", "개인"), ("/company", "회사"), ("/questions", "질문함")):
+    for href, name in (("/inbox", "인박스"), ("/questions", "질문함")):
         a = re.search(r'<a href="%s"[^>]*>(.*?)</a>' % href, head, re.S)
         assert a and f'aria-label="{name}"' in a.group(0)
         assert "<svg" in a.group(1) and name not in re.sub(r"<[^>]+>", "", a.group(1))
@@ -367,7 +367,7 @@ def test_home_has_no_space_picker_but_keeps_agents_and_header_links(client, env)
     assert "에이전트" in html and 'id="agent-cards"' in html
     assert "<header>" not in html  # the home page has no header
     svg = _svg(html)
-    for href in ("/personal", "/company", "/questions", "/events", "/repos", "/usage", "/hermes"):
+    for href in ("/inbox?l=personal", "/inbox?l=company", "/questions", "/events", "/repos", "/usage", "/hermes"):
         assert f'<a href="{href}"' in svg  # each icon opens a header tab
 
 

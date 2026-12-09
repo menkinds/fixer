@@ -191,9 +191,9 @@ def _layout(state: dict, glow: set[str], subs: dict[str, str]) -> str:
     svg.tier_label(2, fy, fy + fh)
     # tier 3: 에이전트
     py = fy + fh + 22
-    pb, pm = _group(svg, py, "개인", "personal", personal, "/personal")
+    pb, pm = _group(svg, py, "개인", "personal", personal, "/inbox?l=personal")
     cy_ = pb + 14
-    cb, cm = _group(svg, cy_, "회사", "company", company, "/company")
+    cb, cm = _group(svg, cy_, "회사", "company", company, "/inbox?l=company")
     svg.edge(f"M{COLS[3] + 28},{ny} H{SPINE_R} V{cm} H{RX}")  # 타치코마 sends work to the agents
     svg.edge(f"M{SPINE_R},{pm} H{RX}", dot=False)
     svg.tier_label(3, py, cb)

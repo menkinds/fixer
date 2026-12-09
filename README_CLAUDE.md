@@ -38,10 +38,16 @@
 - 수정: `base.html`의 brand 규칙에 padding 7px 4px, 작은 radius, tap-highlight 투명, hover/active 배경 없음, focus-visible 윤곽선.
 - 바뀐 파일: `synology/app/templates/base.html`, `tests/test_header_brand.py`(새). 참고 이미지 없음 → 실제 렌더링 미확인.
 
-## 최신 작업 (헤더 아이콘 간격 줄이기, 2026-12-09)
-- 한 일: `base.html` CSS에서 헤더 항목 사이 gap 6px→0, 링크 좌우 padding 12px→8px. 간격이 약 24px→16px로 줄어듦.
-- 바뀐 파일: `synology/app/templates/base.html`, `README_CLAUDE.md`.
-- 미확인: 실제 브라우저 렌더링. 참고 이미지(563137.jpg)는 다운로드가 HTML(143바이트)이라 못 봄(위 "참고 이미지" 문제와 같음). 원하는 간격 값은 추정.
+## 최신 작업 (헤더 인박스 하나로 병합, 2026-12-09)
+- 한 일: 헤더의 개인·회사 아이콘 둘을 인박스 아이콘 하나(`/inbox`)로 합침. `/inbox`는 두 레인 작업을 함께 보여주고, 안의 탭(전체·개인·회사)으로 고름(`?l=personal|company`, 모르는 값은 전체). 전체 보기에서는 카드에 레인 배지를 달고 새 작업 버튼을 두 개(개인·회사) 둠.
+- 그대로 둔 것: `/personal`·`/company` 주소와 작업 상세 `/{lane}/tasks/…`(같은 화면을 렌더링, 옛 링크 호환). DB·API 형식 변경 없음. 흐름도의 개인/회사 제목 링크는 `/inbox?l=…`로 바꿈.
+- 바뀐 파일: `synology/app/{ui.py,db.py(page_tasks가 lane=None 허용),icons.py(layers),flowsvg.py,templates/{base,lane}.html}`, `tests/{test_inbox_merged.py(새),test_paging.py}`.
+- 결정(추정 해석): "병합"=목록 화면만 합침(작업의 lane 값은 유지). 헤더 질문 배지는 레인 화면에서만 레인별, `/inbox` 전체에서는 전체.
+- 확인: 아래 최종 보고. 미확인: 실제 브라우저.
+
+## 최신 작업 (PR #101 병합 충돌 해결, 2026-12-09)
+- 한 일: `origin/main`(#100 간격·#103 로고 포함)을 #101 브랜치에 병합. `base.html`은 자동 병합: 헤더에 `/inbox` 링크 하나만, 간격 gap 0·padding 7px 8px, brand 규칙 유지. 충돌은 README_CLAUDE.md와 보관 기록뿐: README는 main 내용 + 이 항목, 보관 기록은 main 것.
+- 결정: README 중복된 "헤더 아이콘 간격" 섹션 하나 제거.
 
 ## 최신 작업 (events.tags 마이그레이션 수정, 2026-12-09)
 - 원인(확인): PR #95가 schema.sql의 events에 `tags`를 넣었지만 `CREATE TABLE IF NOT EXISTS`는 기존 표를 바꾸지 않고, db.py `init_db`는 tasks·questions·owner_questions 컬럼만 보강했음. 기존 NAS DB는 `tags`가 없어 `events.record()`의 INSERT가 실패 → report_event가 500 "event could not be stored", ask_owner 텔레그램도 쓰기 뒤라 안 나감. 이전 README의 "시작 시 자동 추가"는 사실이 아니었음.
