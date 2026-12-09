@@ -21,7 +21,7 @@
 {% if task.created_at %}<p class="muted">{{ icon('clock') }} 작성 {{ task.created_at|kst }}{% if task.updated_at and task.updated_at != task.created_at %} · 수정 {{ task.updated_at|kst }}{% endif %}</p>{% endif %}
 {% if task.due %}<p>기한: {{ task.due|kst }}</p>{% endif %}
 {% if error %}<p class="err">{{ error }}</p>{% endif %}
-<form method="post" action="/{{ lane }}/tasks/{{ task.id }}">
+<form method="post" action="/{{ lane }}/tasks/{{ task.id }}" data-saving>
   <label for="title">제목</label>
   <input type="text" id="title" name="title" value="{{ task.title }}" required>
   <label for="body">메모</label>
@@ -41,7 +41,7 @@
   <input type="number" id="timeout_min" name="timeout_min" min="10" max="120" value="{{ task.timeout_min or '' }}" placeholder="45">
   <label for="base">기준 브랜치 (선택)</label>
   <input type="text" id="base" name="base" value="{{ task.base or '' }}" placeholder="main" autocomplete="off">
-  <button type="submit">{{ icon('save') }} 저장</button>
+  <button type="submit" aria-label="저장" title="저장">{{ icon('save') }}</button>
 </form>
 <details class="card" id="history"{% if request.query_params.get('rp') %} open{% endif %}>
   <summary>{{ icon('history') }} 변경 이력 ({{ rpg.total }})</summary>

@@ -7,7 +7,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 import pytest
 from fastapi.testclient import TestClient
 
-from app import tachikoma
+from app import db, tachikoma
 from app.app import create_app
 
 LUCY, LARA, MOTOKO = "fake-lucy-AAA111", "fake-lara-BBB222", "fake-motoko-CCC333"
@@ -397,9 +397,9 @@ def test_ui_brand_is_fixer(client):
 def test_ui_repo_on_held_task_not_sent(client, env, hook, monkeypatch):
     monkeypatch.setenv("FIXER_DISPATCH", "1")
     r = client.post("/personal/tasks", data={"title": "t", "triage": "later"}, follow_redirects=False)
-    r2 = client.post(r.headers["location"], data={"title": "t", "triage": "later", "repo": "menkinds/fixer"})
+    tid = [t for t in db.list_tasks("personal") if t["title"] == "t"][0]["id"]
+    r2 = client.post(f"/personal/tasks/{tid}", data={"title": "t", "triage": "later", "repo": "menkinds/fixer"})
     assert r2.status_code == 200
-    tid = r.headers["location"].rsplit("/", 1)[1]
     tachikoma.run_pass()
     assert hook.calls == []
     assert row(env, tid)["status"] == "held" and row(env, tid)["repo"] == "menkinds/fixer"

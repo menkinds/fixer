@@ -57,6 +57,7 @@ button,.btn{font:inherit;font-weight:600;display:inline-flex;gap:8px;align-items
 .repo-pick{border:1px solid var(--line);border-radius:12px;background:var(--surface);padding:10px 12px}.repo-pick>summary{cursor:pointer;display:flex;gap:8px;align-items:center}.repo-opts{max-height:260px;overflow:auto;margin-top:8px}label.check{display:flex;gap:8px;align-items:center;font-weight:400;margin:6px 0;cursor:pointer}.repo-pick+input{margin-top:8px}
 .drop{border:2px dashed var(--line);border-radius:12px;padding:12px;margin-top:14px}.drop.over{border-color:var(--brand)}.drop input{margin-top:8px}.drop-names{display:block;margin-top:6px}
 .thumbs{list-style:none;padding:0;display:flex;flex-wrap:wrap;gap:12px}.thumbs li{width:150px}.thumbs img{width:150px;height:110px;object-fit:cover;border-radius:10px;border:1px solid var(--line)}.thumbs .fname{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:.85em}.thumbs button.del{margin-top:6px;padding:6px 10px;background:var(--surface);color:var(--text);border:1px solid var(--line);box-shadow:none}
+.saving{position:fixed;inset:0;z-index:50;display:flex;gap:10px;align-items:center;justify-content:center;background:rgba(255,255,255,.8);font-weight:600;font-size:1.1rem}.saving[hidden]{display:none}.saving svg{animation:spin 1s linear infinite}@keyframes spin{to{transform:rotate(360deg)}}
 button:hover,.btn:hover{background:var(--brand-d)}
 button.ok{background:var(--ok)}
 main>p>a{color:var(--brand);text-decoration:none;display:inline-flex;gap:6px;align-items:center}
@@ -125,7 +126,7 @@ html:has(body.noscroll),body.noscroll{overflow:hidden;height:100%;overscroll-beh
 .flowsvg .sub text{fill:#fff;font-size:9px}
 .flowsvg .sub.off{display:none}
 @keyframes fxpulse{50%{opacity:.7}}
-@media(prefers-reduced-motion:reduce){*,*::before,*::after{transition-duration:.15s!important;scroll-behavior:auto!important}.card:hover,button:active,.btn:active{transform:none}.flowsvg .dot{display:none}.flowsvg .node.dispatch.on{animation:none}.gcard,.card{transition:none}}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{transition-duration:.15s!important;scroll-behavior:auto!important}.card:hover,button:active,.btn:active{transform:none}.flowsvg .dot{display:none}.saving svg{animation:none}.flowsvg .node.dispatch.on{animation:none}.gcard,.card{transition:none}}
 </style>
 <link rel="manifest" href="/static/manifest.webmanifest" crossorigin="use-credentials">
 <link rel="icon" type="image/png" sizes="192x192" href="/static/icons/icon-192.png">
@@ -147,8 +148,20 @@ html:has(body.noscroll),body.noscroll{overflow:hidden;height:100%;overscroll-beh
   <a href="/events" class="{{ 'on' if active == 'events' }}" aria-label="문서함" title="문서함">{{ icon('scroll-text') }}</a>
 </header>{% endblock %}
 <main class="{% block mainclass %}{% endblock %}">{% block main %}{% endblock %}</main>
+<div class="saving" id="saving" role="status" aria-live="polite" hidden>{{ icon('loader-circle') }} <span>저장 중…</span></div>
 <script>
 if (navigator.serviceWorker && window.isSecureContext) navigator.serviceWorker.register("/sw.js").catch(() => {});
+(function () {
+  var ov = document.getElementById('saving');
+  Array.prototype.forEach.call(document.querySelectorAll('form[data-saving]'), function (f) {
+    f.addEventListener('submit', function () {
+      if (f.dataset.busy) return;
+      f.dataset.busy = '1';
+      ov.hidden = false;
+      Array.prototype.forEach.call(f.querySelectorAll('button'), function (b) { b.disabled = true; });
+    });
+  });
+})();
 (function () {
   var pick = document.querySelector('[data-repo-pick]');
   if (!pick) return;
