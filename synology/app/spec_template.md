@@ -37,10 +37,10 @@ Before you report:
 
 ## Save before you finish (required, every job)
 Do this as the last step, after the checks pass or after you stop.
-1. Update `README_CLAUDE.md` at the repo root. Use the /save skill format. If the file does not exist, create it.
-2. Record what you did in this job, the current state, decisions, next steps, and how to reproduce problems.
+1. Write the record of this job in a new file `logs/sessions/<repo name>-<YYYY-MM-DD>-runner-<branch suffix>.md`. The branch suffix is the current branch name after `claude/`. Write what you did, decisions, checks, next steps, and how to reproduce problems.
+2. In `README_CLAUDE.md` at the repo root, add one line at the top of `## 현재 상태` for this job, with a link `[[<that file name without .md>]]`. Update `## 다음에 할 일` if needed. Do not add a new `## ` section. Do not copy the `## 질문` section into this file. If the file does not exist, create it in the /save skill format.
 3. Write only facts from this job. Mark guesses as "추정" or "미확인".
-4. Keep it under 200 lines.
+4. Never delete or shorten old records. If `README_CLAUDE.md` is over 200 lines, move the oldest `## 현재 상태` lines word for word to `logs/sessions/<repo name>-readme-archive-<YYYY-MM>.md` and leave one link line.
 5. Commit it in the same branch and PR as the work. Do not open a separate PR.
 6. Do this also when the job fails or you cannot reproduce the problem.
 
