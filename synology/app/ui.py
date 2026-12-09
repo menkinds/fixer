@@ -44,8 +44,9 @@ SECTIONS = [
     ("answer", "답변 대기", "circle-help", ("needs_answer",), True),
     ("ready", "준비·승인", "list-checks", ("prep", "approved"), True),
     ("active", "진행 중", "play", ("queued", "running"), True),
+    ("trouble", "상위 전달·실패", "triangle-alert", ("escalated", "failed"), True),
     ("held", "보류", "pause", ("held",), False),
-    ("finished", "완료·종료", "check", ("done", "failed", "escalated", "closed"), False),
+    ("finished", "완료·종료", "check", ("done", "closed"), False),
     ("archived", "보관", "archive", ("archived",), False),
 ]
 
