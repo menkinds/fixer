@@ -2,12 +2,13 @@
 <html lang="ko">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <title>{% block title %}FIXER{% endblock %}{% if self.title() != "FIXER" %} · FIXER{% endif %}</title>
 <style>
 :root{--bg:#f4f5f9;--surface:#fff;--text:#161a23;--muted:#6b7385;--line:#e3e6ee;--brand:#2f7df6;--brand-d:#1f63d1;--ok:#1f9d63;--hdr:#141b2d;--shadow:0 1px 2px rgba(20,27,45,.06),0 4px 14px rgba(20,27,45,.06)}
 @media(prefers-color-scheme:dark){:root{--bg:#0e121b;--surface:#171d2b;--text:#e8ebf3;--muted:#98a1b5;--line:#262e42;--brand:#5b9bff;--brand-d:#4285f0;--ok:#35c283;--hdr:#0a0e16;--shadow:0 1px 2px rgba(0,0,0,.4)}}
 *{box-sizing:border-box}
+html,body{touch-action:pan-x pan-y;-webkit-text-size-adjust:100%}
 body{margin:0;font:16px/1.55 system-ui,-apple-system,"Noto Sans KR",sans-serif;background:var(--bg);color:var(--text);-webkit-font-smoothing:antialiased}
 header{position:sticky;top:0;z-index:5;background:var(--hdr);color:#fff;padding:10px 14px;display:flex;gap:0;align-items:center;flex-wrap:wrap}
 header a{color:#c9d1e6;text-decoration:none;display:inline-flex;gap:6px;align-items:center;padding:7px 8px;border-radius:99px;font-size:.92rem;transition:background .15s}
