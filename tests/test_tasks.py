@@ -315,3 +315,10 @@ def test_ui_new_same_repo_twice_is_one_task(client):
     r = client.post("/personal/tasks", data={"title": "x", "repo": ["menkinds/fixer", "menkinds/fixer"]}, follow_redirects=False)
     assert r.status_code == 303 and r.headers["location"].startswith("/personal/tasks/")
     assert len(db.list_tasks("personal")) == before + 1
+
+
+def test_viewport_blocks_zoom(client):
+    page = client.get("/").text
+    assert "user-scalable=no" in page
+    assert "maximum-scale=1" in page
+    assert "touch-action:pan-x pan-y" in page

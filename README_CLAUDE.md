@@ -45,10 +45,6 @@
 - 결정(추정 해석): "병합"=목록 화면만 합침(작업의 lane 값은 유지). 헤더 질문 배지는 레인 화면에서만 레인별, `/inbox` 전체에서는 전체.
 - 확인: 아래 최종 보고. 미확인: 실제 브라우저.
 
-## 최신 작업 (PR #101 병합 충돌 해결, 2026-12-09)
-- 한 일: `origin/main`(#100 간격·#103 로고 포함)을 #101 브랜치에 병합. `base.html`은 자동 병합: 헤더에 `/inbox` 링크 하나만, 간격 gap 0·padding 7px 8px, brand 규칙 유지. 충돌은 README_CLAUDE.md와 보관 기록뿐: README는 main 내용 + 이 항목, 보관 기록은 main 것.
-- 결정: README 중복된 "헤더 아이콘 간격" 섹션 하나 제거.
-
 ## 최신 작업 (events.tags 마이그레이션 수정, 2026-12-09)
 - 원인(확인): PR #95가 schema.sql의 events에 `tags`를 넣었지만 `CREATE TABLE IF NOT EXISTS`는 기존 표를 바꾸지 않고, db.py `init_db`는 tasks·questions·owner_questions 컬럼만 보강했음. 기존 NAS DB는 `tags`가 없어 `events.record()`의 INSERT가 실패 → report_event가 500 "event could not be stored", ask_owner 텔레그램도 쓰기 뒤라 안 나감. 이전 README의 "시작 시 자동 추가"는 사실이 아니었음.
 - 수정: `init_db`가 events에 `tags`가 없으면 `ALTER TABLE events ADD COLUMN tags TEXT` 실행(여러 번 실행해도 안전, 기존 행 유지). 앱 시작 시 `app.py`가 init_db를 부름.
@@ -193,3 +189,8 @@
 - 바뀐 파일: `synology/app/templates/{base,home}.html`, `tests/test_home_noscroll.py`(새), `README_CLAUDE.md`.
 - 확인: 새 테스트와 헤더·인박스 테스트 통과. 전체 pytest는 느려서 마지막 결과는 최종 보고 참고.
 - 미확인: 실제 브라우저 렌더링. 작은 화면에서 에이전트 카드 모달은 자체 스크롤(overflow-y:auto)이라 영향 없을 것으로 추정.
+
+## 최신 작업 (폰 확대·축소 막기, 2026-12-09)
+- 한 일: `base.html`·`oauth.py` viewport에 maximum-scale=1, user-scalable=no 추가. `base.html` CSS에 `touch-action:pan-x pan-y`(핀치·더블탭 확대 방지).
+- 테스트: tests/test_tasks.py `test_viewport_blocks_zoom`.
+- 미확인: 실제 폰. iOS Safari는 user-scalable=no를 무시하므로 touch-action이 막는지 확인 필요(추정).

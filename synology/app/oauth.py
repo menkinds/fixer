@@ -160,7 +160,7 @@ def _oauth_error(error: str, description: str = "", status: int = 400) -> JSONRe
 def _page(body: str, status: int = 200) -> HTMLResponse:
     doc = (
         '<!doctype html><html lang="ko"><head><meta charset="utf-8">'
-        '<meta name="viewport" content="width=device-width,initial-scale=1">'
+        '<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">'
         f"<title>FIXER</title><style>{CSS}</style></head><body>{body}</body></html>"
     )
     return HTMLResponse(doc, status_code=status, headers={"Cache-Control": "no-store", "Content-Security-Policy": CSP})
