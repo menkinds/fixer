@@ -265,6 +265,9 @@ def run_pass() -> int:
                     continue
                 if task["repo"] and free <= 0:
                     continue
+                if automerge.drop_stale_conflict(task):  # its PR landed or closed while it waited
+                    touched += 1
+                    continue
                 wait = automerge.repo_blocker(task)  # one job per repo at a time
                 if wait:
                     db.set_dispatch(task["id"], "waiting_repo", wait)
