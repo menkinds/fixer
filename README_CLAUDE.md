@@ -38,6 +38,11 @@
 - 수정: `base.html`의 brand 규칙에 padding 7px 4px, 작은 radius, tap-highlight 투명, hover/active 배경 없음, focus-visible 윤곽선.
 - 바뀐 파일: `synology/app/templates/base.html`, `tests/test_header_brand.py`(새). 참고 이미지 없음 → 실제 렌더링 미확인.
 
+## 최신 작업 (헤더 아이콘 간격 줄이기, 2026-12-09)
+- 한 일: `base.html` CSS에서 헤더 항목 사이 gap 6px→0, 링크 좌우 padding 12px→8px. 간격이 약 24px→16px로 줄어듦.
+- 바뀐 파일: `synology/app/templates/base.html`, `README_CLAUDE.md`.
+- 미확인: 실제 브라우저 렌더링. 참고 이미지(563137.jpg)는 다운로드가 HTML(143바이트)이라 못 봄(위 "참고 이미지" 문제와 같음). 원하는 간격 값은 추정.
+
 ## 최신 작업 (events.tags 마이그레이션 수정, 2026-12-09)
 - 원인(확인): PR #95가 schema.sql의 events에 `tags`를 넣었지만 `CREATE TABLE IF NOT EXISTS`는 기존 표를 바꾸지 않고, db.py `init_db`는 tasks·questions·owner_questions 컬럼만 보강했음. 기존 NAS DB는 `tags`가 없어 `events.record()`의 INSERT가 실패 → report_event가 500 "event could not be stored", ask_owner 텔레그램도 쓰기 뒤라 안 나감. 이전 README의 "시작 시 자동 추가"는 사실이 아니었음.
 - 수정: `init_db`가 events에 `tags`가 없으면 `ALTER TABLE events ADD COLUMN tags TEXT` 실행(여러 번 실행해도 안전, 기존 행 유지). 앱 시작 시 `app.py`가 init_db를 부름.
