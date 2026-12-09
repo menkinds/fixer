@@ -150,20 +150,6 @@
 
 ---
 # 이전 기록
-## 최신 작업 (Hermes 1차 담당 역할 + 배포 키트, 2026-12-07)
-- 한 일: FIXER에 `hermes` 역할 추가. 문서 기준 Hermes **v0.23.6**(2026-12-01).
-  - 토큰 `FIXER_HERMES_TOKEN`(루시와 별개). 레인은 personal만(회사 작업은 안 보임). `/api/`에서는 403, `/mcp`만 됨(`auth.py` `MCP_ONLY`).
-  - 서버 허용 목록 `mcp.HERMES_TOOLS`: list_tasks, get_task, create_task(triage 항상 now, personal), list_questions(to=lucy만), answer_question(action=close만, 답 앞에 "(Hermes) "), report_event(kind: ci/question_answered/routine_failed/other, actor hermes), escalate_to_lucy(새). 나머지는 모두 403. tools/list도 이 목록만 보임. `call_tool(..., role)`, `handle(..., role)`, `mcp_caller`는 (lanes, scope, role) 3개 반환.
-  - `escalate_to_lucy`: `questions.route_to='lucy'`로 바꾸고 기존 루시 웹훅(question_asked) 발사. 두 번째 호출 409.
-  - 질문 라우팅: `FIXER_QUESTION_ROUTE=hermes` + Hermes 웹훅 URL·시크릿 둘 다 있을 때 personal 질문의 question_asked를 Hermes에 먼저 보냄(`question_route.py`). Hermes가 실패하면 바로 루시로. `FIXER_HERMES_TIMEOUT_MIN`(기본 10)분 안에 답·올림이 없으면 `fallback_pass()`가 루시로 보냄(스케줄러 틱 + 60초 별도 스레드). company 질문과 job_ended는 그대로 루시만.
-  - Hermes 웹훅 서명: Hermes 문서의 `generic` 방식(X-Webhook-Timestamp + X-Webhook-Signature-V2 = HMAC-SHA256 hex of `<ts>.<body>`). Bearer 헤더는 Hermes가 안 받는다고 문서에 있음.
-  - DB: `questions.route_to`, `questions.hermes_sent_at` 열(기존 DB는 init_db가 ALTER).
-  - 새 env: FIXER_HERMES_TOKEN, FIXER_HERMES_WEBHOOK_URL, FIXER_HERMES_WEBHOOK_SECRET, FIXER_QUESTION_ROUTE, FIXER_HERMES_TIMEOUT_MIN (`synology/.env.example`에 추가).
-  - 배포 키트 `deploy/hermes/`: docker-compose.yml, .env.example, config.yaml(모델·MCP·웹훅 route·내장 도구 끔), SOUL.md(한국어 페르소나), README.md.
-- 바뀐 파일: `synology/app/{auth,config,db,mcp,scheduler,schema.sql}`, `synology/app/question_route.py`(새), `synology/.env.example`, `deploy/hermes/*`(새), `tests/test_hermes.py`(새).
-- 확인: `tests/test_hermes.py` 22개(허용/차단 호출, 서명, 10분 폴백, 키트 규칙) 통과. 전체 pytest 364개 통과(`-n 4`, 약 7분, 키트 규칙 테스트 추가 전 실행; 그 테스트 1개는 따로 통과).
-- 남은 일(사람): 실제 Hermes 컨테이너로 연결 확인 안 함(이 환경에서 못 돌림). 아래 질문 참고.
-
 ## 질문
 - Hermes 문서에 `agent.disabled_toolsets` 키와 도구 이름(terminal, file, browser, web, search, vision, cronjob, delegation)은 있으나 "terminal을 끌 수 있다"는 확정 문장은 없음. 처음 띄운 뒤 `hermes tools`로 꺼졌는지 확인 필요.
 - config.yaml·SOUL.md를 `:ro`로 마운트함. Hermes가 시작 때 config를 쓰려 하면 실패할 수 있음(README에 해결법).
@@ -197,3 +183,10 @@
 - 한 일: `base.html`·`oauth.py` viewport에 maximum-scale=1, user-scalable=no 추가. `base.html` CSS에 `touch-action:pan-x pan-y`(핀치·더블탭 확대 방지).
 - 테스트: tests/test_tasks.py `test_viewport_blocks_zoom`.
 - 미확인: 실제 폰. iOS Safari는 user-scalable=no를 무시하므로 touch-action이 막는지 확인 필요(추정).
+
+## 최신 작업 (폰 화면 흔들림·속도, 2026-12-09)
+- 증상: 확대는 막혔지만 폰에서 화면이 옆으로 이상하게 움직임. 원인(추정, 실기기 미확인): `touch-action:pan-x pan-y`가 가로 끌기를 허용.
+- 수정: `base.html`에서 `touch-action:pan-y` + `overscroll-behavior-x:none`. `overflow-x:hidden`은 hallmark 테스트 규칙 때문에 쓰지 않음.
+- 속도: `app.py`에 GZipMiddleware(1KB 이상). 메인 흐름도 15초 폴링은 탭이 숨겨지면 건너뜀(`home.html`).
+- 바뀐 파일: `base.html`, `home.html`, `app.py`, `tests/test_tasks.py`.
+- 확인: tests/test_tasks·hallmark·header_brand 34개 통과. 전체 pytest는 10분 안에 안 끝나 일부만 돌림. 실기기 미확인.

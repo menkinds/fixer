@@ -5,6 +5,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -40,6 +41,8 @@ def create_app() -> FastAPI:
     app = FastAPI(
         title="fixer", version=__version__, docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan
     )
+
+    app.add_middleware(GZipMiddleware, minimum_size=1024)
 
     @app.get("/health")
     def health() -> dict[str, str]:
