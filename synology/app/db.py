@@ -1367,3 +1367,49 @@ def latest_agent_usage(agent: str) -> dict | None:
     finally:
         conn.close()
     return dict(r) if r else None
+
+
+# ---- 관련 기록: everything that points at one task (backlinks on the task page) ----------------
+
+OWNER_MARKS = ("(용용 답변)", "(용용이 닫음)")
+LINK_LIMIT = 50
+
+
+def _who_answered(q: dict) -> str:
+    """hermes | lucy | owner for an answered or escalated question."""
+    if (q.get("answer") or "").startswith(OWNER_MARKS):
+        return "owner"
+    if q["status"] == "answered" and (q.get("route_to") or "") == "hermes":
+        return "hermes"  # Hermes or its free-LLM fallback closed it before Lucy saw it
+    return "lucy"
+
+
+def task_links(task_id: str) -> dict:
+    """Records about one task, newest first: work events, questions by who answered them, owner questions.
+    Keys: events, hermes, lucy, owner, open (questions nobody answered yet)."""
+    conn = connect()
+    try:
+        evs = [dict(r) for r in conn.execute(
+            "SELECT id, kind, result, actor, note, pr, created_at FROM events WHERE task_id = ? ORDER BY id DESC LIMIT ?",
+            (task_id, LINK_LIMIT))]
+        qs = [dict(r) for r in conn.execute(
+            "SELECT id, text, agent, status, answer, answered_at, route_to, created_at FROM questions"
+            " WHERE task_id = ? ORDER BY created_at DESC LIMIT ?", (task_id, LINK_LIMIT))]
+        oqs = [dict(r) for r in conn.execute(
+            "SELECT id, title, status, answer, answered_at, created_at FROM owner_questions"
+            " WHERE task_id = ? OR source_task_id = ? ORDER BY created_at DESC LIMIT ?", (task_id, task_id, LINK_LIMIT))]
+    finally:
+        conn.close()
+    out: dict[str, list] = {"events": evs, "hermes": [], "lucy": [], "owner": [], "open": []}
+    for q in qs:
+        if q["status"] == "open":
+            q["holder"] = "hermes" if (q.get("route_to") or "") == "hermes" else "lucy"
+            out["open"].append(q)
+        else:
+            out[_who_answered(q)].append({**q, "title": q["text"]})
+    for q in oqs:
+        if q["status"] == "open":
+            out["open"].append({**q, "text": q["title"], "holder": "owner"})
+        else:
+            out["owner"].append(q)
+    return out
