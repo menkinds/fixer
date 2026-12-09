@@ -22,6 +22,12 @@
 - Hermes 상태 화면 "키를 거부했습니다": Hermes `data/.env`에 `API_SERVER_KEY`를 넣고 FIXER `FIXER_HERMES_API_KEY`와 같게(주인 확인 대기).
 - 저장소 설정: 자동 병합은 fixer·parts만 켬(meeting-minutes·studios는 선택). CI는 이제 자동.
 
+## 최신 작업 (hallmark 디자인 적용, 2026-12-09)
+- 조사(확인): hallmark = Nutlope/hallmark, AI 코딩 도구용 디자인 스킬(규칙 모음). 저장소에는 hallmark 언급이 없었음.
+- 적용(`base.html` CSS만): 전역 `:focus-visible` 링(2px, 오프셋 2px), 버튼 `:active`·`:disabled` 상태, 제목 `overflow-wrap:anywhere`, 헤더·탭·페이저 링크 한 줄(nowrap), `prefers-reduced-motion`에서 전환 0.15s로 줄이고 카드·버튼 이동 제거. 입력칸은 기존 테두리 포커스 유지.
+- 적용 안 함: OKLCH 토큰 전환, 폰트 교체, `overflow-x:clip`(메인 화면 noscroll 규칙과 충돌 우려), 색 대비 전체 감사. 추정: 필요하면 다음 작업.
+- 바뀐 파일: `synology/app/templates/base.html`, `tests/test_hallmark_design.py`(새). 미확인: 실제 브라우저 렌더링.
+
 ## 최신 작업 (사용량 추이에 루시 추가, 2026-12-09)
 - 한 일: `/usage` 그래프에 루시(자기 보고, agent_usage 표)를 점선(주황, `data-series="lucy"`)으로 추가. 세 선이 같은 시간축(`chart_points(..., span)`)을 씀. 표본이 루시만 있어도 그래프가 뜸.
 - 바뀐 파일: `synology/app/{db.py(agent_usage_since),usage.py(lucy_series),ui.py,templates/usage.html}`, `tests/test_usage.py`.

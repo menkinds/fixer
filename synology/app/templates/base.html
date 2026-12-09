@@ -8,6 +8,14 @@
 :root{--bg:#f4f5f9;--surface:#fff;--text:#161a23;--muted:#6b7385;--line:#e3e6ee;--brand:#2f7df6;--brand-d:#1f63d1;--ok:#1f9d63;--hdr:#141b2d;--shadow:0 1px 2px rgba(20,27,45,.06),0 4px 14px rgba(20,27,45,.06)}
 @media(prefers-color-scheme:dark){:root{--bg:#0e121b;--surface:#171d2b;--text:#e8ebf3;--muted:#98a1b5;--line:#262e42;--brand:#5b9bff;--brand-d:#4285f0;--ok:#35c283;--hdr:#0a0e16;--shadow:0 1px 2px rgba(0,0,0,.4)}}
 *{box-sizing:border-box}
+:root{--ease-out:cubic-bezier(.2,.7,.2,1);--focus:var(--brand)}
+/* hallmark: 모든 조작 요소에 같은 포커스 링(즉시 표시, 대비 3:1 이상), 눌림·비활성 상태 */
+:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+input:focus-visible,textarea:focus-visible,select:focus-visible{outline:0}
+button:active,.btn:active{transform:translateY(1px)}
+button:disabled,.btn[aria-disabled=true]{opacity:.55;cursor:not-allowed;box-shadow:none}
+h1,h2{overflow-wrap:anywhere;min-width:0}
+header a,.tabs a,.qtabs a,.pg-btn{white-space:nowrap}
 html,body{touch-action:pan-x pan-y;-webkit-text-size-adjust:100%}
 body{margin:0;font:16px/1.55 system-ui,-apple-system,"Noto Sans KR",sans-serif;background:var(--bg);color:var(--text);-webkit-font-smoothing:antialiased}
 header{position:sticky;top:0;z-index:5;background:var(--hdr);color:#fff;padding:10px 14px;display:flex;gap:0;align-items:center;flex-wrap:wrap}
@@ -117,7 +125,7 @@ html:has(body.noscroll),body.noscroll{overflow:hidden;height:100%;overscroll-beh
 .flowsvg .sub text{fill:#fff;font-size:9px}
 .flowsvg .sub.off{display:none}
 @keyframes fxpulse{50%{opacity:.7}}
-@media(prefers-reduced-motion:reduce){.flowsvg .dot{display:none}.flowsvg .node.dispatch.on{animation:none}.gcard,.card{transition:none}}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{transition-duration:.15s!important;scroll-behavior:auto!important}.card:hover,button:active,.btn:active{transform:none}.flowsvg .dot{display:none}.flowsvg .node.dispatch.on{animation:none}.gcard,.card{transition:none}}
 </style>
 <link rel="manifest" href="/static/manifest.webmanifest" crossorigin="use-credentials">
 <link rel="icon" type="image/png" sizes="192x192" href="/static/icons/icon-192.png">
