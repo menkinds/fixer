@@ -111,6 +111,7 @@
       (d.scheduler_tick_text ? " · 스케줄러 " + d.scheduler_tick_text : "");
   }
   function poll() {
+    if (document.hidden) return;
     fetch("/flow.json", {cache: "no-store"}).then(function (r) { return r.ok ? r.json() : null; })
       .then(function (d) { if (d) apply(d); }).catch(function () {});
   }

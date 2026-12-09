@@ -321,4 +321,11 @@ def test_viewport_blocks_zoom(client):
     page = client.get("/").text
     assert "user-scalable=no" in page
     assert "maximum-scale=1" in page
-    assert "touch-action:pan-x pan-y" in page
+    assert "touch-action:pan-y" in page
+    assert "overscroll-behavior-x:none" in page
+
+
+def test_gzip_and_hidden_tab_poll(client):
+    r = client.get("/", headers={"Accept-Encoding": "gzip"})
+    assert r.headers.get("content-encoding") == "gzip"
+    assert "if (document.hidden) return;" in client.get("/").text

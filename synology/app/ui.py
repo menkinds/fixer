@@ -14,9 +14,11 @@ from fastapi.templating import Jinja2Templates
 from . import attachments, automerge, db, events, flow, flowsvg, lucy_webhook, paging, repo_pick, tachikoma
 from .config import load_settings
 from .icons import icon
+from .logging_setup import get_logger
 
 templates = Jinja2Templates(directory=str(Path(__file__).with_name("templates")))
 templates.env.globals["icon"] = icon
+log = get_logger("fixer.ui")
 
 
 def kst(ts: str | None) -> str:
@@ -80,6 +82,19 @@ def dispatch_reason(task: dict) -> str:
 
 
 templates.env.globals.update(dispatch_reason=dispatch_reason)
+
+WAIT_STAGE = {"running": "실행 중", "ci_wait": "PR CI 기다리는 중", "deploy_wait": "배포 기다리는 중",
+              "mainci_wait": "병합 뒤 main CI 기다리는 중", "review": "PR 확인 기다리는 중(루시·주인)"}
+
+
+def minutes_left(until: str) -> int:
+    t = db.parse_ts(until)
+    if t is None:
+        return 0
+    return max(0, int((t - db.parse_ts(db._now())).total_seconds() // 60))  # type: ignore[operator]
+
+
+templates.env.globals.update(WAIT_STAGE=WAIT_STAGE, minutes_left=minutes_left)
 
 
 def open_question_badge(lane: str | None) -> str:
@@ -148,6 +163,8 @@ def _task_page(request: Request, lane: str, task: dict, error, status_code: int 
     rpg = paging.build(request, "rp", rp, info["total"])
     return _page(request, "task.html", status_code, lane=lane, task=task, error=error, repos=repo_choices(lane),
                  pipeline=automerge.get_row(task["id"]),
+                 wait=automerge.repo_wait(task) if task.get("dispatch_status") == "waiting_repo" else None,
+                 now_utc=db._now(),
                  can_approve_merge=automerge.can_approve(task, automerge.get_row(task["id"])), revisions=revs, rpg=rpg,
                  files=attachments.list_for_task(task["id"]), max_count=attachments.max_count(),
                  links=db.task_links(task["id"]))
@@ -485,6 +502,18 @@ def change_status(request: Request, lane: str, task_id: str, status: str = Form(
                   note=f"{_CLOSE_NOTE[status]}: {before} -> {new['status']} · {new['title']}", notify=False)
     tachikoma.kick()
     return RedirectResponse(f"/{lane}", status_code=303)
+
+
+@router.post("/{lane}/tasks/{task_id}/recheck")
+def recheck(request: Request, lane: str, task_id: str):
+    """Owner asks to check the repo lock now instead of waiting for the next tick. It never skips the lock."""
+    _lane(lane)
+    task = _task(lane, task_id)
+    try:
+        automerge.recheck(task)
+    except Exception as e:  # noqa: BLE001 - show the page again; the tick loop keeps trying
+        log.warning("recheck failed: %s", type(e).__name__)
+    return RedirectResponse(f"/{lane}/tasks/{task_id}", status_code=303)
 
 
 @router.post("/{lane}/tasks/{task_id}/resend")
