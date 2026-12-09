@@ -538,3 +538,39 @@ def test_multi_repo_approve_merges_nothing_when_one_pr_is_bad(client, fake, monk
     tid, _ = multi_task(client, fake, {"mergeable_state": "dirty"})
     ok, msg = automerge.approve_merge(tid)
     assert not ok and "menkinds/nas-runner#111" in msg and "충돌" in msg and fake.merged == []
+
+
+def test_waiting_task_page_shows_blocker_deadline_and_recheck(client, env, hook, monkeypatch, fake):  # noqa: F811
+    monkeypatch.setenv("FIXER_DISPATCH", "1")
+    monkeypatch.setenv("FIXER_MAX_CONCURRENT", "3")
+    a = make(client, repo="menkinds/fixer")
+    b = make(client, repo="menkinds/fixer")
+    tachikoma.run_pass()
+    first, waiting = (a, b) if row(env, a)["status"] == "running" else (b, a)
+    wait = automerge.repo_wait(db.get_task(waiting))
+    assert wait["task_id"] == first and wait["stage"] == "running" and wait["until"]
+    html = client.get(f"/personal/tasks/{waiting}").text
+    assert f"/personal/tasks/{first}" in html and "늦어도" in html and "분 남음" in html
+    assert f'action="/personal/tasks/{waiting}/recheck"' in html
+
+    # job ended, PR merged, deploy waits: the deadline is 2 x the CI limit after the stage began
+    with db.immediate() as conn:
+        conn.execute("UPDATE tasks SET status='done', pr_url=?, job_id='jz' WHERE id=?", (PR, first))
+    automerge._open_row(db.get_task(first), "jz", "x")
+    automerge._upd(first, stage="deploy_wait", stage_since="2026-01-01T00:00:00+00:00")
+    wait = automerge.repo_wait(db.get_task(waiting))
+    assert wait["stage"] == "deploy_wait" and wait["until"] == "2026-01-01T00:40:00+00:00"
+    assert "시간이 지났습니다" in client.get(f"/personal/tasks/{waiting}").text
+
+    # recheck: the blocker leaves its stage, the waiting task is sent at once
+    automerge._upd(first, stage="done", pr_state="merged")
+    r = client.post(f"/personal/tasks/{waiting}/recheck", follow_redirects=False)
+    assert r.status_code == 303 and row(env, waiting)["status"] == "running"
+
+
+def test_review_blocker_has_no_deadline(client, env, fake):  # noqa: F811
+    t, _ = task_with_pr(client)
+    automerge._open_row(t, "j1", "x")  # stage review, pr open
+    other = db.create_task("personal", "n", triage="now", repo="menkinds/fixer")
+    wait = automerge.repo_wait(other)
+    assert wait["stage"] == "review" and wait["until"] is None

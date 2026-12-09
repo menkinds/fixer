@@ -10,6 +10,7 @@ import os
 import re
 import threading
 import uuid
+from datetime import timedelta, timezone
 
 from . import db, events, github, lucy_webhook, nas_runner
 from .config import load_settings
@@ -251,26 +252,60 @@ def list_pipelines(page=1) -> tuple[list[dict], int]:
 
 def repo_blocker(task: dict) -> str | None:
     """Why this task must wait: another job of the same repo is running, or its PR is open. None = go."""
+    wait = repo_wait(task)
+    return wait["reason"] if wait else None
+
+
+def repo_wait(task: dict) -> dict | None:
+    """The task this one waits for, or None.
+
+    Keys: reason, task_id, lane, title, stage, until (UTC text or None: no time limit, a person must act).
+    `until` is the latest time the blocker leaves its stage by itself (it times out there). An estimate.
+    """
     repo = task.get("repo")
     if not repo:
         return None
     conn = db.connect()
     try:
         r = conn.execute(
-            "SELECT title FROM tasks WHERE repo = ? AND id != ? AND (status = 'running'"
+            "SELECT id, lane, title, timeout_min, updated_at FROM tasks WHERE repo = ? AND id != ? AND (status = 'running'"
             " OR dispatch_status = 'sending') LIMIT 1", (repo, task["id"])).fetchone()
         if r:
-            return f"같은 저장소({repo})에서 다른 작업이 실행 중이라 기다립니다: {r['title'][:60]}"
+            minutes = r["timeout_min"] or load_settings().hook_timeout_min
+            return {"reason": f"같은 저장소({repo})에서 다른 작업이 실행 중이라 기다립니다: {r['title'][:60]}",
+                    "task_id": r["id"], "lane": r["lane"], "title": r["title"], "stage": "running",
+                    "until": _plus(r["updated_at"], minutes * 60)}
         stages = ACTIVE + (("review",) if github.enabled() else ())
         r = conn.execute(
-            "SELECT t.title FROM task_pipeline p JOIN tasks t ON t.id = p.task_id WHERE p.repo = ? AND p.task_id != ?"
+            "SELECT t.id, t.lane, t.title, p.stage, p.stage_since FROM task_pipeline p JOIN tasks t ON t.id = p.task_id"
+            " WHERE p.repo = ? AND p.task_id != ?"
             f" AND p.stage IN ({','.join('?' * len(stages))}) AND (p.stage != 'review' OR p.pr_state = 'open')"
             " AND t.status NOT IN ('closed', 'archived') LIMIT 1", (repo, task["id"], *stages)).fetchone()
     finally:
         conn.close()
-    if r:
-        return f"같은 저장소({repo})의 PR이 아직 열려 있어 기다립니다: {r['title'][:60]}"
-    return None
+    if not r:
+        return None
+    limit = {"ci_wait": 1, "mainci_wait": 1, "deploy_wait": 2}.get(r["stage"])
+    return {"reason": f"같은 저장소({repo})의 PR이 아직 열려 있어 기다립니다: {r['title'][:60]}",
+            "task_id": r["id"], "lane": r["lane"], "title": r["title"], "stage": r["stage"],
+            "until": _plus(r["stage_since"], limit * _timeout_seconds()) if limit else None}
+
+
+def _plus(since: str | None, seconds: int) -> str | None:
+    t = db.parse_ts(since)
+    if t is None:
+        return None
+    return (t + timedelta(seconds=seconds)).astimezone(timezone.utc).isoformat(timespec="seconds")
+
+
+def recheck(task: dict) -> None:
+    """Owner asked to try again now: move the blocking pipeline row (CI, deploy, main CI) and run one dispatch pass."""
+    from . import tachikoma
+
+    wait = repo_wait(task)
+    if wait and wait["stage"] in ACTIVE + ("review",):
+        advance(wait["task_id"])
+    tachikoma.run_pass()
 
 
 # ---- waking Lucy ------------------------------------------------------------------
