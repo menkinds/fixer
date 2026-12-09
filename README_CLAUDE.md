@@ -22,6 +22,17 @@
 - Hermes 상태 화면 "키를 거부했습니다": Hermes `data/.env`에 `API_SERVER_KEY`를 넣고 FIXER `FIXER_HERMES_API_KEY`와 같게(주인 확인 대기).
 - 저장소 설정: 자동 병합은 fixer·parts만 켬(meeting-minutes·studios는 선택). CI는 이제 자동.
 
+## 최신 작업 (PR #100 병합 충돌 해결, 2026-12-09)
+- 한 일: `claude/hook-20261208-223528-50473c`에 `origin/main`(#103 포함)을 병합. `base.html`은 자동 병합됨(충돌 없음). 충돌은 `README_CLAUDE.md`뿐: 양쪽 "최신 작업" 두 섹션을 모두 남김.
+- 결과(확인): 헤더 `gap:0`, `header a` padding `7px 8px` 유지(main은 gap 6px, 7px 12px). #103의 `header a.brand` 규칙(padding 7px 4px, tap-highlight, hover/active 투명, focus-visible)도 그대로.
+- 결정: 200줄 제한 때문에 README의 가장 오래된 "이전 기록"(2026-12-07 이전 중복 블록)을 잘라냄(git 이력에 있음).
+- 미확인: GitHub의 mergeable 표시(push는 러너가 함), 실제 브라우저 렌더링.
+
+## 최신 작업 (헤더 아이콘 간격 줄이기, 2026-12-09)
+- 한 일: `base.html` CSS에서 헤더 항목 사이 gap 6px→0, 링크 좌우 padding 12px→8px. 간격이 약 24px→16px로 줄어듦.
+- 바뀐 파일: `synology/app/templates/base.html`, `README_CLAUDE.md`.
+- 미확인: 실제 브라우저 렌더링. 참고 이미지(563137.jpg)는 다운로드가 HTML(143바이트)이라 못 봄(위 "참고 이미지" 문제와 같음). 원하는 간격 값은 추정.
+
 ## 최신 작업 (헤더 FIXER 글씨 눌렀을 때 배경, 2026-12-09)
 - 증상: 헤더의 FIXER 글씨를 누르면 뒷배경이 이상함. 원인(추정, 브라우저 미확인): `header a.brand`가 왼쪽 padding만 4px로 줄여 둥근 알약 hover/탭 배경이 좌우 비대칭으로 보임. 모바일 기본 탭 하이라이트도 겹침.
 - 수정: `base.html`의 brand 규칙에 padding 7px 4px, 작은 radius, tap-highlight 투명, hover/active 배경 없음, focus-visible 윤곽선.
@@ -153,40 +164,6 @@
 
 ## 질문
 - 카드의 '레인 배지': 실제 에이전트 카드는 활성/대기 배지만 있고 개인/회사 배지는 stub 카드에만 있음. '내용 그대로' 요구에 따라 바꾸지 않음.
-
----
-
-# 이전 기록
-## 질문
-none
-
----
-# 이전 기록
-
-## 질문
-none
-
-## 최신 작업 (홈 에이전트 카드: Esc로 닫기, 2026-12-07)
-- 한 일: PR #48에서 빠진 "Escape로 카드 닫기"를 추가. 에이전트 카드(`#agent-panel`)가 보일 때 Esc를 누르면 `show("")`로 닫고, 카드를 연 노드가 아직 있으면 그 노드에 포커스를 돌려줌.
-- 바뀐 파일: `synology/app/templates/home.html`(스크립트 끝, `opener` 변수 + `document` keydown), `tests/test_flow.py`(테스트 1개).
-- 안 바뀐 것: 개인/회사 분리(회사 화면은 도표·카드 없음), 다른 동작.
-- 확인 방법: `env -u PYTHONPATH python3 -m pytest -q -n 4`. 새 테스트는 스크립트 문자열 검사(기존 테스트 방식).
-- 남은 일: 브라우저에서 직접 Esc 동작 확인 안 함.
-
----
-# 이전 기록
-
-## 질문
-none
-
----
-# 이전 기록
-
-## 질문
-none
-
----
-# 이전 기록
 
 ---
 
