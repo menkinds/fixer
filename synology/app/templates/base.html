@@ -9,12 +9,14 @@
 @media(prefers-color-scheme:dark){:root{--bg:#0e121b;--surface:#171d2b;--text:#e8ebf3;--muted:#98a1b5;--line:#262e42;--brand:#5b9bff;--brand-d:#4285f0;--ok:#35c283;--hdr:#0a0e16;--shadow:0 1px 2px rgba(0,0,0,.4)}}
 *{box-sizing:border-box}
 body{margin:0;font:16px/1.55 system-ui,-apple-system,"Noto Sans KR",sans-serif;background:var(--bg);color:var(--text);-webkit-font-smoothing:antialiased}
-header{position:sticky;top:0;z-index:5;background:var(--hdr);color:#fff;padding:10px 14px;display:flex;gap:6px;align-items:center;flex-wrap:wrap}
-header a{color:#c9d1e6;text-decoration:none;display:inline-flex;gap:6px;align-items:center;padding:7px 12px;border-radius:99px;font-size:.92rem;transition:background .15s}
+header{position:sticky;top:0;z-index:5;background:var(--hdr);color:#fff;padding:10px 14px;display:flex;gap:0;align-items:center;flex-wrap:wrap}
+header a{color:#c9d1e6;text-decoration:none;display:inline-flex;gap:6px;align-items:center;padding:7px 8px;border-radius:99px;font-size:.92rem;transition:background .15s}
 header a:hover{background:#ffffff14}
 header a{position:relative}.qbadge{position:absolute;top:-2px;right:-2px;min-width:16px;height:16px;padding:0 4px;box-sizing:border-box;border-radius:99px;background:#e5484d;color:#fff;font-size:.68rem;font-weight:700;line-height:16px;text-align:center}
 header a.on{background:var(--brand);color:#fff}
-header a.brand{color:#fff;font-weight:800;padding-left:4px;letter-spacing:.14em;margin-right:auto;font-size:1rem}
+header a.brand{color:#fff;font-weight:800;padding:7px 4px;border-radius:6px;letter-spacing:.14em;margin-right:auto;font-size:1rem;-webkit-tap-highlight-color:transparent;user-select:none}
+header a.brand:hover,header a.brand:active{background:transparent}
+header a.brand:focus-visible{outline:2px solid var(--brand);outline-offset:2px}
 main{max-width:720px;margin:0 auto;padding:18px 14px 48px}
 h1{font-size:1.4rem;margin:.2em 0 .7em;display:flex;gap:8px;align-items:center;letter-spacing:-.01em}
 h2{font-size:.82rem;margin:1.8em 0 .5em;color:var(--muted);text-transform:uppercase;letter-spacing:.06em;display:flex;gap:6px;align-items:center}

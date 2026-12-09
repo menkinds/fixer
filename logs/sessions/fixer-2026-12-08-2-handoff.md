@@ -8,7 +8,7 @@ tags: ["handoff", "fixer"]
 hub: "[[gbrain-notes/bossard/project-logs/fixer/README_CLAUDE.md|README_CLAUDE]]"
 pair: "[[fixer-2026-12-08-2-case]]"
 prev: "[[fixer-2026-12-08-1-handoff]]"
-next: ""
+next: "[[fixer-2026-12-08-3-handoff]]"
 gbrain: "전송됨"
 ---
 
@@ -45,4 +45,4 @@ gbrain: "전송됨"
 - 허브: [[gbrain-notes/bossard/project-logs/fixer/README_CLAUDE.md|README_CLAUDE]]
 - 짝: [[fixer-2026-12-08-2-case]]
 - 이전: [[fixer-2026-12-08-1-handoff]]
-- 다음:
+- 다음: [[fixer-2026-12-08-3-handoff]]

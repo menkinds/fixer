@@ -59,54 +59,29 @@
 - 남은 일: NAS 배포 후 400px/데스크톱 눈 확인. MCP `list_tasks`/`list_questions`와 `/api` 목록은 그대로(전부 반환) — 필요하면 따로 쪽 나누기.
 - 재현: `env -u PYTHONPATH python3 -m pytest -q -n 4`.
 
-## 2026-12-09에 옮김 (README_CLAUDE 200줄 제한)
-## 최신 작업 (에이전트 카드를 화면 가운데 모달로, 2026-12-07)
-- 한 일: 도표 에이전트 노드를 누르면 카드가 화면 정중앙 팝업(`#agent-modal` > `#agent-dialog`, `position:fixed`, flex 중앙)으로 뜸. 도표 위 인라인 패널(`#agent-panel`)은 없앴고 자리도 안 남김(모달은 도표 뒤 DOM, 숨김일 땐 `display:none`).
-- 닫기: X 버튼(Lucide `x`), 배경 클릭, Esc. 닫으면 눌렀던 노드로 포커스 복귀. 열려 있는 동안 `body{overflow:hidden}`로 뒤 스크롤 막음, 배경 어둡게(rgba .62), Tab은 X 버튼에 고정(간단한 포커스 가둠).
-- 크기: `width:min(420px, 100vw - 32px)`, `max-height:100dvh - 32px`, 넘치면 팝업 안에서 스크롤. `role="dialog" aria-modal="true"`, aria-label은 열 때 "<이름> 에이전트 카드"로 설정.
-- 카드 내용·폴링 갱신은 그대로(카드는 모달 안에 있고 하나만 보임). 같은 노드 다시 누르기로 닫는 동작은 없어짐(배경이 가려서 누를 수 없음). 18e90090(Esc 닫기) 포함.
-- 바뀐 파일: `synology/app/templates/{home,base}.html`, `tests/test_flow.py`.
-- 확인: 모달 마크업·인라인 패널 없음·스크립트 문자열 테스트 갱신. 실제 브라우저 400px/데스크톱 확인은 못 함(이 환경 크롬에 libglib 없음) → 배포 후 눈 확인 필요.
-- 재현: `env -u PYTHONPATH python3 -m pytest -q -n 4`.
+## 세션 기록 — 2026-12-08에 옮김
 
-## 질문
-- 카드의 '레인 배지': 실제 에이전트 카드는 활성/대기 배지만 있고 개인/회사 배지는 stub 카드에만 있음. '내용 그대로' 요구에 따라 바꾸지 않음.
+- 옮긴 옛 기록: [[fixer-readme-archive-2026-12]] #2026-12
 
----
+## 현재 상태 — 2026-12-08에 옮김
 
-# 이전 기록
-## 질문
-none
+- 배포 연동(nas-runner): 양쪽 PR 머지됨(fixer #83, nas-runner #111). NAS에 .env 값을 넣기 전까지 꺼짐.
 
----
-# 이전 기록
+- 2026-12-07 (Hermes 구성·질문함·여러 저장소 작업): Hermes가 NAS에서 FIXER 질문의 1차 담당으로 동작함(웹훅 127.0.0.1:8644, routes fixer, 1+1 테스트 질문을 답하고 닫음 확인). 머지 완료·NAS 미반영: #71 루시 대신 답하기, #74 작업 하나에 여러 저장소(extra_repos, gbrain-nas 러너 #244 필요), #76 Hermes report_event 형식, #77 CI 자동 감지(ci_mode). 여러 저장소 작업은 자동 병합하지 않음.
 
-## 질문
-none
+- 2026-12-08 (질문 3단계·병합 버튼·nas-runner 연동 머지): 머지 완료·NAS 미반영 — #80 러너 재시작은 무료 재시도, #81 훅 400 이유 표시·프롬프트 2만 자 상한, #82 작업 화면 "확인하고 병합" 버튼, #84 needs_review 작업도 질문 생성(루시 → FIXER_LUCY_TIMEOUT_MIN 120분 뒤 용용), #83 nas-runner 실제 API 연동(+시간대 FIXER_NAS_RUNNER_UTC_OFFSET). nas-runner #111(/api/fixer/*)도 머지. parts #16 기본 CI 머지(테스트 2곳 수정), gbrain-nas #245 .env.example 설명.
 
-## 최신 작업 (홈 에이전트 카드: Esc로 닫기, 2026-12-07)
-- 한 일: PR #48에서 빠진 "Escape로 카드 닫기"를 추가. 에이전트 카드(`#agent-panel`)가 보일 때 Esc를 누르면 `show("")`로 닫고, 카드를 연 노드가 아직 있으면 그 노드에 포커스를 돌려줌.
-- 바뀐 파일: `synology/app/templates/home.html`(스크립트 끝, `opener` 변수 + `document` keydown), `tests/test_flow.py`(테스트 1개).
-- 안 바뀐 것: 개인/회사 분리(회사 화면은 도표·카드 없음), 다른 동작.
-- 확인 방법: `env -u PYTHONPATH python3 -m pytest -q -n 4`. 새 테스트는 스크립트 문자열 검사(기존 테스트 방식).
-- 남은 일: 브라우저에서 직접 Esc 동작 확인 안 함.
+## 날짜별 구역 — 2026-12-08에 옮김
 
----
-# 이전 기록
+## 최신 작업 (인박스 "대기중" 딱지, 2026-12-07)
+- 한 일: 개인/회사 인박스 카드(`templates/lane.html`)에 `dispatch_status == 'waiting_repo'`(같은 저장소의 다른 작업·열린 PR 때문에 대기)이면 시계 아이콘 "대기중" 딱지(`data-waiting-repo`) 표시. 딱지에 마우스를 올리면 사유(dispatch_note).
+- 바뀐 파일: `synology/app/templates/lane.html`, `tests/test_automerge.py`(새 테스트 1개).
+- 확인: test_automerge 32개 통과. 전체 pytest 431개 통과(`-n 8`).
+- 미확인: 실제 브라우저 렌더링. 한도 대기(waiting_limit) 딱지는 기존 그대로.
 
-## 질문
-none
-
----
-# 이전 기록
-
-## 질문
-none
-
----
-# 이전 기록
-
----
-
-(더 오래된 기록은 git 이력 참고: 줄 수 제한 200줄 때문에 이 병합에서 잘라냄)
-
+## 최신 작업 (토큰 사용추이 대시보드 `/usage`, 2026-12-07)
+- 한 일: 헤더 chart-line 아이콘(라벨 "추이") → `/usage`. 이미 쌓이던 `usage_samples`(라라 5시간·주간 한도 %)를 기간(`?range=1|7|30`, 기본 7, 잘못된 값은 7)별로 서버에서 SVG 선 그래프로 그림. 현재값·리셋, 날짜별(KST) 최고치 표, 루시 자기 보고(`agent_usage`) 한 줄. 표본이 없으면 빈 안내(`data-empty`).
+- 새 코드: `usage.series/chart_points/daily_peaks`, `ui.usage_page`, `templates/usage.html`, 아이콘 `chart-line`. DB·env·인증 변경 없음(다른 페이지처럼 UI 인증 그대로).
+- 주의: 기존 테스트가 회사 페이지에 "사용량" 글자가 없어야 한다고 봄 → 헤더 라벨을 "추이"로 함.
+- 확인: `tests/test_usage.py` 새 2개(페이지 기간 필터·표·빈 상태, 그래프 좌표 계산). 전체 pytest 426개 통과(`-n 8`).
+- 미확인: 실제 브라우저 렌더링(이 환경에서 안 봄). 토큰 수 자체는 저장 안 함 — 한도 사용률만 있음(추정: 요청의 "토큰 사용추이"는 이것으로 충분).
