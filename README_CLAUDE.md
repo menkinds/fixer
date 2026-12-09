@@ -3,6 +3,7 @@
 > 최종 갱신: 2026-12-09
 
 ## 현재 상태
+- 2026-12-09 (PR #111 병합 충돌 해결): origin/main(#110·#112)을 병합. 충돌은 README뿐, 이 브랜치의 '최신 작업' 구역은 [[fixer-readme-archive-2026-12-09-pr111]]로 글자 그대로 옮김. 자세한 기록 [[fixer-2026-12-09-runner-hook-20261209-105748-9eec99]]
 - 2026-12-09 낮 (러너 작업·설정 정리): 러너가 FIXER로 한 작업 #103 로고 배경, #104/#100 헤더 간격, #105 헤더 인박스 하나로, #106 메인 스크롤 고정, #107 폰 확대 막기, #108 사용량 추이에 루시 선, #109 hallmark 디자인 규칙 — 모두 머지·배포. 러너 → FIXER 기록 동작 확인(작업 기록에 claude-runner 완료 줄). Hermes 키·GBrain 에이전트 목록 설정 맞춤(주인 확인). gbrain-nas #248 시작 알림은 제목만·다시 보낸 작업은 기존 PR 보고, #249 PR 설명에 보고 요약 유지, #250 러너 정책 기록 지우지 않기(모두 머지, 러너 다시 빌드 전). 러너 작업이 README에 '## 최신 작업'을 쌓고 200줄 규칙 때문에 옛 기록을 지우던 것을 고침: 쌓인 구역은 [[fixer-readme-archive-2026-12]]로 옮기고 지운 기록은 git 이력에서 복구, 작업지시서 저장 규칙 변경.
 - 2026-12-09 오전 (텔레그램 보고 → FIXER 대체 마무리): #98 작업 화면 '관련 기록'(백링크: 답을 기다리는 질문, 에르메스·루시·용용 답변, 작업 기록, 문서함 링크). #99 라라에게 보낼 때 문서함 `dispatched`/`dispatch_failed`(태그 dispatch, job:<id>), 작업 화면에 '러너 작업 <id>'. nas-runner #112 + fixer #91 배포 401에 이유 표시·따옴표 토큰 허용(nas-runner 401은 주인이 토큰을 맞춰 해결, 배포 ok 확인). gbrain-nas #247 러너 알림이 FIXER에 못 쌓이면 텔레그램으로, 알림에 task_id(thread) 붙임. 모두 NAS 미반영.
 - 2026-12-09 (저장소 없이 저장한 작업): 새 `synology/app/repo_pick.py`. 저장소를 고르지 않고 저장하면(웹 새 작업·작업 수정·POST /api/tasks) Hermes API(FIXER_HERMES_URL+FIXER_HERMES_API_KEY(모델은 보내지 않음))에 알려진 저장소 목록(repo_choices)을 주고 하나를 고르게 함. Hermes 키가 없으면 FIXER_QA_LLM_*로 대신 물음. 목록에 없는 답·오류·미설정이면 예전처럼 저장소 없이 저장. 테스트 tests/test_repo_pick.py. 실제 Hermes의 /v1/chat/completions 응답은 미확인(가짜 서버로만 확인). NAS 미반영.
