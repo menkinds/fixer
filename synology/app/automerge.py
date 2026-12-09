@@ -415,7 +415,8 @@ def _age(since: str | None) -> float:
 
 def _make_conflict_task(task: dict, row: dict, branch: str | None) -> dict:
     branch = branch or task.get("job_branch") or ""
-    prompt = (f"PR {row['pr_url']} has a merge conflict with main. Merge origin/main into the same branch"
+    prompt = (f"# Task: [충돌 해결] {task['title']} ({task['repo']})\n\n"
+              f"PR {row['pr_url']} has a merge conflict with main. Merge origin/main into the same branch"
               f" `{branch}`, keep both changes, run all tests, and push to that same branch."
               " Do not open a new PR; the existing PR is updated by the push.")
     new = db.create_task(task["lane"], f"[충돌 해결] {task['title']}"[:200], body=f"원래 작업: {task['id']}",
@@ -428,6 +429,31 @@ def _make_conflict_task(task: dict, row: dict, branch: str | None) -> dict:
             " VALUES (?, ?, ?, 'pending', ?, ?, ?, ?)",
             (new["id"], task["repo"], row["pr_url"], row["conflict_count"] + 1, now, now, now))
     return new
+
+
+def drop_stale_conflict(task: dict) -> bool:
+    """A conflict follow-up whose PR is already merged or closed has nothing to do: close it, do not send it.
+
+    Return True when the task was closed. On any GitHub error return False (the task is sent as before).
+    """
+    row = get_row(task["id"])
+    if not row or row.get("stage") != "pending" or not row.get("conflict_count") or not github.enabled():
+        return False
+    parsed = github.parse_pr_url(row.get("pr_url"))
+    if not parsed:
+        return False
+    try:
+        pr = github.get_pr(*parsed)
+    except github.GitHubError:
+        return False
+    if not pr["merged"] and pr["state"] != "closed":
+        return False
+    how = "병합됨" if pr["merged"] else "닫힘"
+    db.set_task_status(task["id"], "closed")
+    _stage(task["id"], "done", note=f"원래 PR이 이미 {how}: 충돌 해결 작업을 보내지 않고 닫음")
+    _ev("task_closed", "info", task, f"충돌 해결 작업을 보내지 않고 닫음: 원래 PR {row['pr_url']} 이미 {how}")
+    log.info("task %s closed: conflict PR already %s", task["id"], "merged" if pr["merged"] else "closed")
+    return True
 
 
 def _conflict(task: dict, row: dict, pr: dict) -> None:

@@ -574,3 +574,31 @@ def test_review_blocker_has_no_deadline(client, env, fake):  # noqa: F811
     other = db.create_task("personal", "n", triage="now", repo="menkinds/fixer")
     wait = automerge.repo_wait(other)
     assert wait["stage"] == "review" and wait["until"] is None
+
+
+def test_conflict_follow_up_prompt_starts_with_task_heading(client, fake):
+    fake.pr["mergeable_state"] = "dirty"
+    tid = end(client, fake)
+    f = [t for t in db.list_tasks("personal") if t["id"] != tid][0]
+    assert f["prompt"].startswith(f"# Task: [충돌 해결] {db.get_task(tid)['title']} (menkinds/fixer)\n\n")
+
+
+@pytest.mark.parametrize("state,merged,how", [("closed", True, "병합됨"), ("closed", False, "닫힘")])
+def test_stale_conflict_follow_up_is_closed_not_sent(client, env, hook, monkeypatch, fake, state, merged, how):  # noqa: F811
+    monkeypatch.setenv("FIXER_DISPATCH", "1")
+    fake.pr["mergeable_state"] = "dirty"
+    tid = end(client, fake)
+    f = [t for t in db.list_tasks("personal") if t["id"] != tid][0]
+    fake.pr.update(state=state, merged=merged)  # the owner merged or closed the PR while the follow-up waited
+    tachikoma.run_pass()
+    assert row(env, f["id"])["status"] == "closed" and row(env, f["id"])["job_id"] is None
+    assert automerge.get_row(f["id"])["stage"] == "done" and how in automerge.get_row(f["id"])["note"]
+
+
+def test_open_conflict_follow_up_is_still_sent(client, env, hook, monkeypatch, fake):  # noqa: F811
+    monkeypatch.setenv("FIXER_DISPATCH", "1")
+    fake.pr["mergeable_state"] = "dirty"
+    tid = end(client, fake)
+    f = [t for t in db.list_tasks("personal") if t["id"] != tid][0]
+    tachikoma.run_pass()
+    assert row(env, f["id"])["status"] == "running"
