@@ -187,3 +187,9 @@
 - [[fixer-2026-12-08-1-handoff]] — 질문 3단계(루시→용용 자동 이관)·병합 버튼·nas-runner 연동 시간대 수정·여러 저장소 PR 정리 #2026-12
 - [[fixer-2026-12-07-1-handoff]] — Hermes 1차 담당 NAS 가동, 루시 대신 답하기, 작업 하나에 여러 저장소(extra_repos), CI 자동 감지 #2026-12
 - [[fixer-readme-archive-2026-12]] — 허브에서 옮긴 기록 #2026-12
+
+## 최신 작업 (메인 페이지 스크롤 고정, 2026-12-09)
+- 한 일: 메인(`/`, home.html)만 스크롤이 안 되게 고정. base.html에 `bodyclass` 블록을 추가하고 home.html이 `noscroll`을 지정. CSS `body.noscroll`(+`html:has`)이 overflow hidden, main 높이 100dvh, 흐름도 SVG 높이를 화면에 맞춤. 다른 화면은 그대로.
+- 바뀐 파일: `synology/app/templates/{base,home}.html`, `tests/test_home_noscroll.py`(새), `README_CLAUDE.md`.
+- 확인: 새 테스트와 헤더·인박스 테스트 통과. 전체 pytest는 느려서 마지막 결과는 최종 보고 참고.
+- 미확인: 실제 브라우저 렌더링. 작은 화면에서 에이전트 카드 모달은 자체 스크롤(overflow-y:auto)이라 영향 없을 것으로 추정.
