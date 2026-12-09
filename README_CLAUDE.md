@@ -22,6 +22,12 @@
 - Hermes 상태 화면 "키를 거부했습니다": Hermes `data/.env`에 `API_SERVER_KEY`를 넣고 FIXER `FIXER_HERMES_API_KEY`와 같게(주인 확인 대기).
 - 저장소 설정: 자동 병합은 fixer·parts만 켬(meeting-minutes·studios는 선택). CI는 이제 자동.
 
+## 최신 작업 (사용량 추이에 루시 추가, 2026-12-09)
+- 한 일: `/usage` 그래프에 루시(자기 보고, agent_usage 표)를 점선(주황, `data-series="lucy"`)으로 추가. 세 선이 같은 시간축(`chart_points(..., span)`)을 씀. 표본이 루시만 있어도 그래프가 뜸.
+- 바뀐 파일: `synology/app/{db.py(agent_usage_since),usage.py(lucy_series),ui.py,templates/usage.html}`, `tests/test_usage.py`.
+- 결정(추정): 루시 값은 퍼센트(0~100)로 보고 그대로 그림. 날짜별 최고치 표는 라라 표본만(루시 열 없음).
+- 미확인: 실제 브라우저 렌더링.
+
 ## 최신 작업 (PR #100 병합 충돌 해결, 2026-12-09)
 - 한 일: `claude/hook-20261208-223528-50473c`에 `origin/main`(#103 포함)을 병합. `base.html`은 자동 병합됨(충돌 없음). 충돌은 `README_CLAUDE.md`뿐: 양쪽 "최신 작업" 두 섹션을 모두 남김.
 - 결과(확인): 헤더 `gap:0`, `header a` padding `7px 8px` 유지(main은 gap 6px, 7px 12px). #103의 `header a.brand` 규칙(padding 7px 4px, tap-highlight, hover/active 투명, focus-visible)도 그대로.
@@ -159,15 +165,6 @@
 - 지시에는 "작업 다시 실행"이 쉬운 일이지만 허용 도구 목록에 resend_task가 없어서, SOUL.md는 새 후속 작업(create_task, triage now)으로 하게 함. resend_task 허용이 필요하면 `HERMES_TOOLS`에 추가.
 
 ---
-
-## 최신 작업 (에이전트 카드를 화면 가운데 모달로, 2026-12-07)
-- 한 일: 도표 에이전트 노드를 누르면 카드가 화면 정중앙 팝업(`#agent-modal` > `#agent-dialog`, `position:fixed`, flex 중앙)으로 뜸. 도표 위 인라인 패널(`#agent-panel`)은 없앴고 자리도 안 남김(모달은 도표 뒤 DOM, 숨김일 땐 `display:none`).
-- 닫기: X 버튼(Lucide `x`), 배경 클릭, Esc. 닫으면 눌렀던 노드로 포커스 복귀. 열려 있는 동안 `body{overflow:hidden}`로 뒤 스크롤 막음, 배경 어둡게(rgba .62), Tab은 X 버튼에 고정(간단한 포커스 가둠).
-- 크기: `width:min(420px, 100vw - 32px)`, `max-height:100dvh - 32px`, 넘치면 팝업 안에서 스크롤. `role="dialog" aria-modal="true"`, aria-label은 열 때 "<이름> 에이전트 카드"로 설정.
-- 카드 내용·폴링 갱신은 그대로(카드는 모달 안에 있고 하나만 보임). 같은 노드 다시 누르기로 닫는 동작은 없어짐(배경이 가려서 누를 수 없음). 18e90090(Esc 닫기) 포함.
-- 바뀐 파일: `synology/app/templates/{home,base}.html`, `tests/test_flow.py`.
-- 확인: 모달 마크업·인라인 패널 없음·스크립트 문자열 테스트 갱신. 실제 브라우저 400px/데스크톱 확인은 못 함(이 환경 크롬에 libglib 없음) → 배포 후 눈 확인 필요.
-- 재현: `env -u PYTHONPATH python3 -m pytest -q -n 4`.
 
 ## 질문
 - 카드의 '레인 배지': 실제 에이전트 카드는 활성/대기 배지만 있고 개인/회사 배지는 stub 카드에만 있음. '내용 그대로' 요구에 따라 바꾸지 않음.

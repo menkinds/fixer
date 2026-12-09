@@ -182,12 +182,25 @@ def series(days: int) -> list[dict]:
     return out
 
 
-def chart_points(points: list[dict], key: str) -> str:
-    """SVG polyline `points` string for one series. Y is 0-100 percent, X is time over the shown span."""
-    pts = [p for p in points if p[key] is not None]
+def lucy_series(days: int) -> list[dict]:
+    """Lucy self-reported samples of the last `days` days, oldest first: [{t (unix), lucy}] in percent."""
+    cutoff = (db.parse_ts(db._now()) - timedelta(days=days)).isoformat(timespec="seconds")
+    out = []
+    for r in db.agent_usage_since("lucy", cutoff):
+        at = db.parse_ts(r["recorded_at"])
+        if at is not None:
+            out.append({"t": at.timestamp(), "lucy": r["percent_used"]})
+    return out
+
+
+def chart_points(points: list[dict], key: str, span: tuple[float, float] | None = None) -> str:
+    """SVG polyline `points` string for one series. Y is 0-100 percent, X is time over the shown span.
+
+    `span` is (t0, t1). Pass one span for all series so they share the same time axis."""
+    pts = [p for p in points if p.get(key) is not None]
     if not pts:
         return ""
-    t0, t1 = points[0]["t"], points[-1]["t"]
+    t0, t1 = span if span else (points[0]["t"], points[-1]["t"])
     span = (t1 - t0) or 1.0
     coords = []
     for p in pts:
