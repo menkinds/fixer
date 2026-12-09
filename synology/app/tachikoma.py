@@ -174,12 +174,22 @@ def send_personal(task: dict) -> bool:
         after = db.release_failed_send(task_id, prev, _failure_note(e, len(json.dumps(payload).encode())), final)
         log.warning("task %s send failed (%s%s); retry_count=%s status=%s", task_id, type(e).__name__,
                     " 4xx, no retry" if final else "", after["retry_count"], after["status"])
+        _dispatch_event(claimed, "dispatch_failed", "fail", "라라에게 보내지 못함: " + (after.get("dispatch_note") or type(e).__name__))
         if after["status"] == "escalated":
             telegram.alert_escalated(after)
         return False
     db.mark_sent(task_id, job_id)
+    _dispatch_event(claimed, "dispatched", "info", f"라라에게 보냄 · 러너 작업 {job_id or '번호 없음'}", job_id)
     log.info("task %s sent to lara job_id=%s", task_id, job_id or "none")
     return True
+
+
+def _dispatch_event(task: dict, kind: str, result: str, note: str, job_id: str | None = None) -> None:
+    """One 문서함 line per send, so a task shows whether the runner took it (and with which job id)."""
+    from . import events
+
+    events.record(kind, result, actor="tachikoma", task_id=task["id"], repo=task.get("repo"), note=note,
+                  notify=False, tags=["dispatch", f"job:{job_id}"] if job_id else ["dispatch"])
 
 
 def send_follow_up(question_id: str, answer: str) -> dict:
@@ -218,6 +228,7 @@ def send_follow_up(question_id: str, answer: str) -> dict:
     new_branch = data.get("branch") if isinstance(data.get("branch"), str) and db._BASE.match(data["branch"]) else None
     db.mark_sent(task_id, job_id)
     db.finish_follow_up(question_id, answer, job_id, new_branch)
+    _dispatch_event(task, "dispatched", "info", f"답을 받아 라라에게 이어서 보냄 · 러너 작업 {job_id or '번호 없음'}", job_id)
     log.info("task %s follow-up sent job_id=%s", task_id, job_id or "none")
     return db.get_task(task_id)  # type: ignore[return-value]
 

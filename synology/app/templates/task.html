@@ -6,6 +6,7 @@
 <p>상태: <span class="badge s-{{ task.status }}">{{ STATUS_LABEL[task.status] }}</span></p>
 <p>저장소: {% if task.repo %}<span class="badge">{{ task.repo }}</span>{% for r in (task.extra_repos or '').split(',') if r %}<span class="badge">+ {{ r }}</span>{% endfor %}{% else %}<span class="muted">없음</span>{% endif %}</p>
 {% if task.extra_prs %}<p>{{ icon('git-pull-request') }} 함께 고친 저장소 PR: {% for x in task.extra_prs %}{% if x.pr_url and x.pr_url.startswith('https://') %}<a href="{{ x.pr_url }}" rel="noopener">{{ x.repo }}</a>{% else %}{{ x.repo }}{% endif %}{{ ' · ' if not loop.last }}{% endfor %} <span class="muted">(여러 저장소 작업은 자동 병합하지 않습니다. 아래 '확인하고 병합'은 PR을 모두 확인한 뒤 다른 저장소부터 함께 병합합니다)</span></p>{% endif %}
+{% if task.job_id %}<p class="muted">{{ icon('send') }} 러너 작업 {{ task.job_id }}</p>{% endif %}
 {% if dispatch_reason(task) %}<p class="err">{{ dispatch_reason(task) }}</p>{% endif %}
 {% if task.dispatch_status == 'waiting_limit' %}<p>{{ icon('clock') }} <span class="badge">한도 대기</span>{% if task.next_attempt_at %} 다음 시도: {{ task.next_attempt_at|kst }}{% endif %}</p>{% endif %}
 {% if task.dispatch_status == 'waiting_repo' and task.dispatch_note %}<p>{{ icon('clock') }} <span class="badge">저장소 대기</span> {{ task.dispatch_note }}</p>{% endif %}
@@ -48,6 +49,25 @@
       <p class="muted">이후</p><pre style="white-space:pre-wrap">{{ r.new_value or '(비어 있음)' }}</pre></details></div>
   {% else %}<p class="muted">아직 변경 기록이 없습니다.</p>{% endfor %}
   {{ pager(rpg) }}
+</details>
+<details class="card" id="links"{% if links.open %} open{% endif %}>
+  {% set n = links.events|length + links.hermes|length + links.lucy|length + links.owner|length + links.open|length %}
+  <summary>{{ icon('link') }} 관련 기록 ({{ n }})</summary>
+  {% if not n %}<p class="muted">이 작업을 가리키는 기록이 아직 없습니다.</p>{% endif %}
+  {% set who = {'hermes': '에르메스', 'lucy': '루시', 'owner': '용용'} %}
+  {% if links.open %}<h3>{{ icon('circle-help') }} 답을 기다리는 질문</h3><ul class="links">
+    {% for q in links.open %}<li><span class="badge">{{ who[q.holder] }}</span> {{ q.text }} <span class="muted">· {{ q.created_at|kst }} · <a class="inl" href="/questions?to={{ q.holder }}">질문함</a></span></li>{% endfor %}
+  </ul>{% endif %}
+  {% for key, ic in (('hermes', 'bot-message-square'), ('lucy', 'bot'), ('owner', 'user')) %}{% if links[key] %}
+  <h3>{{ icon(ic) }} {{ who[key] }} 답변 ({{ links[key]|length }})</h3><ul class="links">
+    {% for q in links[key] %}<li><strong>{{ q.title }}</strong>{% if q.status == 'escalated' %} <span class="badge">용용에게 넘김</span>{% endif %}
+      {% if q.answer %}<div class="ans">{{ q.answer }}</div>{% endif %}
+      <span class="muted">{{ (q.answered_at or q.created_at)|kst }} · <a class="inl" href="/questions?to={{ key }}&view=archive">질문함 보관함</a></span></li>{% endfor %}
+  </ul>{% endif %}{% endfor %}
+  {% if links.events %}<h3>{{ icon('scroll-text') }} 작업 기록 ({{ links.events|length }})</h3><ul class="links">
+    {% for e in links.events %}<li><span class="badge">{{ e.actor }}</span> {{ e.kind }} · {{ e.result }}{% if e.note %} — {{ e.note }}{% endif %}
+      <span class="muted">· {{ e.created_at|kst }}{% if e.pr and e.pr.startswith('https://') %} · <a class="inl" href="{{ e.pr }}" rel="noopener">PR</a>{% endif %}</span></li>{% endfor %}
+  </ul><p><a class="inl" href="/events?task={{ task.id }}">{{ icon('scroll-text') }} 문서함에서 모두 보기</a></p>{% endif %}
 </details>
 <h2>{{ icon('image') }} 참고 이미지</h2>
 {% if files %}<ul class="thumbs">
