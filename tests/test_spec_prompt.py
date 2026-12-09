@@ -310,3 +310,12 @@ def test_logs_have_no_secrets(client, env, hook, on, llm, monkeypatch, caplog):
     with caplog.at_level(logging.DEBUG):
         tachikoma.run_pass()
     assert LLM_KEY not in caplog.text and HOOK_SECRET not in caplog.text
+
+
+def test_save_section_keeps_records_and_uses_session_file():
+    from app import spec_prompt
+    save = spec_prompt.save_section()
+    assert "Never delete or shorten old records" in save
+    assert "logs/sessions/" in save
+    assert "under 200 lines" not in save
+    assert "Do not add a new `## ` section" in save
