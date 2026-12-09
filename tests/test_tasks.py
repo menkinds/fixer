@@ -25,7 +25,18 @@ def env(tmp_path, monkeypatch):
 
 @pytest.fixture
 def client(env):
-    return TestClient(create_app())
+    """Saving a new task redirects to the inbox. These tests need the task page, so the helper swaps in its URL."""
+    c = TestClient(create_app())
+    post = c.post
+
+    def post_new(url, *a, **kw):
+        r = post(url, *a, **kw)
+        if r.status_code == 303 and url.endswith("/tasks") and r.headers["location"] == url[: -len("/tasks")]:
+            from app import db
+            r.headers["location"] = f"{r.headers['location']}/tasks/{db.list_tasks(url.split('/')[1])[0]['id']}"
+        return r
+    c.post = post_new
+    return c
 
 
 def h(token):

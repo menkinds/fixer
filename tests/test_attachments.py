@@ -95,7 +95,8 @@ def test_ui_create_all_or_nothing(client, env):
     r = client.post("/personal/tasks", data={"title": "ok"}, files=[("images", ("a.jpg", JPG, "image/jpeg"))],
                     follow_redirects=False)
     assert r.status_code == 303
-    tid = r.headers["location"].rsplit("/", 1)[-1]
+    assert r.headers["location"] == "/personal"  # saved: straight to the inbox
+    tid = [t for t in db.list_tasks("personal") if t["title"] == "ok"][0]["id"]
     assert attachments.count(tid) == 1
     # a form without a file still works
     r = client.post("/personal/tasks", data={"title": "plain"}, follow_redirects=False)
