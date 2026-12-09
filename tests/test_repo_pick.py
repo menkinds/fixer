@@ -20,6 +20,13 @@ def hermes(monkeypatch):
     f.srv.server_close()
 
 
+def saved(r):
+    # the shared client swaps the inbox URL for the task page (tests.test_tasks.client); the inbox redirect is
+    # checked in tests/test_saving_overlay.py
+    assert r.headers["location"].startswith("/personal")
+    return [t for t in db.list_tasks("personal") if t["title"] == "픽서 버그"][0]
+
+
 def post_form(client, **kw):
     return client.post("/personal/tasks", data={"title": "픽서 버그", "body": "화면 고치기", **kw},
                        follow_redirects=False)
@@ -28,7 +35,7 @@ def post_form(client, **kw):
 def test_form_without_repo_gets_hermes_pick(client, hermes):  # noqa: F811
     r = post_form(client)
     assert r.status_code == 303
-    task = db.get_task(r.headers["location"].rsplit("/", 1)[1])
+    task = saved(r)
     assert task["repo"] == "menkinds/fixer"
     c = hermes.calls[0]
     assert c["headers"]["Authorization"] == "Bearer fake-hermes-key"
@@ -37,7 +44,7 @@ def test_form_without_repo_gets_hermes_pick(client, hermes):  # noqa: F811
 
 def test_chosen_repo_skips_hermes(client, hermes):  # noqa: F811
     r = post_form(client, repo="menkinds/pantry")
-    assert db.get_task(r.headers["location"].rsplit("/", 1)[1])["repo"] == "menkinds/pantry"
+    assert saved(r)["repo"] == "menkinds/pantry"
     assert hermes.calls == []
 
 
@@ -46,14 +53,14 @@ def test_bad_answer_saves_without_repo(client, hermes, reply):  # noqa: F811
     hermes.reply = reply
     r = post_form(client)
     assert r.status_code == 303
-    assert db.get_task(r.headers["location"].rsplit("/", 1)[1])["repo"] is None
+    assert saved(r)["repo"] is None
 
 
 def test_hermes_off_saves_without_repo(client, monkeypatch):  # noqa: F811
     monkeypatch.delenv("FIXER_HERMES_API_KEY", raising=False)
     monkeypatch.delenv("FIXER_QA_LLM_URL", raising=False)
     r = post_form(client)
-    assert db.get_task(r.headers["location"].rsplit("/", 1)[1])["repo"] is None
+    assert saved(r)["repo"] is None
 
 
 def test_api_create_without_repo(client, hermes):  # noqa: F811

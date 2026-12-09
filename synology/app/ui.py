@@ -394,7 +394,7 @@ async def create(request: Request, lane: str, title: str = Form(""), body: str =
         return _page(request, "new.html", e.code, lane=lane, error=e.message, form=form, repos=repo_choices(lane),
                      max_count=attachments.max_count())
     tachikoma.kick()
-    return RedirectResponse(f"/{lane}/tasks/{task['id']}", status_code=303)
+    return RedirectResponse(f"/{lane}", status_code=303)
 
 
 @router.get("/{lane}/tasks/{task_id}", response_class=HTMLResponse)
@@ -422,7 +422,7 @@ def edit(request: Request, lane: str, task_id: str,
         task = {**_task(lane, task_id), **fields}
         return _task_page(request, lane, task, e.message, e.code)
     tachikoma.kick()
-    return RedirectResponse(f"/{lane}/tasks/{task_id}", status_code=303)
+    return RedirectResponse(f"/{lane}", status_code=303)
 
 
 @router.post("/{lane}/tasks/{task_id}/attachments")
