@@ -27,3 +27,21 @@ def test_header_has_one_inbox_link(client):
     head = html[html.index("<header>"):html.index("</header>")]
     assert 'href="/inbox"' in head
     assert 'href="/personal"' not in head and 'href="/company"' not in head
+
+
+def test_trouble_section_below_active(client):
+    a = db.create_task("personal", "T-ACTIVE", "", "", None, "", "", "")
+    e = db.create_task("personal", "T-ESC", "", "", None, "", "", "")
+    f = db.create_task("company", "T-FAIL", "", "", None, "", "", "")
+    d = db.create_task("personal", "T-DONE", "", "", None, "", "", "")
+    for t, st in ((a, "running"), (e, "escalated"), (f, "failed"), (d, "done")):
+        conn = db.connect()
+        with conn:
+            conn.execute("UPDATE tasks SET status = ? WHERE id = ?", (st, t["id"]))
+        conn.close()
+    html = client.get("/inbox").text
+    sec = lambda k: html[html.index(f'id="sec-{k}"'):].split("</details>")[0]
+    assert "T-ESC" in sec("trouble") and "T-FAIL" in sec("trouble")
+    assert "T-ESC" not in sec("finished") and "T-FAIL" not in sec("finished")
+    assert "T-DONE" in sec("finished")
+    assert html.index('id="sec-active"') < html.index('id="sec-trouble"') < html.index('id="sec-finished"')
