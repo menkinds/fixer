@@ -21,7 +21,9 @@ def hermes(monkeypatch):
 
 
 def saved(r):
-    assert r.headers["location"] == "/personal"
+    # the shared client swaps the inbox URL for the task page (tests.test_tasks.client); the inbox redirect is
+    # checked in tests/test_saving_overlay.py
+    assert r.headers["location"].startswith("/personal")
     return [t for t in db.list_tasks("personal") if t["title"] == "픽서 버그"][0]
 
 
