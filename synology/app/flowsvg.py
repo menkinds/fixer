@@ -99,10 +99,11 @@ def _wrap(label: str, per: int = 6) -> list[str]:
 
 
 class _Svg:
-    def __init__(self, glow: set[str], subs: dict[str, str]):
-        self.glow, self.subs = glow, subs
+    def __init__(self, glow: set[str], subs: dict[str, str], active: set[str] = frozenset(), wait: set[str] = frozenset(),
+                 err: set[str] = frozenset()):
+        self.glow, self.subs, self.active, self.wait, self.err = glow, subs, active, wait, err
+        self.hot = {flow.EDGE_TO[e] for e in active if e in flow.EDGE_TO}  # nodes at the end of an active edge
         self.body: list[str] = []
-        self.edges = 0
         self.open = False
 
     def tier(self, i: int) -> None:
@@ -116,15 +117,19 @@ class _Svg:
             self.body.append("</g>")
             self.open = False
 
-    def edge(self, d: str, arrow: bool = False, cls: str = "") -> None:
-        i, self.edges = self.edges, self.edges + 1
+    def edge(self, eid: str, d: str, color: str, arrow: bool = False, cls: str = "") -> None:
+        """One edge: an idle line and a pulse path. Only an .active edge moves (CSS), so an idle diagram has no motion."""
         mark = ' marker-end="url(#ah)"' if arrow else ""
-        self.body.append(f'<path id="e{i}" class="edge {cls}"{mark} d="{d}"/>')
+        act = " active" if eid in self.active else ""
+        self.body.append(f'<g id="{eid}" class="eg{act}" data-edge="{eid}" style="--ec:var(--{color})">'
+                         f'<path class="edge {cls}"{mark} d="{d}"/><path class="pulse" pathLength="100" d="{d}"/></g>')
 
     def node(self, key: str, cx: float, cy: float, size: float, icon: str, label: str, tier: int, *,
              tip: str = "", kind: str = "", side: str = "", role: str = "", accent: str = "",
              agent: str = "", href: str = "", wrap: bool = False) -> None:
         on = " on" if key in self.glow else ""
+        on += " hot" if key in self.hot else ""
+        on += " err" if key in self.err else (" wait" if key in self.wait else "")
         acc = f" {accent}" if accent else ""
         tip = tip or label
         name = f"{label} · {tip}" if tip != label else label
@@ -189,7 +194,8 @@ def _group(svg: _Svg, x: float, y: float, w: float, rows: int, title: str, cls: 
 
 
 def _layout(state: dict, glow: set[str], subs: dict[str, str]) -> str:
-    svg = _Svg(glow, subs)
+    active = set(state.get("active_edges", ()))
+    svg = _Svg(glow, subs, active, set(state.get("wait_nodes", ())), set(state.get("error_nodes", ())))
     personal, company = agent_groups(state)
 
     # tier 0: 주인 (largest node, yellow neon)
@@ -202,14 +208,14 @@ def _layout(state: dict, glow: set[str], subs: dict[str, str]) -> str:
     svg.tier(1)
     c1 = 176
     svg.tier_label(1, 128)
-    svg.edge(f"M{CX},{c0 + 40} V{c1 - 34}", arrow=True)
+    svg.edge("edge-you-lucy", f"M{CX},{c0 + 40} V{c1 - 34}", "neon-yellow", arrow=True)
     svg.node("lucy", CX, c1, 64, "bot", "루시", 1, tip="대장 · 질문 2차 답변, 작업 지시 · 카드 보기", side="r", role="대장 · 질문 2차", kind="lead", agent="lucy")
     svg.body.append(f'<g class="crown">{_icon("crown", CX + 28, c1 - 30, 18, "currentColor")}</g>')
     # tier 2: 운영 (FIXER panel)
     svg.tier(2)
     fy, fh = 246, 142
     svg.tier_label(2, fy + 12)
-    svg.edge(f"M{CX},{c1 + 34} V{fy}", arrow=True)
+    svg.edge("edge-lucy-fixer", f"M{CX},{c1 + 34} V{fy}", "neon-magenta", arrow=True)
     svg.panel(GUT, fy, RIGHT - GUT, fh, "FIXER", "wrench", "ops neon")
     ny = fy + 40 + 28
     for key, cx, ic, label, tip in (("tasks", 190, "list-checks", "작업함", "작업함 · 작업 목록 열기"),
@@ -221,6 +227,9 @@ def _layout(state: dict, glow: set[str], subs: dict[str, str]) -> str:
              agent="tachikoma", role="디스패처")
     svg.node("hermes", 770, ny, 56, "bot-message-square", "에르메스", 2, tip="질문 1차 답변(무료 LLM). 못 풀면 루시에게 · 열기",
              kind="ops", href=LINKS["hermes"], role="1차 응답")
+    # a PR the merge rules hold back: Hermes asks Lucy (drawn above the FIXER panel, into the Lucy line)
+    svg.edge("edge-review", f"M770,{ny - 32} V{fy - 14} H{CX + 6}", "neon-yellow", arrow=True)
+    svg.body.append(f'<circle class="spin{" on" if active & {"edge-tachi-personal", "edge-tachi-company"} else ""}" cx="600" cy="{ny}" r="35"/>')
     # tier 3: 에이전트 (two panels of the same rank, one-way divider between them)
     svg.tier(3)
     py = fy + fh + 30
@@ -230,8 +239,8 @@ def _layout(state: dict, glow: set[str], subs: dict[str, str]) -> str:
     px2 = GUT + pw + DIV_W
     svg.tier_label(3, py + 12)
     pcx, ccx = GUT + pw / 2, px2 + pw / 2
-    svg.edge(f"M{pcx:g},{fy + fh} V{py}", arrow=True, cls="personal")
-    svg.edge(f"M{ccx:g},{fy + fh} V{py}", arrow=True, cls="company")
+    svg.edge("edge-tachi-personal", f"M{pcx:g},{fy + fh} V{py}", "lane-personal", arrow=True, cls="personal")
+    svg.edge("edge-tachi-company", f"M{ccx:g},{fy + fh} V{py}", "lane-company", arrow=True, cls="company")
     _group(svg, GUT, py, pw, rows, "개인", "personal", personal, "/inbox?l=personal")
     _group(svg, px2, py, pw, rows, "회사", "company", company, "/inbox?l=company")
     dx = GUT + pw + DIV_W / 2
@@ -245,13 +254,16 @@ def _layout(state: dict, glow: set[str], subs: dict[str, str]) -> str:
     ry = py + ph + 70
     svg.tier_label(4, ry - 12)
     gx, prx, dpx = CX - 170, CX, CX + 170
-    svg.edge(f"M{pcx:g},{py + ph} V{ry - 36} H{gx:g} V{ry - 30}", arrow=True, cls="personal")
-    svg.edge(f"M{ccx:g},{py + ph} V{ry - 36} H{gx:g}", cls="company")
+    svg.edge("edge-agents-repo", f"M{pcx:g},{py + ph} V{ry - 36} H{gx:g} V{ry - 30}", "lane-personal", arrow=True, cls="personal")
+    svg.edge("edge-agents-repo-company", f"M{ccx:g},{py + ph} V{ry - 36} H{gx:g}", "lane-company", cls="company")
     svg.node("repo", gx, ry, 56, "github", "GitHub", 4, tip="GitHub 레포 · 저장소 설정 열기", kind="repo", href=LINKS["repo"])
     svg.node("pr", prx, ry, 56, "git-pull-request", "PR", 4, tip="GitHub PR · CI 통과·충돌 없으면 FIXER가 병합 · 일지 열기", kind="repo", href=LINKS["pr"])
     svg.node("deploy", dpx, ry, 56, "rocket", "배포", 4, tip="nas-runner · 병합 뒤 NAS 배포 · 일지 열기", kind="repo", href=LINKS["deploy"])
-    svg.edge(f"M{gx + 34:g},{ry} H{prx - 34:g}", arrow=True)
-    svg.edge(f"M{prx + 34:g},{ry} H{dpx - 34:g}", arrow=True)
+    svg.edge("edge-repo-pr", f"M{gx + 34:g},{ry} H{prx - 34:g}", "neon-cyan", arrow=True)
+    svg.edge("edge-pr-deploy", f"M{prx + 34:g},{ry} H{dpx - 34:g}", "neon-cyan", arrow=True)
+    # progress bar under the deploy node: slides only while a deploy runs
+    svg.body.append(f'<g class="dbar{" on" if "edge-pr-deploy" in active else ""}"><rect class="dtrack" x="{dpx - 24:g}" y="{ry + 32:g}" width="48" height="3" rx="1.5"/>'
+                    f'<rect class="dfill" x="{dpx - 24:g}" y="{ry + 32:g}" width="16" height="3" rx="1.5"/></g>')
     svg.finish()
     height = ry + 56
     head = (f'<svg class="flowsvg" viewBox="0 0 {W} {height:g}" xmlns="http://www.w3.org/2000/svg" role="group" '

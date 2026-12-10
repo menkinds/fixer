@@ -102,9 +102,95 @@ def _usage(key: str) -> dict:
     return u
 
 
+DISPATCH_SECONDS = 300   # a dispatch this recent keeps the tachikoma edge active
+ERROR_SECONDS = 3600     # a failed task this recent paints its agent node red
+CLOSED = ("done", "closed", "archived")
+EDGE_TO = {  # edge id -> node at its end (breathes while the edge is active)
+    "edge-you-lucy": "lucy", "edge-lucy-fixer": "tachi", "edge-tachi-personal": "lara", "edge-tachi-company": "motoko",
+    "edge-agents-repo": "repo", "edge-agents-repo-company": "repo", "edge-repo-pr": "pr", "edge-pr-deploy": "deploy",
+    "edge-review": "lucy",
+}
+
+
+def _age(ts: str | None, now: datetime) -> float | None:
+    dt = db.parse_ts(ts)
+    return None if dt is None else (now - dt).total_seconds()
+
+
+def tachi_active(tasks: list[dict], now: datetime) -> bool:
+    """tasks of ONE lane. A task runs, or was dispatched in the last 5 minutes."""
+    for t in tasks:
+        a = _age(t.get("dispatched_at"), now)
+        if t.get("status") == "running" or (a is not None and 0 <= a < DISPATCH_SECONDS):
+            return True
+    return False
+
+
+def repo_active(tasks: list[dict]) -> bool:
+    """tasks of ONE lane. A running task has a repo, or a task has an open PR."""
+    return any((t.get("status") == "running" and t.get("repo")) or (t.get("pr_url") and t.get("status") not in CLOSED)
+               for t in tasks)
+
+
+def deploy_active(stages: list[str]) -> bool:
+    """FIXER keeps the live deploy state in task_pipeline.stage (automerge): deploy_wait = a deploy runs now."""
+    return "deploy_wait" in stages
+
+
+def review_active(questions: list[dict]) -> bool:
+    """An open question that went to Hermes and comes from a held PR."""
+    return any(q.get("route_to") == "hermes" and q.get("pr_url") for q in questions)
+
+
+def you_lucy_active(escalated: int) -> bool:
+    return escalated > 0
+
+
+def lucy_fixer_active(last_seen: str | None, now: datetime) -> bool:
+    a = _age(last_seen, now)
+    return a is not None and 0 <= a < ACTIVE_SECONDS
+
+
+def failed_recent(tasks: list[dict], now: datetime) -> bool:
+    """tasks of ONE lane. A task failed in the last hour."""
+    return any(t.get("status") == "failed" and (a := _age(t.get("updated_at"), now)) is not None and 0 <= a < ERROR_SECONDS
+               for t in tasks)
+
+
+def active_edges(lanes: dict[str, list[dict]], stages: list[str], hermes_qs: list[dict], escalated: int,
+                 lucy_seen: str | None, now: datetime) -> list[str]:
+    """lanes: lane -> its own tasks only. Each lane is read by its own call, so no lane reads the other."""
+    out = set()
+    for lane, tid in (("personal", "edge-tachi-personal"), ("company", "edge-tachi-company")):
+        if tachi_active(lanes.get(lane, []), now):
+            out.add(tid)
+    if repo_active(lanes.get("personal", [])):
+        out.add("edge-agents-repo")
+    if repo_active(lanes.get("company", [])):
+        out.add("edge-agents-repo-company")
+    if out & {"edge-agents-repo", "edge-agents-repo-company"}:
+        out.add("edge-repo-pr")
+    if deploy_active(stages):
+        out.add("edge-pr-deploy")
+    if review_active(hermes_qs):
+        out.add("edge-review")
+    if you_lucy_active(escalated):
+        out.add("edge-you-lucy")
+    if lucy_fixer_active(lucy_seen, now):
+        out.add("edge-lucy-fixer")
+    return sorted(out)
+
+
 def _counts() -> dict:
     conn = db.connect()
     try:
+        cols = "id, status, repo, pr_url, dispatched_at, updated_at"
+        lanes = {ln: [dict(r) for r in conn.execute(  # one query for each lane: a lane never reads the other
+            f"SELECT {cols} FROM tasks WHERE lane = ? AND status NOT IN ('archived', 'closed', 'done')", (ln,))]
+                 for ln in db.LANE_BOT}
+        stages = [r[0] for r in conn.execute("SELECT stage FROM task_pipeline")]
+        hermes_qs = [dict(r) for r in conn.execute(
+            "SELECT route_to, pr_url FROM questions WHERE status = 'open' AND route_to = 'hermes'")]
         running = [dict(r) for r in conn.execute(
             "SELECT id, title, lane FROM tasks WHERE status = 'running' ORDER BY updated_at")]
         open_q = conn.execute("SELECT COUNT(*) FROM questions WHERE status = 'open'").fetchone()[0]
@@ -113,7 +199,8 @@ def _counts() -> dict:
         esc = conn.execute("SELECT COUNT(*) FROM owner_questions WHERE status = 'open'").fetchone()[0]
     finally:
         conn.close()
-    return {"running": running, "open_q": open_q, "esc": esc, "hermes_q": hermes_q}
+    return {"running": running, "open_q": open_q, "esc": esc, "hermes_q": hermes_q, "lanes": lanes,
+            "stages": stages, "hermes_qs": hermes_qs}
 
 
 def state() -> dict:
@@ -147,7 +234,13 @@ def state() -> dict:
         glow.add("hermes")
     glow |= on & {"tachikoma", "lucy", "motoko", "lara"}
     glow = {"tachi" if g == "tachikoma" else g for g in glow}
+    now = datetime.now(timezone.utc)
+    edges = active_edges(c["lanes"], c["stages"], c["hermes_qs"], c["esc"], seen.get("lucy"), now)
+    wait = sorted(({"inbox"} if c["open_q"] else set()) | ({"you"} if c["esc"] else set())
+                  | ({"hermes"} if c["hermes_q"] else set()))
+    err = sorted({db.LANE_BOT[ln] for ln, ts in c["lanes"].items() if failed_recent(ts, now)})
     return {
+        "active_edges": edges, "edge_to": EDGE_TO, "wait_nodes": wait, "error_nodes": err,
         "agents": agents, "agents_error": AGENTS_ERROR if agents_failed else "",
         "running": [{k: t[k] for k in ("id", "title", "lane", "agent")} for t in c["running"]],
         "open_questions": c["open_q"], "escalated": c["esc"], "hermes_questions": c["hermes_q"],

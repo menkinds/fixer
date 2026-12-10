@@ -117,6 +117,21 @@
     var open = slot.classList.toggle("open"); tog.setAttribute("aria-expanded", String(open));
   });
   function set(el, sel, text) { var n = el.querySelector(sel); if (n) n.textContent = text; }
+  var reduce = window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
+  function countUp(t, v) {  // short count-up from the old number to the new one
+    var m = /^(\d+)(.*)$/.exec(v), o = parseInt(t.textContent, 10);
+    if (reduce || !m || isNaN(o)) { t.textContent = v; return; }
+    var to = +m[1], suf = m[2], t0 = null;
+    function step(ts) {
+      if (t0 === null) t0 = ts;
+      var k = Math.min(1, (ts - t0) / 500);
+      t.textContent = Math.round(o + (to - o) * k) + suf;
+      if (k < 1 && !document.hidden) requestAnimationFrame(step); else t.textContent = v;
+    }
+    requestAnimationFrame(step);
+  }
+  var svgEl = document.querySelector(".flowsvg");
+  document.addEventListener("visibilitychange", function () { svgEl.classList.toggle("paused", document.hidden); if (!document.hidden) poll(); });
   function apply(d) {
     var known = {};
     cards.querySelectorAll(".gcard:not(.stub)").forEach(function (c) { known[c.dataset.agent] = c; });
@@ -131,6 +146,18 @@
       set(c, '[data-f="used"]', a.last_used_text || "기록 없음");
       set(c, '[data-f="usage"]', a.usage.text);
     });
+    var act = {}, hot = {}, ends = d.edge_to || {};
+    (d.active_edges || []).forEach(function (e) { act[e] = 1; });
+    document.querySelectorAll(".flowsvg [data-edge]").forEach(function (g) { g.classList.toggle("active", !!act[g.dataset.edge]); });
+    var wait = {}, err = {};
+    (d.wait_nodes || []).forEach(function (k) { wait[k] = 1; }); (d.error_nodes || []).forEach(function (k) { err[k] = 1; });
+    var tachiOn = !!(act["edge-tachi-personal"] || act["edge-tachi-company"]);
+    var spin = document.querySelector(".flowsvg .spin"); if (spin) spin.classList.toggle("on", tachiOn);
+    var dbar = document.querySelector(".flowsvg .dbar"); if (dbar) dbar.classList.toggle("on", !!act["edge-pr-deploy"]);
+    Object.keys(act).forEach(function (e) { if (ends[e]) hot[ends[e]] = 1; });
+    document.querySelectorAll(".flowsvg .node").forEach(function (n) {
+      var k = n.dataset.node; n.classList.toggle("hot", !!hot[k]); n.classList.toggle("wait", !!wait[k]); n.classList.toggle("err", !!err[k]);
+    });
     var glow = {}; d.glow.forEach(function (k) { glow[k] = 1; });
     document.querySelectorAll(".flowsvg .node").forEach(function (n) { n.classList.toggle("on", !!glow[n.dataset.node]); });
     var subs = {
@@ -142,7 +169,9 @@
       if (a.key === "lucy") subs["lucy-use"] = a.usage.percent == null ? "" : Math.round(a.usage.percent) + "%";
     });
     document.querySelectorAll(".flowsvg .sub").forEach(function (s) {
-      var v = String(subs[s.dataset.sub] || ""); s.classList.toggle("off", !v); s.querySelector("text").textContent = v;
+      var v = String(subs[s.dataset.sub] || ""), t = s.querySelector("text");
+      s.classList.toggle("off", !v);
+      if (t.textContent !== v) countUp(t, v);
     });
     document.getElementById("flow-note").textContent = "열린 질문 " + d.open_questions + " · 에르메스 " + d.hermes_questions + " · 용용이 답할 질문 " + d.escalated +
       (d.scheduler_tick_text ? " · 스케줄러 " + d.scheduler_tick_text : "");
