@@ -3,9 +3,12 @@ import re
 import logging
 import threading
 import time
+from pathlib import Path
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import pytest
+
+APP_DIR = Path(__file__).resolve().parent.parent / "synology" / "app"
 
 from app import db, flow, lucy_webhook, scheduler, tachikoma
 from app.app import create_app
@@ -378,8 +381,8 @@ def test_home_agents_are_circles_and_lanes_share_one_level(client, env):
         assert '<circle class="sq"' in m.group(0) and '<rect class="sq"' not in m.group(0)
     # both lanes use the same panel width and x, and both feed the repo spine
     panels = re.findall(r'<rect class="panel (personal|company)" x="(\d+)" y="[\d.]+" width="(\d+)"', svg)
-    assert {(x, w) for _, x, w in panels} == {("54", "320")} and len(panels) == 2
-    assert svg.count('class="edge personal"') == 1 and svg.count('class="edge company"') == 1
+    assert len(panels) == 2 and len({w for _, _, w in panels}) == 1 and panels[0][1] != panels[1][1]
+    assert svg.count('class="edge personal"') == 2 and svg.count('class="edge company"') == 2
 
 
 # ---- hierarchy diagram ------------------------------------------------------
@@ -396,11 +399,14 @@ def test_flow_diagram_tiers_and_nodes(client, env):
     svg = _svg(html)
     for label in ("주인", "대장", "운영", "에이전트", "저장소·배포", "개인", "회사"):
         assert f">{label}</text>" in svg
-    for name in FIXED_NAMES + ["YongJin", "루시", "FIXER", "작업함", "질문함", "문서함", "타치코마", "GitHub 레포", "GitHub PR", "nas-runner"]:
+    for name in FIXED_NAMES + ["YongJin", "루시", "FIXER", "작업함", "질문함", "문서함", "타치코마", ">GitHub<", ">PR<", ">배포<"]:
         assert name in svg
-    assert 'data-lucide' not in svg and "에르메스 -&gt; 루시" in svg and "루시 -&gt; 용용" in svg
-    assert "용용이 답할 질문" in svg and "질문 → 에르메스" in svg and "라라 → 루시" not in svg
-    assert 'href="/hermes"' in svg and 'data-node="hermes"' in svg and "멈추면 질문" in svg and "루시 검토" not in svg
+    assert 'data-lucide' not in svg and "nas-runner" in svg  # nas-runner stays in the tooltip
+    # the three question-route chips moved out of the diagram into the legend row under it
+    assert "chip" not in svg and "질문 → 에르메스" not in svg
+    legend = html.split('id="flow-legend"')[1].split("</div>")[0]
+    assert "질문 → 에르메스" in legend and "에르메스 → 루시" in legend and "루시 → 용용" in legend and "용용이 답할 질문" in legend
+    assert 'href="/hermes"' in svg and 'data-node="hermes"' in svg and "루시 검토" not in svg
     assert "[확인]" not in svg and "루시 웹훅" not in svg and "업스트림" not in svg
     assert 'data-node="repo"' in svg and 'data-node="tachi"' in svg
     # one personal and one company group, company agents only in the company group
@@ -519,3 +525,69 @@ def test_escalated_task_does_not_count_as_owner_question(client, env):
     d = client.get("/flow.json").json()
     assert d["escalated"] == 0 and "you" not in d["glow"]
     assert db.count_owner_questions(("open",)) == d["escalated"]
+
+
+# ---- home layout and hierarchy ------------------------------------------------
+
+def _node_hrefs(svg):
+    """data-node -> href of the <a> that wraps it."""
+    return {m.group(2): m.group(1) for m in re.finditer(r'<a href="([^"]+)" aria-label="[^"]*"><g class="node[^"]*" data-node="([^"]+)"', svg)}
+
+
+def test_every_fixed_node_is_wired_and_has_tooltip_and_aria(client, env):
+    svg = _svg(client.get("/").text)
+    hrefs = _node_hrefs(svg)
+    assert hrefs == {"you": "/questions?to=owner", "tasks": "/inbox", "inbox": "/questions", "docs": "/events", "hermes": "/hermes",
+                     "usage": "/usage", "repo": "/repos", "pr": "/events", "deploy": "/events"}
+    for key in hrefs:
+        node = re.search(r'<a href="[^"]+" aria-label="([^"]+)"><g class="node[^"]*" data-node="%s">(.*?)</g></g></a>' % key, svg, re.S)
+        assert node and node.group(1) and "<title>" in node.group(2), key
+    # lucy, tachikoma and agents open the agent card (button, not link)
+    for key in ("lucy", "tachi", "lara", "motoko"):
+        n = re.search(r'<g class="node[^"]*clickable" data-node="%s"[^>]*>' % key, svg).group(0)
+        assert 'role="button"' in n and "aria-label=" in n
+
+
+def test_no_ellipsis_on_fixed_nodes_and_no_dots(client, env):
+    svg = _svg(client.get("/").text)
+    assert "animateMotion" not in svg and 'class="dot"' not in svg
+    assert "…" not in svg
+    texts = re.findall(r'<text class="nlabel[^"]*"[^>]*>([^<]*)</text>', svg)
+    assert "GitHub 레포" not in texts and "nas-runner" not in texts and {"GitHub", "PR", "배포"} <= set(texts)
+
+
+def test_agent_names_wrap_to_two_lines():
+    from app import flowsvg
+    assert flowsvg._wrap("라라") == ["라라"]
+    assert len(flowsvg._wrap("아주긴에이전트이름")) == 2
+    assert flowsvg._wrap("Code Runner")[0] == "Code"
+
+
+def test_hierarchy_sizes_and_one_way_divider(client, env):
+    svg = _svg(client.get("/").text)
+    def size(key):
+        n = re.search(r'data-node="%s".*?<rect class="sq"[^>]*width="(\d+)"' % key, svg, re.S)
+        return int(n.group(1))
+    assert size("you") >= 1.4 * size("tasks") * 0.9 and size("you") > size("lucy") > size("tasks")
+    assert 'data-lucide' not in svg and 'class="shield"' in svg and "회사 → 개인 열람 불가" in svg
+    assert 'class="crown"' in svg
+    # tier labels are horizontal (no rotation) and tiers are staggered groups
+    for m in re.finditer(r'<text class="tier t\d"[^>]*>', svg):
+        assert "rotate" not in m.group(0)
+    assert re.findall(r'<g class="tg" style="--i:(\d)"', svg) == ["0", "1", "2", "3", "4"]
+    # github -> PR -> 배포 pipeline: two arrows on one horizontal line
+    assert len(re.findall(r'class="edge "[^>]*marker-end="url\(#ah\)" d="M[\d.]+,(\d+) H[\d.]+"', svg)) == 2
+
+
+def test_home_has_apps_slot_legend_and_no_zoom(client, env):
+    html = client.get("/").text
+    assert re.search(r'<aside id="apps-slot"[^>]*aria-label="[^"]+"', html)
+    assert 'id="apps-toggle"' in html and "user-scalable=no" in html
+    css = (APP_DIR / "templates/base.html").read_text()
+    assert "grid-template-columns:minmax(0,1fr) 320px" in css and "prefers-reduced-motion:reduce" in css
+    assert "animateMotion" not in html
+
+
+def test_shield_and_layout_grid_icons_exist():
+    from app.icons import ICONS
+    assert "shield" in ICONS and "layout-grid" in ICONS
