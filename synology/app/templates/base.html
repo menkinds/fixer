@@ -21,11 +21,20 @@ body{margin:0;font:16px/1.55 system-ui,-apple-system,"Noto Sans KR",sans-serif;b
 header{position:sticky;top:0;z-index:5;background:var(--hdr);color:var(--text);border-bottom:1px solid var(--line);padding:10px 14px;display:flex;gap:0;align-items:center;flex-wrap:wrap}
 header a{color:var(--muted);text-decoration:none;display:inline-flex;gap:6px;align-items:center;padding:7px 8px;border-radius:99px;font-size:.92rem;transition:background .15s}
 header a:hover{background:var(--surface-2);color:var(--text)}
-header a{position:relative}.qbadge{position:absolute;top:-2px;right:-2px;min-width:16px;height:16px;padding:0 4px;box-sizing:border-box;border-radius:99px;background:var(--danger);color:var(--bg);font-size:.68rem;font-weight:700;line-height:16px;text-align:center}
+header a{position:relative}.qbadge{position:absolute;top:-2px;right:-2px;min-width:16px;height:16px;padding:0 4px;box-sizing:border-box;border-radius:99px;background:var(--neon-magenta);color:var(--bg);font-size:.68rem;font-weight:700;line-height:16px;text-align:center}
 header a.on{background:transparent;color:var(--brand);box-shadow:inset 0 -2px 0 var(--brand),var(--glow-cyan)}
 header a.brand{color:var(--neon-cyan);text-shadow:var(--glow-cyan);font-weight:800;padding:7px 4px;border-radius:6px;letter-spacing:.14em;margin-right:auto;font-size:1rem;-webkit-tap-highlight-color:transparent;user-select:none}
 header a.brand:hover,header a.brand:active{background:transparent}
 header a.brand:focus-visible{outline:2px solid var(--brand);outline-offset:2px}
+.hnav{display:flex;align-items:center;flex-wrap:wrap}.hsep{width:1px;height:18px;background:var(--line);margin:0 6px}
+header.scrolled{background:color-mix(in srgb,var(--bg) 92%,black);box-shadow:0 6px 18px rgba(0,0,0,.7)}
+header a.brand{text-shadow:var(--glow-cyan)}
+header a.ib::after{content:attr(data-tip);position:absolute;top:calc(100% + 6px);left:50%;transform:translateX(-50%);white-space:nowrap;padding:4px 9px;border:1px solid var(--neon-cyan);border-radius:8px;background:var(--surface);color:var(--text);font-size:.78rem;box-shadow:var(--glow-cyan);pointer-events:none;opacity:0;visibility:hidden;transition:opacity var(--dur-fast,120ms)}
+header a.ib:hover::after,header a.ib:focus-visible::after,header a.ib.tip-open::after{opacity:1;visibility:visible}
+header a.ib:focus-visible{outline:2px solid var(--brand);outline-offset:1px}
+header a.ib{-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
+header a.ib.on{text-shadow:var(--glow-cyan)}
+@media(prefers-reduced-motion:reduce){header a.ib::after{transition:none}}
 main{max-width:720px;margin:0 auto;padding:18px 14px 48px}
 h1{font-size:1.4rem;margin:.2em 0 .7em;display:flex;gap:8px;align-items:center;letter-spacing:-.01em}
 h2{font-size:.82rem;margin:1.8em 0 .5em;color:var(--muted);text-transform:uppercase;letter-spacing:.06em;display:flex;gap:6px;align-items:center}
@@ -191,19 +200,43 @@ html:has(body.noscroll),body.noscroll{overflow:hidden;height:100%;overscroll-beh
 <meta name="color-scheme" content="dark">
 </head>
 <body class="{% block bodyclass %}{% endblock %}">
-{% block header %}<header>
-  <a href="/" class="brand" aria-label="홈">FIXER</a>
-  <a href="/inbox" class="{{ 'on' if active == 'inbox' or lane in ('personal', 'company') }}" aria-label="인박스" title="인박스">{{ icon('inbox') }}</a>
-  <a href="/questions" class="{{ 'on' if active == 'questions' }}" {% set qb = open_question_badge(lane) %}aria-label="질문함{% if qb %} (열린 질문 {{ qb }}){% endif %}" title="질문함">{{ icon('circle-help') }}{% if qb %}<span class="qbadge" data-qbadge>{{ qb }}</span>{% endif %}</a>
-  <a href="/repos" class="{{ 'on' if active == 'repos' }}" aria-label="저장소 설정" title="저장소 설정">{{ icon('git-merge') }}</a>
-  <a href="/usage" class="{{ 'on' if active == 'usage' }}" aria-label="추이" title="추이">{{ icon('chart-line') }}</a>
-  <a href="/hermes" class="{{ 'on' if active == 'hermes' }}" aria-label="Hermes" title="Hermes">{{ icon('bot') }}</a>
-  <a href="/events" class="{{ 'on' if active == 'events' }}" aria-label="문서함" title="문서함">{{ icon('scroll-text') }}</a>
+{% block header %}<header id="hdr">
+  <a href="/" class="brand" aria-label="FIXER 작업 흐름">FIXER</a>
+  <nav class="hnav" aria-label="주요 메뉴">
+  <a href="/" class="ib" aria-label="작업 흐름" data-tip="작업 흐름">{{ icon(NAV_ICONS['flow']) }}</a>
+  <a href="/inbox" class="ib {{ 'on' if active == 'inbox' or lane in ('personal', 'company') }}" {% if active == 'inbox' or lane in ('personal', 'company') %}aria-current="page" {% endif %}aria-label="작업함" data-tip="작업함">{{ icon(NAV_ICONS['tasks']) }}</a>
+  {% set qb = open_question_badge(lane) %}<a href="/questions" class="ib {{ 'on' if active == 'questions' }}" {% if active == 'questions' %}aria-current="page" {% endif %}aria-label="질문함{% if qb %} (열린 질문 {{ qb }}){% endif %}" data-tip="질문함">{{ icon(NAV_ICONS['questions']) }}{% if qb %}<span class="qbadge" data-qbadge>{{ qb }}</span>{% endif %}</a>
+  <a href="/events" class="ib {{ 'on' if active == 'events' }}" {% if active == 'events' %}aria-current="page" {% endif %}aria-label="문서함" data-tip="문서함">{{ icon(NAV_ICONS['docs']) }}</a>
+  <a href="/hermes" class="ib {{ 'on' if active == 'hermes' }}" {% if active == 'hermes' %}aria-current="page" {% endif %}aria-label="에르메스" data-tip="에르메스">{{ icon(NAV_ICONS['hermes']) }}</a>
+  <span class="hsep" role="separator" aria-orientation="vertical"></span>
+  <a href="/usage" class="ib {{ 'on' if active == 'usage' }}" {% if active == 'usage' %}aria-current="page" {% endif %}aria-label="추이" data-tip="추이">{{ icon(NAV_ICONS['usage']) }}</a>
+  <a href="/repos" class="ib {{ 'on' if active == 'repos' }}" {% if active == 'repos' %}aria-current="page" {% endif %}aria-label="저장소 설정" data-tip="저장소 설정">{{ icon(NAV_ICONS['repo']) }}</a>
+  </nav>
 </header>{% endblock %}
 <main class="{% block mainclass %}{% endblock %}">{% block main %}{% endblock %}</main>
 <div class="saving" id="saving" role="status" aria-live="polite" hidden>{{ icon('loader-circle') }} <span>저장 중…</span></div>
 <script>
 if (navigator.serviceWorker && window.isSecureContext) navigator.serviceWorker.register("/sw.js").catch(() => {});
+(function () {
+  var h = document.getElementById('hdr');
+  if (!h) return;
+  function sc() { h.classList.toggle('scrolled', (window.scrollY || 0) > 4); }
+  window.addEventListener('scroll', sc, { passive: true }); sc();
+  var timer = null, longp = false;
+  Array.prototype.forEach.call(h.querySelectorAll('a.ib'), function (a) {
+    function clear() { clearTimeout(timer); timer = null; }
+    a.addEventListener('touchstart', function () {
+      longp = false; clear();
+      timer = setTimeout(function () {
+        longp = true; a.classList.add('tip-open');
+        setTimeout(function () { a.classList.remove('tip-open'); }, 1800);
+      }, 500);
+    }, { passive: true });
+    ['touchend', 'touchmove', 'touchcancel'].forEach(function (ev) { a.addEventListener(ev, clear, { passive: true }); });
+    a.addEventListener('click', function (e) { if (longp) { e.preventDefault(); longp = false; } });
+    a.addEventListener('contextmenu', function (e) { if (longp) e.preventDefault(); });
+  });
+})();
 (function () {
   var ov = document.getElementById('saving');
   Array.prototype.forEach.call(document.querySelectorAll('form[data-saving]'), function (f) {

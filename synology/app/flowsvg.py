@@ -10,7 +10,7 @@ from html import escape
 from markupsafe import Markup
 
 from . import flow
-from .icons import ICONS
+from .icons import ICONS, NAV_ICONS
 
 W = 960
 GUT = 96                 # left gutter for the tier labels
@@ -214,7 +214,7 @@ def _layout(state: dict, glow: set[str], subs: dict[str, str]) -> str:
     c0 = 50
     svg.tier_label(0, 14)
     svg.node("you", CX, c0, 78, "user", "YongJin (너)", 0, tip="주인 · 용용이 답할 질문 보기", side="r", role="주인", kind="owner", href=LINKS["you"])
-    svg.node("usage", RIGHT - 40, c0, 52, "chart-line", "추이", 2, tip="한도 사용량 추이 보기", kind="ops", href=LINKS["usage"])
+    svg.node("usage", RIGHT - 40, c0, 52, NAV_ICONS["usage"], "추이", 2, tip="한도 사용량 추이 보기", kind="ops", href=LINKS["usage"])
     # tier 1: 대장
     svg.tier(1)
     c1 = 176
@@ -229,14 +229,14 @@ def _layout(state: dict, glow: set[str], subs: dict[str, str]) -> str:
     svg.edge("edge-lucy-fixer", f"M{CX},{c1 + 34} V{fy}", "neon-magenta", arrow=True)
     svg.panel(GUT, fy, RIGHT - GUT, fh, "FIXER", "wrench", "ops neon")
     ny = fy + 40 + 28
-    for key, cx, ic, label, tip in (("tasks", 190, "list-checks", "작업함", "작업함 · 작업 목록 열기"),
-                                    ("inbox", 300, "circle-help", "질문함", "질문함 · 질문 목록 열기"),
-                                    ("docs", 410, "scroll-text", "문서함", "문서함 · 일지와 문서 열기")):
+    for key, cx, ic, label, tip in (("tasks", 190, NAV_ICONS["tasks"], "작업함", "작업함 · 작업 목록 열기"),
+                                    ("inbox", 300, NAV_ICONS["questions"], "질문함", "질문함 · 질문 목록 열기"),
+                                    ("docs", 410, NAV_ICONS["docs"], "문서함", "문서함 · 일지와 문서 열기")):
         svg.node(key, cx, ny, 56, ic, label, 2, tip=tip, kind="ops", href=LINKS[key])
     svg.body.append(f'<line class="vsep" x1="482" y1="{fy + 36}" x2="482" y2="{fy + fh - 14}"/>')
     svg.node("tachi", 600, ny, 56, "signpost", "타치코마", 2, tip="FIXER 안의 스케줄러(디스패처) · 카드 보기", kind="dispatch",
              agent="tachikoma", role="디스패처")
-    svg.node("hermes", 770, ny, 56, "bot-message-square", "에르메스", 2, tip="질문 1차 답변(무료 LLM). 못 풀면 루시에게 · 열기",
+    svg.node("hermes", 770, ny, 56, NAV_ICONS["hermes"], "에르메스", 2, tip="질문 1차 답변(무료 LLM). 못 풀면 루시에게 · 열기",
              kind="ops", href=LINKS["hermes"], role="1차 응답")
     # a PR the merge rules hold back: Hermes asks Lucy (drawn above the FIXER panel, into the Lucy line)
     svg.edge("edge-review", f"M770,{ny - 32} V{fy - 14} H{CX + 6}", "neon-yellow", arrow=True)
@@ -267,7 +267,7 @@ def _layout(state: dict, glow: set[str], subs: dict[str, str]) -> str:
     gx, prx, dpx = CX - 170, CX, CX + 170
     svg.edge("edge-agents-repo", f"M{pcx:g},{py + ph} V{ry - 36} H{gx:g} V{ry - 30}", "lane-personal", arrow=True, cls="personal")
     svg.edge("edge-agents-repo-company", f"M{ccx:g},{py + ph} V{ry - 36} H{gx:g}", "lane-company", cls="company")
-    svg.node("repo", gx, ry, 56, "github", "GitHub", 4, tip="GitHub 레포 · 저장소 설정 열기", kind="repo", href=LINKS["repo"])
+    svg.node("repo", gx, ry, 56, NAV_ICONS["repo"], "GitHub", 4, tip="GitHub 레포 · 저장소 설정 열기", kind="repo", href=LINKS["repo"])
     svg.node("pr", prx, ry, 56, "git-pull-request", "PR", 4, tip="GitHub PR · CI 통과·충돌 없으면 FIXER가 병합 · 일지 열기", kind="repo", href=LINKS["pr"])
     svg.node("deploy", dpx, ry, 56, "rocket", "배포", 4, tip="nas-runner · 병합 뒤 NAS 배포 · 일지 열기", kind="repo", href=LINKS["deploy"])
     svg.edge("edge-repo-pr", f"M{gx + 34:g},{ry} H{prx - 34:g}", "neon-cyan", arrow=True)

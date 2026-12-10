@@ -391,7 +391,7 @@ def test_ui_brand_is_fixer(client):
         if path == "/":  # the home page has no header; it shows the 타치코마 agent card
             assert "<header>" not in html
         else:
-            assert 'class="brand" aria-label="홈">FIXER<' in html and "타치코마" not in html
+            assert 'class="brand" aria-label="FIXER 작업 흐름">FIXER<' in html and "타치코마" not in html
 
 
 def test_ui_repo_on_held_task_not_sent(client, env, hook, monkeypatch):
