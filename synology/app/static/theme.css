@@ -1,0 +1,35 @@
+/* FIXER cyberpunk theme: the only theme. Design tokens and shared classes. */
+:root{
+--bg:#07060d;--surface:#100e1c;--surface-2:#171429;--line:#2a2540;--text:#e9e6ff;--muted:#8d88aa;
+--neon-magenta:#ff2bd6;--neon-cyan:#00f0ff;--neon-yellow:#fcee0a;--neon-red:#ff3b5c;--neon-green:#3dffa2;
+--brand:var(--neon-cyan);--accent:var(--neon-magenta);--warn:var(--neon-yellow);--danger:var(--neon-red);--ok:var(--neon-green);
+--glow-cyan:0 0 6px rgba(0,240,255,.55),0 0 18px rgba(0,240,255,.25);
+--glow-magenta:0 0 6px rgba(255,43,214,.55),0 0 18px rgba(255,43,214,.25);
+--glow-yellow:0 0 6px rgba(252,238,10,.55),0 0 18px rgba(252,238,10,.25);
+--lane-personal:var(--neon-cyan);--lane-company:var(--neon-yellow);
+--ease-out:cubic-bezier(.2,.7,.2,1);--dur-fast:120ms;--dur:220ms;--dur-slow:600ms;
+--mono:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+/* aliases for old names */
+--brand-d:color-mix(in srgb,var(--neon-cyan) 80%,var(--bg));--hdr:var(--surface);--shadow:0 1px 2px rgba(0,0,0,.5);
+--lucy:var(--neon-magenta);--focus:var(--neon-cyan);
+}
+/* glass-card part, adapted: dark surface + 1px neon line + cut corner (no frosted blur) */
+.neon-panel{position:relative;background:var(--surface);border:1px solid var(--neon-cyan);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--neon-cyan) 12%,transparent);clip-path:polygon(0 0,calc(100% - 14px) 0,100% 14px,100% 100%,14px 100%,0 calc(100% - 14px))}
+.neon-text{color:var(--neon-cyan);text-shadow:var(--glow-cyan);font-family:var(--mono);letter-spacing:.04em}
+.scanlines{position:relative}
+.scanlines::after{content:"";position:fixed;inset:0;pointer-events:none;z-index:200;opacity:.04;background:repeating-linear-gradient(0deg,var(--text) 0 1px,transparent 1px 3px)}
+/* button-variants part, adapted */
+.btn-secondary{background:transparent;color:var(--neon-magenta);border:1px solid var(--neon-magenta)}
+.btn-secondary:hover{background:color-mix(in srgb,var(--neon-magenta) 18%,transparent);box-shadow:var(--glow-magenta)}
+.btn-outline{background:transparent;color:var(--text);border:1px solid var(--line)}
+.btn-outline:hover{border-color:var(--neon-cyan);background:transparent}
+.btn-ghost{background:transparent;color:var(--muted);box-shadow:none}
+.btn-ghost:hover{background:var(--surface-2);color:var(--text)}
+/* toast part, adapted */
+.toast{padding:10px 14px;background:var(--surface-2);border:1px solid var(--ok);color:var(--ok);border-radius:4px}
+.toast.error{border-color:var(--danger);color:var(--danger)}
+/* skeleton part, adapted */
+.skeleton{display:block;min-height:1em;border-radius:4px;background:linear-gradient(90deg,var(--surface) 0,var(--surface-2) 50%,var(--surface) 100%);background-size:200% 100%;animation:skel 1.4s linear infinite}
+@keyframes skel{to{background-position:-200% 0}}
+@media(prefers-reduced-motion:reduce){.skeleton{animation:none}}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important}}

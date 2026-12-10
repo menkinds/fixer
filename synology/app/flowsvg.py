@@ -66,7 +66,7 @@ def stub_cards(state: dict) -> list[tuple]:
     return [(i, l, r, g) for g, items in (("personal", personal), ("company", company)) for i, l, r in items if i not in have]
 
 
-def _icon(name: str, cx: float, cy: float, size: float, color: str = "#fff") -> str:
+def _icon(name: str, cx: float, cy: float, size: float, color: str = "currentColor") -> str:
     s = size / 24
     return (f'<g transform="translate({cx - size / 2:g},{cy - size / 2:g}) scale({s:g})" fill="none" stroke="{color}" '
             f'stroke-width="2" stroke-linecap="round" stroke-linejoin="round">{ICONS[name]}</g>')
@@ -166,7 +166,7 @@ def _layout(state: dict, glow: set[str], subs: dict[str, str]) -> str:
     c1 = 148
     svg.edge(f"M{CX},{c0 + 36} V{c1 - 32}", arrow=True)
     svg.node("lucy", CX, c1, 64, "bot", "루시", 1, title="대장 · 질문 2차 답변, 작업 지시", side="l", sub="대장 · 질문 2차", kind="lead", agent="lucy")
-    svg.body.append(f'<g class="crown">{_icon("crown", CX + 26, c1 - 28, 16, "#ffd36b")}</g>')
+    svg.body.append(f'<g class="crown" style="color:var(--warn)">{_icon("crown", CX + 26, c1 - 28, 16, "currentColor")}</g>')
     svg.tier_label(1, 104, 192)
     # tier 2: 운영 (FIXER with 타치코마 and the first responder 에르메스 inside)
     fy, fh = 200, 204
@@ -217,12 +217,12 @@ def _layout(state: dict, glow: set[str], subs: dict[str, str]) -> str:
     height = yb + 22
     head = (f'<svg class="flowsvg" viewBox="0 0 {W} {height:g}" xmlns="http://www.w3.org/2000/svg" role="img" '
             'aria-label="FIXER 작업 흐름 · 지휘 체계">'
-            '<defs><linearGradient id="pf" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2a2a6a" stop-opacity=".55"/>'
-            '<stop offset="1" stop-color="#4a2a80" stop-opacity=".32"/></linearGradient>'
-            '<radialGradient id="nf" cx=".5" cy=".5" r=".7"><stop offset="0" stop-color="#fff" stop-opacity=".22"/>'
-            '<stop offset="1" stop-color="#fff" stop-opacity=".03"/></radialGradient>'
+            '<defs><linearGradient id="pf" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="var(--surface-2)" stop-opacity=".9"/>'
+            '<stop offset="1" stop-color="var(--surface)" stop-opacity=".9"/></linearGradient>'
+            '<radialGradient id="nf" cx=".5" cy=".5" r=".7"><stop offset="0" stop-color="var(--neon-cyan)" stop-opacity=".18"/>'
+            '<stop offset="1" stop-color="var(--neon-cyan)" stop-opacity=".03"/></radialGradient>'
             '<marker id="ah" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto">'
-            '<path d="M0,0 L8,4 L0,8 z" fill="rgba(255,255,255,.55)"/></marker></defs>')
+            '<path d="M0,0 L8,4 L0,8 z" fill="var(--muted)"/></marker></defs>')
     return head + "".join(svg.body) + "</svg>"
 
 
