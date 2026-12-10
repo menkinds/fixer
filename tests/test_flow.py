@@ -345,7 +345,7 @@ def test_home_html_structure(client, env):
     for name in ("루시", "라라", "모토코", "타치코마", "러너 연결 전"):
         assert name in html
     assert 'data-lucide="bot"' in html and 'data-lucide="signpost"' in html
-    assert "#4ff0b0" in html and "prefers-reduced-motion" in html and "radial-gradient" in html
+    assert "var(--ok)" in html and "prefers-reduced-motion" in html and "/static/theme.css" in html
     assert "href=\"/inbox?l=personal\"" in html and "href=\"/inbox?l=company\"" in html
 
 

@@ -29,7 +29,7 @@ def test_manifest(client):
     assert r.status_code == 200
     assert r.headers["content-type"].split(";")[0] in ("application/manifest+json", "application/json")
     m = r.json()
-    assert (m["name"], m["theme_color"], m["background_color"]) == ("FIXER", "#2F7DF6", "#2F7DF6")
+    assert (m["name"], m["theme_color"], m["background_color"]) == ("FIXER", "#07060d", "#07060d")
     got = {(i["sizes"], i["purpose"]) for i in m["icons"]}
     assert got == {("192x192", "any"), ("512x512", "any"), ("512x512", "maskable")}
     for i in m["icons"]:
@@ -67,5 +67,5 @@ def test_base_head(client):
     for s in ("icon-192.png", "favicon-48.png", "favicon-32.png"):
         assert f'rel="icon"' in t and f"/static/icons/{s}" in t
     assert 'rel="apple-touch-icon" href="/static/icons/apple-touch-icon.png"' in t
-    assert '<meta name="theme-color" content="#2F7DF6">' in t
+    assert '<meta name="theme-color" content="#07060d">' in t
     assert re.search(r'navigator\.serviceWorker && window\.isSecureContext\) navigator\.serviceWorker\.register\("/sw\.js"\)', t)

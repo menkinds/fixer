@@ -32,5 +32,5 @@
 </table>
 {% endif %}
 {% if lucy %}<p class="muted">루시(자기 보고): {{ lucy.percent_used|round|int }}%{% if lucy.plan_note %} · {{ lucy.plan_note }}{% endif %} · {{ lucy.recorded_at|kst }}</p>{% endif %}
-<style>:root{--lucy:#d9822b}@media(prefers-color-scheme:dark){:root{--lucy:#f0a050}}.range a{display:inline-block;padding:8px 14px;min-height:44px;box-sizing:border-box;border:1px solid var(--line);border-radius:12px;text-decoration:none;color:var(--brand);background:var(--surface)}.range a.on{background:var(--brand);color:#fff}table[data-peaks]{width:100%;border-collapse:collapse}table[data-peaks] td,table[data-peaks] th{padding:6px 8px;border-bottom:1px solid var(--line);text-align:left}</style>
+<style>.range a{display:inline-block;padding:8px 14px;min-height:44px;box-sizing:border-box;border:1px solid var(--line);border-radius:12px;text-decoration:none;color:var(--brand);background:var(--surface)}.range a.on{background:var(--brand);color:var(--bg)}table[data-peaks]{width:100%;border-collapse:collapse}table[data-peaks] td,table[data-peaks] th{padding:6px 8px;border-bottom:1px solid var(--line);text-align:left}</style>
 {% endblock %}
