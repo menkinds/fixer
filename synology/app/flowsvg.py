@@ -126,15 +126,19 @@ class _Svg:
 
     def node(self, key: str, cx: float, cy: float, size: float, icon: str, label: str, tier: int, *,
              tip: str = "", kind: str = "", side: str = "", role: str = "", accent: str = "",
-             agent: str = "", href: str = "", wrap: bool = False) -> None:
+             agent: str = "", href: str = "", wrap: bool = False, contact: dict | None = None) -> None:
         on = " on" if key in self.glow else ""
         on += " hot" if key in self.hot else ""
         on += " err" if key in self.err else (" wait" if key in self.wait else "")
         acc = f" {accent}" if accent else ""
         tip = tip or label
+        if contact is not None:  # agent node: freshness variable, dashed ring when there is no record, tooltip line
+            tip = f"{label}\n{tip}\n{contact['last_contact_text']}"
+            acc += " nofresh" if contact["contact_none"] else ""
         name = f"{label} · {tip}" if tip != label else label
+        fr = f' style="--fresh:{contact["freshness"]:g}"' if contact is not None else ""
         if agent:  # clickable: opens the agent card
-            out = [f'<g class="node t{tier} {kind}{acc}{on} clickable" data-node="{escape(key)}" data-agent="{escape(agent)}" '
+            out = [f'<g class="node t{tier} {kind}{acc}{on} clickable" data-node="{escape(key)}" data-agent="{escape(agent)}"{fr} '
                    f'tabindex="0" role="button" aria-expanded="false" aria-label="{escape(name)} 카드 보기">']
         elif href:  # a link to a FIXER page
             out = [f'<a href="{escape(href)}" aria-label="{escape(name)} 열기"><g class="node t{tier} {kind}{acc}{on}" data-node="{escape(key)}">']
@@ -148,7 +152,8 @@ class _Svg:
             out.append(f'<circle class="sq" cx="{cx:g}" cy="{cy:g}" r="{size / 2:g}" fill="url(#nf)"/>')
         else:
             out.append(f'<rect class="sq" x="{cx - size / 2:g}" y="{cy - size / 2:g}" width="{size}" height="{size}" rx="{size // 3.2:g}" fill="url(#nf)"/>')
-        out.append(_icon(icon, cx, cy, size * .5))
+        ic = _icon(icon, cx, cy, size * .5)
+        out.append(ic.replace("<g ", '<g class="aic" ', 1) if contact is not None else ic)
         if side:  # text to the right of the node (top tiers: keeps the vertical line clear)
             out.append(f'<text class="nlabel big" x="{cx + size / 2 + 14:g}" y="{cy - (2 if role else -5):g}">{escape(label)}</text>')
             if role:
@@ -183,20 +188,26 @@ class _Svg:
         self.body.append(f'<rect class="panel {cls}" x="{x:g}" y="{y:g}" width="{w:g}" height="{h:g}" rx="18" fill="url(#pf)"/>' + head)
 
 
-def _group(svg: _Svg, x: float, y: float, w: float, rows: int, title: str, cls: str, items: list[tuple], href: str = "") -> None:
+NO_CONTACT = {"freshness": flow.FRESH_NONE, "contact_none": True, "last_contact_text": "마지막 접속 기록 없음"}
+
+
+def _group(svg: _Svg, x: float, y: float, w: float, rows: int, title: str, cls: str, items: list[tuple], href: str = "",
+           contacts: dict | None = None) -> None:
     h = 40 + rows * ROW_H
     svg.panel(x, y, w, h, title, "user" if cls == "personal" else "building-2", cls, href)
     x0 = x + (w - COLS_PER_ROW * PITCH) / 2 + PITCH / 2
     for i, (ident, label, role) in enumerate(items):
         r, c = divmod(i, COLS_PER_ROW)
         svg.node(ident, x0 + c * PITCH, y + 40 + r * ROW_H + 28, 52, "bot", label, 3, tip=role or label,
-                 kind="agent", accent=cls, agent=ident, wrap=True)
+                 kind="agent", accent=cls, agent=ident, wrap=True,
+                 contact=(contacts or {}).get(ident, NO_CONTACT))
 
 
 def _layout(state: dict, glow: set[str], subs: dict[str, str]) -> str:
     active = set(state.get("active_edges", ()))
     svg = _Svg(glow, subs, active, set(state.get("wait_nodes", ())), set(state.get("error_nodes", ())))
     personal, company = agent_groups(state)
+    contacts = {_ident(a["name"]): a for a in state.get("agents", []) if "freshness" in a}
 
     # tier 0: 주인 (largest node, yellow neon)
     svg.tier(0)
@@ -241,8 +252,8 @@ def _layout(state: dict, glow: set[str], subs: dict[str, str]) -> str:
     pcx, ccx = GUT + pw / 2, px2 + pw / 2
     svg.edge("edge-tachi-personal", f"M{pcx:g},{fy + fh} V{py}", "lane-personal", arrow=True, cls="personal")
     svg.edge("edge-tachi-company", f"M{ccx:g},{fy + fh} V{py}", "lane-company", arrow=True, cls="company")
-    _group(svg, GUT, py, pw, rows, "개인", "personal", personal, "/inbox?l=personal")
-    _group(svg, px2, py, pw, rows, "회사", "company", company, "/inbox?l=company")
+    _group(svg, GUT, py, pw, rows, "개인", "personal", personal, "/inbox?l=personal", contacts)
+    _group(svg, px2, py, pw, rows, "회사", "company", company, "/inbox?l=company", contacts)
     dx = GUT + pw + DIV_W / 2
     shield = _icon("shield", dx, py + 30, 22, "currentColor").replace("<g ", '<g class="shield" ', 1)
     svg.body.append(f'<g class="oneway"><title>회사 → 개인 열람 불가 · 회사 쪽에서는 개인 작업·저장소를 볼 수 없음</title>'

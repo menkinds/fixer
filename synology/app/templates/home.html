@@ -13,6 +13,9 @@
 <span class="chip" title="에르메스 -> 루시">에르메스 → 루시 <small>못 풀면 넘김</small></span>
 <span class="chip" title="루시 -> 용용 (2시간 무응답도)">루시 → 용용 <small>용용이 답할 질문</small></span>
 </div>
+<div class="flegend fresh" id="fresh-legend" aria-label="활성도">
+<span>{{ icon('activity') }}</span><span>방금</span><span class="fbar" role="img" aria-label="밝을수록 최근에 접속"></span><span>14일+</span><span class="chip">점선 링 <small>기록 없음</small></span>
+</div>
 <p class="muted" id="flow-note"></p>
 </div>
 <aside id="apps-slot" class="neon-panel" aria-label="내 앱 목록">
@@ -30,10 +33,12 @@
     <div class="gh">
       <span class="gic{{ ' disp' if a.key == 'tachikoma' }}">{{ icon('signpost' if a.key == 'tachikoma' else 'bot') }}</span>
       <h3>{{ a.name }}</h3>
+      <span class="pill fresh fbadge" data-f="badge" style="--fresh:{{ a.freshness }}">{{ a.contact_badge }}</span>
       <span class="pill{{ ' on' if a.active }}" data-f="active">{{ '활성' if a.active else '대기' }}</span>
     </div>
     <p class="prof" data-f="prof">{{ a.profile_summary }}</p>
     <dl>
+      <div><dt>활성도</dt><dd data-f="contact">{{ a.last_contact_text }}</dd></div>
       <div><dt>활성 상태 · FIXER 최근 호출</dt><dd data-f="seen">{{ a.last_seen_text or '기록 없음' }}</dd></div>
       <div><dt>마지막 접속 · GBrain</dt><dd data-f="used">{{ a.last_used_text or '기록 없음' }}</dd></div>
       <div><dt>남은 사용량</dt><dd data-f="usage">{{ a.usage.text }}</dd></div>
@@ -42,7 +47,7 @@
 {% endfor %}
 {% for ident, label, role, grp in stubs %}
   <article class="gcard stub" data-ident="{{ ident }}" hidden>
-    <div class="gh"><span class="gic">{{ icon('bot') }}</span><h4>{{ label }}</h4><span class="pill">{{ '회사' if grp == 'company' else '개인' }}</span></div>
+    <div class="gh"><span class="gic">{{ icon('bot') }}</span><h4>{{ label }}</h4><span class="pill fresh fbadge" style="--fresh:{{ fresh_none }}">기록 없음</span><span class="pill">{{ '회사' if grp == 'company' else '개인' }}</span></div>
     <p class="prof">{{ role }}</p>
     <dl><div><dt>상태</dt><dd>FIXER에 기록 없음</dd></div></dl>
   </article>
@@ -142,6 +147,13 @@
       c.classList.toggle("on", a.active);
       var p = c.querySelector('[data-f="active"]'); p.textContent = a.active ? "활성" : "대기"; p.classList.toggle("on", a.active);
       set(c, '[data-f="prof"]', a.profile_summary);
+      var bd = c.querySelector('[data-f="badge"]'); if (bd) { bd.textContent = a.contact_badge; bd.style.setProperty("--fresh", a.freshness); }
+      set(c, '[data-f="contact"]', a.last_contact_text);
+      var nd = document.querySelector('.flowsvg .node[data-node="' + c.dataset.ident + '"]');
+      if (nd) {
+        nd.style.setProperty("--fresh", a.freshness); nd.classList.toggle("nofresh", !!a.contact_none);
+        var parts = (nd.dataset.tip || "").split("\n"); nd.dataset.tip = parts.slice(0, 2).join("\n") + "\n" + a.last_contact_text;
+      }
       set(c, '[data-f="seen"]', a.last_seen_text || "기록 없음");
       set(c, '[data-f="used"]', a.last_used_text || "기록 없음");
       set(c, '[data-f="usage"]', a.usage.text);

@@ -5,10 +5,11 @@ Else, or on any error, the built-in list. Active state comes from FIXER (running
 """
 
 import json
+import math
 import os
 import time
 import urllib.request
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from . import db, usage
 from .logging_setup import get_logger
@@ -80,6 +81,64 @@ def _kst(ts: str | None) -> str:
 def _fresh(ts: str | None) -> bool:
     dt, now = db.parse_ts(ts), datetime.now(timezone.utc)
     return dt is not None and 0 <= (now - dt).total_seconds() < ACTIVE_SECONDS
+
+
+FRESH_FULL_HOURS = 1       # up to 1 hour: full brightness
+FRESH_FLOOR_HOURS = 336    # 14 days: the floor
+FRESH_FLOOR = 0.2
+FRESH_NONE = 0.12          # no record at all
+_KST = timezone(timedelta(hours=9))
+
+
+def freshness(seconds: float | None) -> float:
+    """Brightness 0.0-1.0 from seconds since the last contact. None = no record."""
+    if seconds is None:
+        return FRESH_NONE
+    h = max(0.0, seconds) / 3600
+    if h <= FRESH_FULL_HOURS:
+        return 1.0
+    if h >= FRESH_FLOOR_HOURS:
+        return FRESH_FLOOR
+    return 1 - 0.8 * math.log(h) / math.log(FRESH_FLOOR_HOURS)
+
+
+def relative_ko(seconds: float) -> str:
+    s = max(0, int(seconds))
+    if s < 60:
+        return "방금"
+    if s < 3600:
+        return f"{s // 60}분 전"
+    if s < 86400:
+        return f"{s // 3600}시간 전"
+    return f"{s // 86400}일 전"
+
+
+def badge_text(seconds: float | None) -> str:
+    """Short pill text for the agent card."""
+    if seconds is None:
+        return "기록 없음"
+    if seconds >= FRESH_FLOOR_HOURS * 3600:
+        return "14일+"
+    return relative_ko(seconds)
+
+
+def contact_info(last_seen: str | None, last_used: str | None, running: bool, now: datetime) -> dict:
+    """last_contact = the newest of last_seen and last_used. A running task forces freshness 1.0.
+
+    Only the agent's own two times are read, so a company agent never reads personal data."""
+    best = None
+    for ts in (last_seen, last_used):
+        dt = db.parse_ts(ts)
+        if dt is not None and (best is None or dt > best):
+            best = dt
+    age = None if best is None else max(0.0, (now - best).total_seconds())
+    if best is None:
+        text = "마지막 접속 기록 없음"
+    else:
+        text = f"마지막 접속 {relative_ko(age)} ({best.astimezone(_KST).strftime('%m/%d %H:%M')} KST)"
+    return {"last_contact": best.isoformat() if best else None, "last_contact_text": text,
+            "freshness": 1.0 if running else round(freshness(age), 3), "contact_none": best is None and not running,
+            "contact_badge": "방금" if running else badge_text(age)}
 
 
 def _usage(key: str) -> dict:
@@ -212,6 +271,7 @@ def state() -> dict:
     base = [{"key": ALIASES.get(a["name"].lower(), ALIASES.get(a["name"], "")), **a} for a in listed] if listed else [
         {"key": k, "name": n, "profile_summary": p, "last_used": ""} for k, n, p in FALLBACK]
     agents = []
+    now0 = datetime.now(timezone.utc)
     for i, a in enumerate(base):
         key = a["key"] or f"x{i}"
         last_seen = seen.get(key) if key in db.AGENTS else None
@@ -221,6 +281,7 @@ def state() -> dict:
             "last_seen": last_seen, "last_seen_text": _kst(last_seen),
             "last_used": a["last_used"] or None, "last_used_text": _kst(a["last_used"]),
             "usage": _usage(key),
+            **contact_info(last_seen, a["last_used"] or None, key in running_by, now0),
         })
     on = {a["key"] for a in agents if a["active"]}
     glow = set()

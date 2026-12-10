@@ -99,7 +99,7 @@ html:has(body.noscroll),body.noscroll{overflow:hidden;height:100%;overscroll-beh
 .flegend .chip{display:inline-flex;gap:6px;align-items:center;border:1px solid var(--line);border-radius:99px;padding:2px 10px;background:var(--surface-2);color:var(--text);font-family:var(--mono)}
 .flegend .chip small{color:var(--muted);font-family:inherit;font-size:.72rem}
 #flow-note{margin:4px 0 0;font-size:.74rem}
-#flow-tip{position:fixed;z-index:40;max-width:260px;padding:6px 10px;border:1px solid var(--neon-cyan);border-radius:8px;background:var(--surface);color:var(--text);font-size:.78rem;box-shadow:var(--glow-cyan);pointer-events:none}
+#flow-tip{white-space:pre-line;position:fixed;z-index:40;max-width:260px;padding:6px 10px;border:1px solid var(--neon-cyan);border-radius:8px;background:var(--surface);color:var(--text);font-size:.78rem;box-shadow:var(--glow-cyan);pointer-events:none}
 #flow-tip[hidden]{display:none}
 @media(max-width:899px){
 .fx.home{grid-template-columns:minmax(0,1fr)}
@@ -154,7 +154,15 @@ html:has(body.noscroll),body.noscroll{overflow:hidden;height:100%;overscroll-beh
 .flowsvg .node.t1 .lift{filter:drop-shadow(0 0 7px color-mix(in srgb,var(--neon-magenta) 55%,transparent))}
 .flowsvg .t2 .sq{stroke:var(--text);stroke-opacity:.6}
 .flowsvg .t3 .sq{stroke:var(--muted)}
-.flowsvg .t3.personal .sq{stroke:var(--lane-personal);stroke-opacity:.7}.flowsvg .t3.company .sq{stroke:var(--lane-company);stroke-opacity:.7}
+.flowsvg .t3.personal{--lc:var(--lane-personal)}.flowsvg .t3.company{--lc:var(--lane-company)}
+@property --fresh{syntax:"<number>";inherits:true;initial-value:.12}
+.flowsvg .node.agent{transition:--fresh var(--dur-slow,600ms) var(--ease-out)}
+.flowsvg .t3.agent .sq{stroke:color-mix(in srgb,var(--lc) calc(var(--fresh) * 100%),var(--muted));stroke-opacity:calc(.3 + .7 * var(--fresh))}
+.flowsvg .t3.agent .lift{filter:drop-shadow(0 0 calc(8px * var(--fresh)) color-mix(in srgb,var(--lc) calc(var(--fresh) * 70%),transparent))}
+.flowsvg .node.agent .aic{opacity:calc(.25 + .75 * var(--fresh));transition:opacity var(--dur-slow,600ms) var(--ease-out)}
+.flowsvg .node.agent.nofresh .sq{stroke-dasharray:3 3}
+.flegend.fresh{margin-top:4px}.flegend .fbar{width:120px;height:8px;border-radius:99px;border:1px solid var(--line);background:linear-gradient(90deg,var(--neon-cyan),color-mix(in srgb,var(--neon-cyan) 20%,var(--muted)))}
+.fbadge{font-family:var(--mono);font-size:.72rem}.pill.fresh{border-color:color-mix(in srgb,var(--neon-cyan) calc(var(--fresh) * 100%),var(--line));color:color-mix(in srgb,var(--neon-cyan) calc(var(--fresh) * 100%),var(--muted))}
 .flowsvg .t4 .sq{stroke:var(--muted);stroke-opacity:.8}
 .flowsvg .nlabel{fill:var(--text);font-size:13px}
 .flowsvg .nlabel.big{font-size:18px;font-weight:700}
