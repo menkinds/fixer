@@ -24,7 +24,7 @@ def test_merged_inbox_and_lane_select(client):
 
 def test_header_has_one_inbox_link(client):
     html = client.get("/questions").text
-    head = html[html.index("<header>"):html.index("</header>")]
+    head = html[html.index("<header"):html.index("</header>")]
     assert 'href="/inbox"' in head
     assert 'href="/personal"' not in head and 'href="/company"' not in head
 
