@@ -26,3 +26,9 @@ def test_create_and_edit_go_to_inbox(client):
     r = client.post(f"/personal/tasks/{tid}", data={"title": "inbox go 2"}, follow_redirects=False)
     assert r.status_code == 303 and r.headers["location"] == "/personal"
     assert db.get_task(tid)["title"] == "inbox go 2"
+
+
+def test_saving_overlay_is_not_bright(client):
+    html = client.get("/").text
+    assert "rgba(255,255,255" not in html.split(".saving{")[1].split("}")[0]
+    assert "var(--bg) 35%" in html
