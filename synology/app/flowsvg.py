@@ -12,12 +12,14 @@ from markupsafe import Markup
 from . import flow
 from .icons import ICONS
 
-W = 420
-LX, RX, CX = 54, 374, 214  # content panel edges and centre
-COLS = (94, 174, 254, 334)
-SPINE_L, SPINE_R, RET_X = 44, 388, 404
-
-TIER_LABELS = ("주인", "대장", "운영", "에이전트", "저장소·배포")
+W = 960
+GUT = 96                 # left gutter for the tier labels
+RIGHT = 952              # right edge of the content
+CX = (GUT + RIGHT) // 2  # centre line of the chain of command
+TIER_ORDER = ("주인", "대장", "운영", "에이전트", "저장소·배포")
+TIER_LABELS = TIER_ORDER
+COLS_PER_ROW, PITCH, ROW_H = 5, 80, 96
+DIV_W = 56               # the one-way divider between the two agent panels
 
 # (ident, label, role). ident is the data-node used for the glow.
 FIXED_PERSONAL = (
@@ -32,11 +34,11 @@ ALIAS = {**flow.ALIASES, "탈리아": "talia", "키위": "kiwi", "레베카": "r
 LEADERSHIP = {"lucy", "tachikoma"}  # shown in their own tiers, not as agents
 
 # Count badges: sub id -> (node, corner). Same ids as before, so the poll script keeps working.
-TAB_LINKS = {"inbox": "/questions", "docs": "/events"}  # header tabs behind the FIXER icons
 SUBS = {"lara-run": ("lara", "tr"), "lara-use": ("lara", "br"), "lucy-use": ("lucy", "br"),
         "inbox-q": ("inbox", "tr"), "confirm-n": ("you", "tr"), "hermes-q": ("hermes", "tr")}
-
-
+# Every fixed node opens a FIXER page. /events has no pr or deploy tag in the code, so those two open the whole list.
+LINKS = {"you": "/questions?to=owner", "tasks": "/inbox", "inbox": "/questions", "docs": "/events", "hermes": "/hermes",
+         "usage": "/usage", "repo": "/repos", "pr": "/events", "deploy": "/events"}
 def _ident(name: str) -> str:
     n = " ".join(name.split())
     return ALIAS.get(n) or ALIAS.get(n.casefold()) or n.casefold()
@@ -72,8 +74,28 @@ def _icon(name: str, cx: float, cy: float, size: float, color: str = "currentCol
             f'stroke-width="2" stroke-linecap="round" stroke-linejoin="round">{ICONS[name]}</g>')
 
 
-def _clip(s: str, n: int = 8) -> str:
-    return s if len(s) <= n else s[: n - 1] + "…"
+def _wrap(label: str, per: int = 6) -> list[str]:
+    """Split an agent name into at most 2 lines. Hangul counts 1, other letters .6. Only a very long name gets an ellipsis."""
+    def w(t: str) -> float:
+        return sum(1 if ord(c) > 0x2E80 else .6 for c in t)
+    if w(label) <= per:
+        return [label]
+    words = label.split()
+    if len(words) > 1:
+        for k in range(1, len(words)):
+            a, b = " ".join(words[:k]), " ".join(words[k:])
+            if w(a) <= per + 1 and w(b) <= per + 1:
+                return [a, b]
+    out, cur = [], ""
+    for ch in label:
+        if w(cur + ch) > per and cur:
+            out.append(cur)
+            cur = ""
+        cur += ch
+    out.append(cur)
+    if len(out) > 2:
+        out = [out[0], out[1][:-1] + "…"]
+    return out
 
 
 class _Svg:
@@ -81,142 +103,159 @@ class _Svg:
         self.glow, self.subs = glow, subs
         self.body: list[str] = []
         self.edges = 0
+        self.open = False
 
-    def edge(self, d: str, arrow: bool = False, dot: bool = True, cls: str = "") -> None:
+    def tier(self, i: int) -> None:
+        """Start the group of tier i. The CSS staggers the groups from top to bottom."""
+        self.finish()
+        self.body.append(f'<g class="tg" style="--i:{i}" data-tier="{i}">')
+        self.open = True
+
+    def finish(self) -> None:
+        if self.open:
+            self.body.append("</g>")
+            self.open = False
+
+    def edge(self, d: str, arrow: bool = False, cls: str = "") -> None:
         i, self.edges = self.edges, self.edges + 1
         mark = ' marker-end="url(#ah)"' if arrow else ""
         self.body.append(f'<path id="e{i}" class="edge {cls}"{mark} d="{d}"/>')
-        if dot:
-            self.body.append(f'<circle class="dot" r="2.4"><animateMotion dur="{3.4 + (i % 3) * .6:g}s" '
-                             f'begin="{i * .4:g}s" repeatCount="indefinite"><mpath href="#e{i}"/></animateMotion></circle>')
 
     def node(self, key: str, cx: float, cy: float, size: float, icon: str, label: str, tier: int, *,
-             title: str = "", kind: str = "", side: str = "", sub: str = "", accent: str = "",
-             agent: str = "", href: str = "") -> None:
+             tip: str = "", kind: str = "", side: str = "", role: str = "", accent: str = "",
+             agent: str = "", href: str = "", wrap: bool = False) -> None:
         on = " on" if key in self.glow else ""
         acc = f" {accent}" if accent else ""
-        if agent:  # clickable: opens the agent card (tap target at least 48 units wide)
+        tip = tip or label
+        name = f"{label} · {tip}" if tip != label else label
+        if agent:  # clickable: opens the agent card
             out = [f'<g class="node t{tier} {kind}{acc}{on} clickable" data-node="{escape(key)}" data-agent="{escape(agent)}" '
-                   f'tabindex="0" role="button" aria-expanded="false" aria-label="{escape(label)} 카드 보기">']
-            hit = max(size, 48)
-            out.append(f'<rect class="hit" x="{cx - hit / 2:g}" y="{cy - hit / 2:g}" width="{hit}" height="{hit + 16}" fill="transparent"/>')
-        elif href:  # a link to a FIXER page (not an agent card)
-            out = [f'<a href="{escape(href)}" aria-label="{escape(label)} 보기"><g class="node t{tier} {kind}{acc}{on}" data-node="{escape(key)}">']
+                   f'tabindex="0" role="button" aria-expanded="false" aria-label="{escape(name)} 카드 보기">']
+        elif href:  # a link to a FIXER page
+            out = [f'<a href="{escape(href)}" aria-label="{escape(name)} 열기"><g class="node t{tier} {kind}{acc}{on}" data-node="{escape(key)}">']
         else:
             out = [f'<g class="node t{tier} {kind}{acc}{on}" data-node="{escape(key)}">']
-        if title:
-            out.append(f"<title>{escape(title)}</title>")
+        out.append('<g class="lift">')
+        out.append(f"<title>{escape(tip)}</title>")
+        hit = max(size, 56)
+        out.append(f'<rect class="hit" x="{cx - hit / 2:g}" y="{cy - hit / 2:g}" width="{hit:g}" height="{hit + 30:g}" fill="transparent"/>')
         if kind == "agent":  # agent icons are circles
             out.append(f'<circle class="sq" cx="{cx:g}" cy="{cy:g}" r="{size / 2:g}" fill="url(#nf)"/>')
         else:
             out.append(f'<rect class="sq" x="{cx - size / 2:g}" y="{cy - size / 2:g}" width="{size}" height="{size}" rx="{size // 3.2:g}" fill="url(#nf)"/>')
         out.append(_icon(icon, cx, cy, size * .5))
-        if side:  # text to the left of the node (top tiers: keeps the vertical line clear)
-            out.append(f'<text class="nlabel big" x="{cx - size / 2 - 12:g}" y="{cy - (2 if sub else -5):g}" text-anchor="end">{escape(label)}</text>')
-            if sub:
-                out.append(f'<text class="nsub" x="{cx - size / 2 - 12:g}" y="{cy + 14:g}" text-anchor="end">{escape(sub)}</text>')
+        if side:  # text to the right of the node (top tiers: keeps the vertical line clear)
+            out.append(f'<text class="nlabel big" x="{cx + size / 2 + 14:g}" y="{cy - (2 if role else -5):g}">{escape(label)}</text>')
+            if role:
+                out.append(f'<text class="nsub" x="{cx + size / 2 + 14:g}" y="{cy + 16:g}">{escape(role)}</text>')
         else:
-            out.append(f'<text class="nlabel" x="{cx:g}" y="{cy + size / 2 + 14:g}" text-anchor="middle">{escape(_clip(label))}</text>')
+            ly = cy + size / 2 + 15
+            lines = _wrap(label) if wrap else [label]
+            for n, line in enumerate(lines):
+                out.append(f'<text class="nlabel" x="{cx:g}" y="{ly + n * 13:g}" text-anchor="middle">{escape(line)}</text>')
+            if role:
+                out.append(f'<text class="nsub" x="{cx:g}" y="{ly + len(lines) * 13:g}" text-anchor="middle">{escape(role)}</text>')
         for sid, (n, corner) in SUBS.items():
             if n != key:
                 continue
             bx = cx + size / 2 - 2
             by = cy - size / 2 + 2 if corner == "tr" else cy + size / 2 - 2
             text = self.subs.get(sid, "")
-            out.append(f'<g class="sub{"" if text else " off"}" data-sub="{sid}"><circle cx="{bx:g}" cy="{by:g}" r="10"/>'
+            out.append(f'<g class="sub{"" if text else " off"}" data-sub="{sid}"><circle cx="{bx:g}" cy="{by:g}" r="11"/>'
                        f'<text x="{bx:g}" y="{by + 3.5:g}" text-anchor="middle">{escape(text)}</text></g>')
-        out.append("</g></a>" if href and not agent else "</g>")
+        out.append("</g></g></a>" if href and not agent else "</g></g>")
         self.body.append("".join(out))
 
-    def tier_label(self, tier: int, y0: float, y1: float) -> None:
-        cy = (y0 + y1) / 2
-        self.body.append(f'<line class="tline t{tier}" x1="30" y1="{y0 + 4:g}" x2="30" y2="{y1 - 4:g}"/>'
-                         f'<text class="tier t{tier}" transform="translate(18,{cy:g}) rotate(-90)" text-anchor="middle">'
-                         f'{escape(TIER_LABELS[tier])}</text>')
+    def tier_label(self, tier: int, y: float) -> None:
+        self.body.append(f'<text class="tier t{tier}" x="8" y="{y:g}">{escape(TIER_ORDER[tier])}</text>'
+                         f'<line class="tline t{tier}" x1="8" y1="{y + 7:g}" x2="{GUT - 14}" y2="{y + 7:g}"/>')
 
-    def panel(self, y: float, h: float, title: str, icon: str, cls: str, href: str = "") -> None:
-        head = (_icon(icon, LX + 20, y + 19, 14, "currentColor").replace("<g ", f'<g class="pic {cls}" ', 1)
-                + f'<text class="ptitle {cls}" x="{LX + 34}" y="{y + 23:g}">{escape(title)}</text>')
+    def panel(self, x: float, y: float, w: float, h: float, title: str, icon: str, cls: str, href: str = "") -> None:
+        head = (_icon(icon, x + 22, y + 21, 15, "currentColor").replace("<g ", f'<g class="pic {cls}" ', 1)
+                + f'<text class="ptitle {cls}" x="{x + 38:g}" y="{y + 26:g}">{escape(title)}</text>')
         if href:  # the title opens the header tab of the same name
             head = f'<a href="{escape(href)}" aria-label="{escape(title)} 보기">{head}</a>'
-        self.body.append(f'<rect class="panel {cls}" x="{LX}" y="{y:g}" width="{RX - LX}" height="{h:g}" rx="22" fill="url(#pf)"/>' + head)
+        self.body.append(f'<rect class="panel {cls}" x="{x:g}" y="{y:g}" width="{w:g}" height="{h:g}" rx="18" fill="url(#pf)"/>' + head)
 
 
-def _group(svg: _Svg, y: float, title: str, cls: str, items: list[tuple], href: str = "") -> tuple[float, float]:
-    rows = max(1, -(-len(items) // 4))
-    h = 34 + rows * 74
-    svg.panel(y, h, title, "user" if cls == "personal" else "building-2", cls, href)
+def _group(svg: _Svg, x: float, y: float, w: float, rows: int, title: str, cls: str, items: list[tuple], href: str = "") -> None:
+    h = 40 + rows * ROW_H
+    svg.panel(x, y, w, h, title, "user" if cls == "personal" else "building-2", cls, href)
+    x0 = x + (w - COLS_PER_ROW * PITCH) / 2 + PITCH / 2
     for i, (ident, label, role) in enumerate(items):
-        r, c = divmod(i, 4)
-        svg.node(ident, COLS[c], y + 34 + r * 74 + 24, 44, "bot", label, 3, title=f"{label} · {role}" if role else label,
-                 kind="agent", accent=cls, agent=ident)
-    return y + h, y + h / 2
+        r, c = divmod(i, COLS_PER_ROW)
+        svg.node(ident, x0 + c * PITCH, y + 40 + r * ROW_H + 28, 52, "bot", label, 3, tip=role or label,
+                 kind="agent", accent=cls, agent=ident, wrap=True)
 
 
 def _layout(state: dict, glow: set[str], subs: dict[str, str]) -> str:
     svg = _Svg(glow, subs)
     personal, company = agent_groups(state)
 
-    # tier 0: 주인
-    y0, c0 = 8, 52
-    svg.node("you", CX, c0, 72, "user", "YongJin (너)", 0, title="주인", side="l", sub="주인", kind="owner")
-    svg.node("usage", COLS[3], c0, 52, "chart-line", "추이", 2, title="추이 · 한도 사용량", kind="ops", href="/usage")
-    svg.tier_label(0, y0, 96)
+    # tier 0: 주인 (largest node, yellow neon)
+    svg.tier(0)
+    c0 = 50
+    svg.tier_label(0, 14)
+    svg.node("you", CX, c0, 78, "user", "YongJin (너)", 0, tip="주인 · 용용이 답할 질문 보기", side="r", role="주인", kind="owner", href=LINKS["you"])
+    svg.node("usage", RIGHT - 40, c0, 52, "chart-line", "추이", 2, tip="한도 사용량 추이 보기", kind="ops", href=LINKS["usage"])
     # tier 1: 대장
-    c1 = 148
-    svg.edge(f"M{CX},{c0 + 36} V{c1 - 32}", arrow=True)
-    svg.node("lucy", CX, c1, 64, "bot", "루시", 1, title="대장 · 질문 2차 답변, 작업 지시", side="l", sub="대장 · 질문 2차", kind="lead", agent="lucy")
-    svg.body.append(f'<g class="crown" style="color:var(--warn)">{_icon("crown", CX + 26, c1 - 28, 16, "currentColor")}</g>')
-    svg.tier_label(1, 104, 192)
-    # tier 2: 운영 (FIXER with 타치코마 and the first responder 에르메스 inside)
-    fy, fh = 200, 204
-    svg.edge(f"M{CX},{c1 + 32} V{fy}", arrow=True)
-    svg.panel(fy, fh, "FIXER", "wrench", "ops")
-    ny = fy + 34 + 26
-    for key, cx, ic, label, ttl in (("tasks", COLS[0], "list-checks", "작업함", "작업함"), ("inbox", COLS[1], "circle-help", "질문함", "질문함"),
-                                    ("docs", COLS[2], "scroll-text", "문서함", "문서함")):
-        svg.node(key, cx, ny, 52, ic, label, 2, title=ttl, kind="ops", href=TAB_LINKS.get(key, ""))
-    svg.node("tachi", COLS[3], ny, 56, "signpost", "타치코마", 2, title="타치코마 · FIXER 안의 스케줄러(디스패처)", kind="dispatch", agent="tachikoma")
-    hy = ny + 92
-    svg.node("hermes", COLS[3], hy, 52, "bot-message-square", "에르메스", 2,
-             title="에르메스 · 질문 1차 답변(무료 LLM). 못 풀면 루시에게", kind="ops", href="/hermes")
-    chips = (("질문 → 에르메스", "1차 · 무료 LLM", "질문 -> 에르메스"),
-             ("에르메스 → 루시", "못 풀면 넘김", "에르메스 -> 루시"),
-             ("루시 → 용용", "용용이 답할 질문", "루시 -> 용용 (2시간 무응답도)"))
-    for j, (a, b, tip) in enumerate(chips):
-        yy = fy + 116 + j * 24
-        svg.body.append(f'<g class="chip"><title>{escape(tip)}</title><rect x="{LX + 14}" y="{yy:g}" width="100" height="16" rx="8"/>'
-                        f'<text x="{LX + 64}" y="{yy + 11.5:g}" text-anchor="middle">{a}</text>'
-                        f'<text class="cdesc" x="{LX + 122}" y="{yy + 11.5:g}">{b}</text></g>')
-    svg.tier_label(2, fy, fy + fh)
-    # tier 3: 에이전트
-    py = fy + fh + 22
-    pb, pm = _group(svg, py, "개인", "personal", personal, "/inbox?l=personal")
-    cy_ = pb + 14
-    cb, cm = _group(svg, cy_, "회사", "company", company, "/inbox?l=company")
-    svg.edge(f"M{COLS[3] + 28},{ny} H{SPINE_R} V{cm} H{RX}")  # 타치코마 sends work to the agents
-    svg.edge(f"M{SPINE_R},{pm} H{RX}", dot=False)
-    svg.tier_label(3, py, cb)
-    # tier 4: 저장소·배포
-    ry = cb + 24 + 24
-    svg.edge(f"M{LX},{pm} H{SPINE_L} V{ry} H{COLS[0] - 24}", arrow=True, cls="personal")
-    svg.edge(f"M{LX},{cm} H{SPINE_L} V{ry}", dot=False, cls="company")
-    svg.node("repo", COLS[0], ry, 48, "github", "GitHub 레포", 4, title="GitHub 레포 · 저장소 설정", kind="repo", href="/repos")
-    svg.node("pr", CX, ry, 48, "git-pull-request", "GitHub PR", 4,
-             title="GitHub PR · CI 통과·충돌 없으면 FIXER가 병합", kind="repo")
-    svg.node("deploy", COLS[3], ry, 48, "rocket", "nas-runner", 4, title="nas-runner · 병합 뒤 NAS 배포", kind="repo")
-    svg.edge(f"M{COLS[0] + 24},{ry} H{CX - 24}", arrow=True)
-    jx = (CX + COLS[3]) / 2
-    svg.edge(f"M{CX + 24},{ry} H{COLS[3] - 24}", arrow=True)
-    yb = ry + 50
-    # a PR the merge rules hold back becomes a question: back up to the first responder
-    svg.edge(f"M{jx:g},{ry} V{yb} H{RET_X} V{hy} H{COLS[3] + 26 + 2}", arrow=True, cls="review")
-    svg.body.append(f'<circle class="junction" cx="{jx:g}" cy="{ry}" r="3"/>'
-                    f'<text class="rlabel" x="{RET_X - 6}" y="{yb + 13}" text-anchor="end">멈추면 질문</text>')
-    svg.tier_label(4, ry - 30, yb + 4)
-    height = yb + 22
-    head = (f'<svg class="flowsvg" viewBox="0 0 {W} {height:g}" xmlns="http://www.w3.org/2000/svg" role="img" '
-            'aria-label="FIXER 작업 흐름 · 지휘 체계">'
+    svg.tier(1)
+    c1 = 176
+    svg.tier_label(1, 128)
+    svg.edge(f"M{CX},{c0 + 40} V{c1 - 34}", arrow=True)
+    svg.node("lucy", CX, c1, 64, "bot", "루시", 1, tip="대장 · 질문 2차 답변, 작업 지시 · 카드 보기", side="r", role="대장 · 질문 2차", kind="lead", agent="lucy")
+    svg.body.append(f'<g class="crown">{_icon("crown", CX + 28, c1 - 30, 18, "currentColor")}</g>')
+    # tier 2: 운영 (FIXER panel)
+    svg.tier(2)
+    fy, fh = 246, 142
+    svg.tier_label(2, fy + 12)
+    svg.edge(f"M{CX},{c1 + 34} V{fy}", arrow=True)
+    svg.panel(GUT, fy, RIGHT - GUT, fh, "FIXER", "wrench", "ops neon")
+    ny = fy + 40 + 28
+    for key, cx, ic, label, tip in (("tasks", 190, "list-checks", "작업함", "작업함 · 작업 목록 열기"),
+                                    ("inbox", 300, "circle-help", "질문함", "질문함 · 질문 목록 열기"),
+                                    ("docs", 410, "scroll-text", "문서함", "문서함 · 일지와 문서 열기")):
+        svg.node(key, cx, ny, 56, ic, label, 2, tip=tip, kind="ops", href=LINKS[key])
+    svg.body.append(f'<line class="vsep" x1="482" y1="{fy + 36}" x2="482" y2="{fy + fh - 14}"/>')
+    svg.node("tachi", 600, ny, 56, "signpost", "타치코마", 2, tip="FIXER 안의 스케줄러(디스패처) · 카드 보기", kind="dispatch",
+             agent="tachikoma", role="디스패처")
+    svg.node("hermes", 770, ny, 56, "bot-message-square", "에르메스", 2, tip="질문 1차 답변(무료 LLM). 못 풀면 루시에게 · 열기",
+             kind="ops", href=LINKS["hermes"], role="1차 응답")
+    # tier 3: 에이전트 (two panels of the same rank, one-way divider between them)
+    svg.tier(3)
+    py = fy + fh + 30
+    rows = max(1, -(-len(personal) // COLS_PER_ROW), -(-len(company) // COLS_PER_ROW))
+    ph = 40 + rows * ROW_H
+    pw = (RIGHT - GUT - DIV_W) / 2
+    px2 = GUT + pw + DIV_W
+    svg.tier_label(3, py + 12)
+    pcx, ccx = GUT + pw / 2, px2 + pw / 2
+    svg.edge(f"M{pcx:g},{fy + fh} V{py}", arrow=True, cls="personal")
+    svg.edge(f"M{ccx:g},{fy + fh} V{py}", arrow=True, cls="company")
+    _group(svg, GUT, py, pw, rows, "개인", "personal", personal, "/inbox?l=personal")
+    _group(svg, px2, py, pw, rows, "회사", "company", company, "/inbox?l=company")
+    dx = GUT + pw + DIV_W / 2
+    shield = _icon("shield", dx, py + 30, 22, "currentColor").replace("<g ", '<g class="shield" ', 1)
+    svg.body.append(f'<g class="oneway"><title>회사 → 개인 열람 불가 · 회사 쪽에서는 개인 작업·저장소를 볼 수 없음</title>'
+                    f'<line class="vdiv" x1="{dx:g}" y1="{py + 8}" x2="{dx:g}" y2="{py + ph - 8}"/>{shield}'
+                    f'<text class="owlabel" transform="translate({dx + 4:g},{py + ph / 2 + 22:g}) rotate(-90)" text-anchor="middle">'
+                    f'회사 → 개인 열람 불가</text></g>')
+    # tier 4: GitHub -> PR -> 배포 pipeline
+    svg.tier(4)
+    ry = py + ph + 70
+    svg.tier_label(4, ry - 12)
+    gx, prx, dpx = CX - 170, CX, CX + 170
+    svg.edge(f"M{pcx:g},{py + ph} V{ry - 36} H{gx:g} V{ry - 30}", arrow=True, cls="personal")
+    svg.edge(f"M{ccx:g},{py + ph} V{ry - 36} H{gx:g}", cls="company")
+    svg.node("repo", gx, ry, 56, "github", "GitHub", 4, tip="GitHub 레포 · 저장소 설정 열기", kind="repo", href=LINKS["repo"])
+    svg.node("pr", prx, ry, 56, "git-pull-request", "PR", 4, tip="GitHub PR · CI 통과·충돌 없으면 FIXER가 병합 · 일지 열기", kind="repo", href=LINKS["pr"])
+    svg.node("deploy", dpx, ry, 56, "rocket", "배포", 4, tip="nas-runner · 병합 뒤 NAS 배포 · 일지 열기", kind="repo", href=LINKS["deploy"])
+    svg.edge(f"M{gx + 34:g},{ry} H{prx - 34:g}", arrow=True)
+    svg.edge(f"M{prx + 34:g},{ry} H{dpx - 34:g}", arrow=True)
+    svg.finish()
+    height = ry + 56
+    head = (f'<svg class="flowsvg" viewBox="0 0 {W} {height:g}" xmlns="http://www.w3.org/2000/svg" role="group" '
+            'aria-label="FIXER 작업 흐름 · 지휘 체계" preserveAspectRatio="xMidYMid meet">'
             '<defs><linearGradient id="pf" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="var(--surface-2)" stop-opacity=".9"/>'
             '<stop offset="1" stop-color="var(--surface)" stop-opacity=".9"/></linearGradient>'
             '<radialGradient id="nf" cx=".5" cy=".5" r=".7"><stop offset="0" stop-color="var(--neon-cyan)" stop-opacity=".18"/>'

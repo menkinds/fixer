@@ -3,11 +3,23 @@
 {% block mainclass %}wide{% endblock %}
 {% block bodyclass %}noscroll{% endblock %}
 {% block main %}
-<div class="fx">
-<h2>{{ icon('activity') }} 작업 흐름</h2>
+<div class="fx home">
+<div class="flowcol">
+<h2>{{ icon('activity') }} 작업 흐름
+<button type="button" class="appsbtn" id="apps-toggle" aria-label="앱 목록 열기" aria-expanded="false" aria-controls="apps-slot" title="앱 목록">{{ icon('layout-grid') }}</button></h2>
 <div class="flowwrap" id="flow">{{ flow_svg }}</div>
+<div class="flegend" id="flow-legend" aria-label="질문 경로">
+<span class="chip" title="질문 -> 에르메스">질문 → 에르메스 <small>1차 · 무료 LLM</small></span>
+<span class="chip" title="에르메스 -> 루시">에르메스 → 루시 <small>못 풀면 넘김</small></span>
+<span class="chip" title="루시 -> 용용 (2시간 무응답도)">루시 → 용용 <small>용용이 답할 질문</small></span>
+</div>
 <p class="muted" id="flow-note"></p>
 </div>
+<aside id="apps-slot" class="neon-panel" aria-label="내 앱 목록">
+<h3 class="slot-title">{{ icon('layout-grid') }} 내 앱</h3>
+</aside>
+</div>
+<div id="flow-tip" role="tooltip" hidden></div>
 <div id="agent-modal" class="modal-backdrop" hidden>
 <div class="modal-dialog" id="agent-dialog" role="dialog" aria-modal="true" aria-label="에이전트" tabindex="-1">
 <button type="button" class="apclose" id="agent-close" aria-label="닫기" title="닫기">{{ icon('x') }}</button>
@@ -78,6 +90,31 @@
     function go() { show(n.dataset.agent, n); }
     n.addEventListener("click", go);
     n.addEventListener("keydown", function (e) { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(); } });
+  });
+  // tooltips: move each <title> into data-tip and show it on hover and keyboard focus
+  var tip = document.getElementById("flow-tip");
+  function showTip(el) {
+    var t = el.dataset.tip; if (!t) return;
+    tip.textContent = t; tip.hidden = false;
+    var r = el.getBoundingClientRect(), w = tip.offsetWidth, h = tip.offsetHeight;
+    var x = Math.max(6, Math.min(window.innerWidth - w - 6, r.left + r.width / 2 - w / 2));
+    var y = r.top - h - 8; if (y < 6) y = r.bottom + 8;
+    tip.style.left = x + "px"; tip.style.top = y + "px";
+  }
+  function hideTip() { tip.hidden = true; }
+  document.querySelectorAll(".flowsvg .node, .flowsvg .oneway").forEach(function (n) {
+    var t = n.querySelector("title");
+    if (t) { n.dataset.tip = t.textContent; t.remove(); }
+    var target = n.closest("a") || n;
+    target.addEventListener("mouseenter", function () { showTip(n); });
+    target.addEventListener("mouseleave", hideTip);
+    target.addEventListener("focusin", function () { showTip(n); });
+    target.addEventListener("focusout", hideTip);
+  });
+  // phone: the app list slot opens from the button
+  var slot = document.getElementById("apps-slot"), tog = document.getElementById("apps-toggle");
+  tog.addEventListener("click", function () {
+    var open = slot.classList.toggle("open"); tog.setAttribute("aria-expanded", String(open));
   });
   function set(el, sel, text) { var n = el.querySelector(sel); if (n) n.textContent = text; }
   function apply(d) {
