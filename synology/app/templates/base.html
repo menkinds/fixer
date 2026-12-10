@@ -132,6 +132,21 @@ html:has(body.noscroll),body.noscroll{overflow:hidden;height:100%;overscroll-beh
 .flowsvg .crown{color:var(--warn)}
 .flowsvg .edge{fill:none;stroke:var(--muted);stroke-width:1.4}
 .flowsvg .edge.personal{stroke:var(--lane-personal);stroke-opacity:.6}.flowsvg .edge.company{stroke:var(--lane-company);stroke-opacity:.6}
+.flowsvg .pulse,.flowsvg .spin,.flowsvg .dbar{display:none}
+.flowsvg .eg.active .edge{stroke:var(--ec);stroke-opacity:1;stroke-width:2.2;filter:drop-shadow(0 0 4px var(--ec))}
+.flowsvg .eg.active .pulse{display:inline;fill:none;stroke:var(--text);stroke-width:3.4;stroke-linecap:round;stroke-dasharray:6 94;stroke-dashoffset:6;filter:drop-shadow(0 0 5px var(--ec));animation:fx-pulse 1.2s linear infinite}
+@keyframes fx-pulse{to{stroke-dashoffset:-94}}
+.flowsvg .spin.on{display:inline;fill:none;stroke:var(--neon-cyan);stroke-width:2.4;stroke-linecap:round;stroke-dasharray:46 174;transform-box:fill-box;transform-origin:center;animation:fx-spin 1.2s linear infinite}
+@keyframes fx-spin{to{transform:rotate(360deg)}}
+.flowsvg .dbar.on{display:inline}.flowsvg .dtrack{fill:var(--line)}.flowsvg .dfill{fill:var(--neon-cyan);filter:drop-shadow(0 0 3px var(--neon-cyan));animation:fx-slide 1.2s ease-in-out infinite alternate}
+@keyframes fx-slide{to{transform:translateX(32px)}}
+.flowsvg .node.hot{--hc:var(--neon-cyan)}.flowsvg .node.hot.wait{--hc:var(--neon-yellow)}
+.flowsvg .node.hot .sq,.flowsvg .node.on.hot .sq{stroke:var(--hc);stroke-width:2;animation:fx-breathe 2.4s ease-in-out infinite}
+@keyframes fx-breathe{0%,100%{filter:drop-shadow(0 0 2px var(--hc))}50%{filter:drop-shadow(0 0 10px var(--hc))}}
+.flowsvg .node.wait:not(.hot) .sq,.flowsvg .node.on.wait:not(.hot) .sq{stroke:var(--neon-yellow);stroke-width:2}
+.flowsvg .node.err .sq,.flowsvg .node.on.err .sq,.flowsvg .node.hot.err .sq{stroke:var(--neon-red);stroke-width:2.2;animation:none;filter:drop-shadow(0 0 5px var(--neon-red))}
+.flowsvg.paused *{animation-play-state:paused!important}
+@media(prefers-reduced-motion:reduce){.flowsvg .eg.active .pulse,.flowsvg .spin.on,.flowsvg .dfill,.flowsvg .node.hot .sq{animation:none!important}.flowsvg .eg.active .pulse{display:none}.flowsvg .eg.active .edge{stroke-width:3.2}.flowsvg .dfill{width:48px}}
 .flowsvg .sq{stroke-width:1}
 .flowsvg .t0 .sq{stroke:var(--neon-yellow);stroke-width:2.5}
 .flowsvg .node.t0 .lift{filter:drop-shadow(0 0 8px color-mix(in srgb,var(--neon-yellow) 60%,transparent))}
