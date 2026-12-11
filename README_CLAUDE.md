@@ -3,6 +3,7 @@
 > 최종 갱신: 2026-12-09
 
 ## 현재 상태
+- 2026-12-11 (저장 버튼 통일): 작업 수정 화면의 저장 버튼 둘(위 우선순위·아래 본문)을 오른쪽 상단 하나로 합치고 우선순위를 수정 폼에 넣음. 폼 밖 버튼도 저장 중 잠금. 관련 테스트 통과, 전체 pytest·브라우저 확인 미확인. [[fixer-2026-12-11-runner-hook-20261211-013246-5a882c]]
 - 2026-12-11 (루시 웹훅 한 번만): 'PR 병합 확인 필요' 질문 제거(PR 신호는 job_ended 하나), 깨우는 사건은 `lucy_webhook.wakes_lucy`/`WAKE_KINDS` 한 곳, 모든 웹훅에 `event_id`(`lucy_events` 표로 중복 차단), MCP `claim_event`, 안 맡은 사건은 `FIXER_LUCY_RESEND_MIN`(기본 30분)마다 최대 2번 같은 id로 다시 보냄, PR 병합·닫힘 시 연결 질문 자동 닫기. Lara 질문 작업은 job_ended+question_asked 둘 다 유지(주인이 정할 것). 루시 쪽에서 깨어나면 claim_event부터 부르도록 맞춰야 함. [[fixer-2026-12-11-lucy-wake-once]]
 - 2026-12-11 (작업 우선순위): 작업에 priority(최우선/보통/낮음, 저장 top/normal/low, NULL=보통) 추가. 타치코마는 `db.list_eligible()`에서 우선순위 → 오래된 순으로 보냄(실행 중 작업은 안 멈춤, 저장소 한 작업 규칙 유지). 새 작업 폼·작업 화면·인박스 카드에서 지정/변경, `?pri=`·`?sort=priority`, MCP·API `priority`, 문서함 `[최우선]`. Hermes는 지정 불가(403). tests/test_priority.py 포함 전체 통과, 브라우저 표시 미확인. [[fixer-2026-12-11-runner-hook-20261210-234549-1eba47]]
 - 2026-12-11 (헤더 내비 정리): 헤더를 작업 흐름·작업함·질문함·문서함·에르메스 | 추이·저장소 순으로, 아이콘은 `icons.NAV_ICONS`로 홈 도표와 공유, 호버·포커스·길게 누르기 툴팁, 활성 밑줄, 스크롤 시 어둡게, qbadge 마젠타. tests/test_header_nav.py·영향받는 기존 테스트 통과, 전체 한 번에는 못 돌림, 브라우저 수동 확인 미확인, 부품은 직접 구현. [[fixer-2026-12-11-runner-hook-20261210-222420-8a27e1]]

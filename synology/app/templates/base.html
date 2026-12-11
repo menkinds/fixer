@@ -248,6 +248,7 @@ if (navigator.serviceWorker && window.isSecureContext) navigator.serviceWorker.r
       if (f.dataset.busy) return;
       f.dataset.busy = '1';
       ov.hidden = false;
+      Array.prototype.forEach.call(document.querySelectorAll('button[form="' + f.id + '"]'), function (b) { b.disabled = true; });
       Array.prototype.forEach.call(f.querySelectorAll('button'), function (b) { b.disabled = true; });
     });
   });

@@ -424,13 +424,17 @@ def detail(request: Request, lane: str, task_id: str):
 def edit(request: Request, lane: str, task_id: str,
          title: str = Form(""), body: str = Form(""), triage: str = Form(""), repo: str = Form(""),
          prompt: str = Form(""), timeout_min: str = Form(""), base: str = Form(""),
-         extra_repos: str | None = Form(None)):
+         extra_repos: str | None = Form(None), priority: str | None = Form(None)):
     _lane(lane)
     _task(lane, task_id)
+    if priority is not None and priority not in db.PRIORITIES:
+        return _task_page(request, lane, _task(lane, task_id), "우선순위는 최우선, 보통, 낮음만 고를 수 있습니다.", 400)
     fields = {"title": title, "body": body, "triage": triage, "repo": repo, "prompt": prompt,
               "timeout_min": timeout_min, "base": base}
     if extra_repos is not None:
         fields["extra_repos"] = extra_repos
+    if priority is not None:
+        fields["priority"] = priority
     try:
         if not repo.strip() and not _task(lane, task_id)["repo"]:  # still no repo: Hermes picks one
             fields["repo"] = repo_pick.pick(lambda: repo_choices(lane), title, body, prompt) or ""
