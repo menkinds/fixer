@@ -31,7 +31,7 @@ NEW_COLUMNS = (
     ("next_attempt_at", "TEXT"), ("resume_status", "TEXT"),
     ("due", "TEXT"), ("timeout_min", "INTEGER"), ("base", "TEXT"), ("sent_prompt", "TEXT"),
     ("job_branch", "TEXT"), ("job_result", "TEXT"), ("extra_repos", "TEXT"), ("extra_prs", "TEXT"),
-    ("priority", "TEXT"),
+    ("priority", "TEXT"), ("finished_at", "TEXT"),
 )
 MAX_EXTRA_REPOS = 4  # the runner takes at most 4 repositories besides the main one
 MAX_SENDS = 3
@@ -71,6 +71,7 @@ def init_db() -> None:
         conn.commit()
         _rebuild_tasks_if_old(conn)
         _rebuild_questions_if_old(conn)
+        _ensure_finished_at(conn)
         qcols = {r[1] for r in conn.execute("PRAGMA table_info(questions)")}
         for col in ("route_to", "hermes_sent_at"):
             if col not in qcols:
@@ -85,6 +86,32 @@ def init_db() -> None:
     finally:
         conn.close()
     _ready.add(str(path))
+
+
+# finished_at = the time a task became done or closed. A trigger sets it on every status change,
+# so each code path (UI, MCP, job end, automerge) is covered. It uses the new updated_at when that
+# changed in the same statement (tests can move time), else the clock of SQLite.
+_FINISHED_TRIGGERS = (
+    "DROP TRIGGER IF EXISTS trg_tasks_finished_ins",
+    "DROP TRIGGER IF EXISTS trg_tasks_finished_upd",
+    "CREATE TRIGGER trg_tasks_finished_ins AFTER INSERT ON tasks"
+    " WHEN NEW.status IN ('done', 'closed') AND NEW.finished_at IS NULL"
+    " BEGIN UPDATE tasks SET finished_at = NEW.updated_at WHERE id = NEW.id; END",
+    "CREATE TRIGGER trg_tasks_finished_upd AFTER UPDATE OF status ON tasks"
+    " WHEN NEW.status IS NOT OLD.status"
+    " BEGIN UPDATE tasks SET finished_at = CASE WHEN NEW.status IN ('done', 'closed') THEN"
+    " (CASE WHEN NEW.updated_at IS NOT OLD.updated_at THEN NEW.updated_at"
+    " ELSE strftime('%Y-%m-%dT%H:%M:%S+00:00', 'now') END) ELSE NULL END WHERE id = NEW.id; END",
+)
+
+
+def _ensure_finished_at(conn: sqlite3.Connection) -> None:
+    """Add the triggers and fill finished_at of old done/closed rows from updated_at. Idempotent."""
+    for sql in _FINISHED_TRIGGERS:
+        conn.execute(sql)
+    conn.execute("UPDATE tasks SET finished_at = updated_at"
+                 " WHERE status IN ('done', 'closed') AND finished_at IS NULL")
+    conn.commit()
 
 
 # One-off move of personal "[확인]" tasks into owner_questions (approved by the owner on 2026-12-06).
@@ -299,7 +326,7 @@ def _row(r: sqlite3.Row) -> dict:
     keys = ("id", "lane", "title", "body", "status", "triage", "created_at", "updated_at", "repo", "prompt",
             "job_id", "dispatch_status", "dispatched_at", "dispatch_note", "retry_count", "claimed_by",
             "pr_url", "result_note", "next_attempt_at", "resume_status", "source_key", "due",
-            "timeout_min", "base", "sent_prompt", "job_branch", "job_result", "extra_repos")
+            "timeout_min", "base", "sent_prompt", "job_branch", "job_result", "extra_repos", "finished_at")
     out = {k: r[k] for k in keys}
     out["priority"] = r["priority"] if r["priority"] in PRIORITY_RANK else "normal"  # NULL = normal
     try:
@@ -487,6 +514,8 @@ def page_tasks(lane: str | None, statuses: tuple[str, ...] | None, exclude: tupl
         where.append("COALESCE(priority, 'normal') = ?")
         args.append(priority)
     order = "created_at DESC, rowid DESC"
+    if statuses is not None and set(statuses) <= {"done", "closed"}:  # finished lists: newest finish first
+        order = "COALESCE(finished_at, updated_at) DESC, created_at DESC, rowid DESC"
     if sort == "priority":
         order = f"{_PRIORITY_ORDER_SQL}, {order}"
     cond = " AND ".join(where)
