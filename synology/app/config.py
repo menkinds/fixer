@@ -21,6 +21,7 @@ DEFAULTS: dict[str, str] = {
     "FIXER_QUESTION_ROUTE": "lucy",
     "FIXER_HERMES_TIMEOUT_MIN": "10",
     "FIXER_LUCY_TIMEOUT_MIN": "120",
+    "FIXER_LUCY_RESEND_MIN": "30",
     "FIXER_NAS_RUNNER_UTC_OFFSET": "+09:00",
 }
 
@@ -136,6 +137,8 @@ def validate(env: Mapping[str, str] | None = None) -> list[str]:
         bad.append("FIXER_HERMES_TIMEOUT_MIN")
     if not _in_range(_get(env, "FIXER_LUCY_TIMEOUT_MIN"), 0, 10080):
         bad.append("FIXER_LUCY_TIMEOUT_MIN")
+    if not _in_range(_get(env, "FIXER_LUCY_RESEND_MIN"), 0, 10080):
+        bad.append("FIXER_LUCY_RESEND_MIN")
     if _backoff(_get(env, "FIXER_RETRY_BACKOFF_SECONDS")) is None:
         bad.append("FIXER_RETRY_BACKOFF_SECONDS")
     return bad

@@ -71,6 +71,11 @@ TOOLS = [
     ("approve_plan", "Approve the plan of a task. Valid when status is prep.", _schema({"id": _S}, ["id"])),
     ("claim_task", "The bot of the lane takes an eligible task, or confirms its claim.",
      _schema({"id": _S}, ["id"])),
+    ("claim_event",
+     "Claim a Lucy webhook event by its event_id before working on it. The first claim succeeds. A second claim for the "
+     "same event_id fails with 'already claimed' and says who claimed it and when: then stop, do not work on it. "
+     "Claiming stops the automatic resend of the event.",
+     _schema({"event_id": _S}, ["event_id"])),
     ("report_result", "Set a task to done or failed.",
      _schema({"id": _S, "result": {"type": "string", "enum": ["done", "failed"]},
               "job_id": _S, "pr_url": _S, "note": _S}, ["id", "result"])),
@@ -540,6 +545,19 @@ def call_tool(name: str, args: dict, lanes: tuple[str, ...], role: str | None = 
     if name == "claim_task":
         task = _task_for(args, lanes)
         return db.claim_task(task["id"], db.LANE_BOT[task["lane"]])
+    if name == "claim_event":
+        eid = args.get("event_id")
+        if not isinstance(eid, str) or not eid.strip():
+            raise ToolFail(400, "event_id is required")
+        if not set(db.LANES) <= set(lanes):
+            raise ToolFail(403, "claim_event needs Lucy's token")
+        ok, row = db.claim_lucy_event(eid.strip(), _actor(lanes))
+        if row is None:
+            raise ToolFail(404, "event not found")
+        if not ok:
+            raise ToolFail(409, f"already claimed by {row['claimed_by']} at {row['claimed_at']}")
+        return {"event_id": row["event_id"], "claimed": True, "claimed_by": row["claimed_by"],
+                "claimed_at": row["claimed_at"]}
     if name == "report_result":
         task = _task_for(args, lanes)
         out = db.report_result(task["id"], args.get("result"), args.get("job_id"), args.get("pr_url"), args.get("note"))

@@ -322,48 +322,21 @@ def wake(task_id: str, event_type: str, rules: list[str] | None = None, detail: 
     job_id = (row or {}).get("job_id") or task.get("job_id") or ""
     lucy_webhook.notify(task, job_id, (row or {}).get("test_summary") or task.get("result_note") or "",
                         event_type=event_type, rules=rules, detail=detail)
-    _ask_review(task, row, job_id, rules, detail or event_type)
 
 
-REVIEW_AGENT = "tachikoma"  # the questions FIXER asks itself when a PR stops; closed again when the PR lands
-
-
-_RULE_KO = {"auto_merge_off": "이 저장소는 자동 병합이 꺼져 있음", "multi_repo": "여러 저장소 작업(PR을 함께 병합해야 함)",
-            "ci_not_green": "CI 실패", "ci_timeout": "CI가 시간 안에 끝나지 않음", "merge_failed": "병합 실패",
-            "github_unreachable": "GitHub에 닿지 않음",
-            "draft_pr": "초안 PR(작업이 시간 초과 등으로 끝나지 않았을 수 있음)"}
-
-
-def _ask_review(task: dict, row: dict | None, job_id: str, rules: list[str] | None, detail: str) -> None:
-    """A PR stopped on its way to main: ask in the 질문함 (Hermes → Lucy → owner) once per job. Never raises."""
-    if not row or not row.get("pr_url"):
-        return
-    try:
-        if not db.claim_webhook(f"review:{task['id']}:{job_id}"):
-            return
-        why = ", ".join(_RULE_KO.get(r.split(":")[0], r) for r in (rules or [])) or detail
-        prs = [row["pr_url"]] + [x["pr_url"] for x in (task.get("extra_prs") or []) if x.get("pr_url")]
-        body = "\n".join([
-            f"작업: {task['title']}",
-            f"멈춘 이유: {why}",
-            "PR: " + " , ".join(prs),
-            "할 일: PR을 보고 병합하거나(작업 화면의 '확인하고 병합' 버튼), 고칠 점을 답하세요.",
-            "PR이 병합되거나 닫히면 이 질문은 저절로 닫힙니다.",
-        ])
-        q = db.create_lucy_question(task["lane"], REVIEW_AGENT, f"PR 병합 확인 필요: {task['title']}"[:200], body,
-                                    task["id"], task.get("repo"), row["pr_url"])
-        from . import question_route
-
-        question_route.notify_asked(q)
-    except Exception as e:  # noqa: BLE001 - the webhook above already went out
-        log.warning("review question for %s failed: %s", task.get("id"), type(e).__name__)
+REVIEW_AGENT = "tachikoma"  # old FIXER-made "PR 병합 확인 필요" questions: no new one is made, open ones still close
 
 
 def _close_review(task_id: str, how: str) -> None:
+    """The PR landed or closed: close every open question linked to it (short note, no Lucy wake)."""
     try:
-        db.close_task_questions(task_id, REVIEW_AGENT, f"(자동으로 닫힘) PR이 {how}")
+        task = db.get_task(task_id)
+        row = get_row(task_id)
+        urls = [x for x in [(row or {}).get("pr_url"), (task or {}).get("pr_url")] if x]
+        urls += [x["pr_url"] for x in ((task or {}).get("extra_prs") or []) if x.get("pr_url")]
+        db.close_pr_questions(task_id, urls, f"(자동으로 닫힘) PR {how}")
     except Exception as e:  # noqa: BLE001
-        log.warning("closing review question %s failed: %s", task_id, type(e).__name__)
+        log.warning("closing PR questions %s failed: %s", task_id, type(e).__name__)
 
 
 def _ev(kind: str, result: str, task: dict, note: str) -> None:
@@ -379,12 +352,16 @@ def on_job_end(task: dict, outcome: str, summary: str, full_text: str = "") -> N
     if outcome == "questions" or task["status"] == "needs_answer":
         if task.get("pr_url"):
             _open_row(task, job_id, full_text or summary)
-        lucy_webhook.notify(task, job_id, summary, event_type="questions")
+        lucy_webhook.notify(task, job_id, summary, event_type="questions")  # lists the questions; kept as before
         return
     if outcome != "done" or not task.get("pr_url") or not github.parse_pr_url(task["pr_url"]):
         # a failed job, or a job without a PR: nothing to merge
-        lucy_webhook.notify(task, job_id, summary, event_type="needs_review",
-                            detail=None if outcome == "done" else f"job {outcome}")
+        retry = outcome == "retry" and task["status"] != "escalated"  # FIXER sends it to Lara again by itself
+        if lucy_webhook.wakes_lucy("job_ended", has_pr=bool(task.get("pr_url")), retry_scheduled=retry):
+            lucy_webhook.notify(task, job_id, summary, event_type="needs_review",
+                                detail=None if outcome == "done" else f"job {outcome}")
+        else:
+            _ev("other", "info", task, f"작업이 실패해 라라에게 다시 보낼 예정(루시는 깨우지 않음): {summary[:150]}")
         return
     row = _open_row(task, job_id, full_text or summary)
     policy = get_policy(task["repo"] or "")
@@ -506,10 +483,10 @@ def _refresh_pr_state(task: dict, row: dict) -> None:
             return
         if pr["merged"]:
             _upd(task["id"], pr_state="merged")
-            _close_review(task["id"], "병합되었습니다.")
+            _close_review(task["id"], "merged")
         elif pr["state"] == "closed":
             _upd(task["id"], pr_state="closed")
-            _close_review(task["id"], "병합 없이 닫혔습니다.")
+            _close_review(task["id"], "closed")
 
 
 def _ci_wait(task: dict, row: dict) -> None:
@@ -581,7 +558,7 @@ def _merge(task: dict, row: dict, policy: dict, repo: str, number: int, pr: dict
         wake(tid, "needs_review", ["merge_failed"], str(e))
         return
     _upd(tid, merge_result="merged", merge_sha=sha, pr_state="merged")
-    _close_review(tid, "병합되었습니다.")
+    _close_review(tid, "merged")
     _ev("pr_merged", "ok", task, "squash merged by FIXER")
     _start_deploy(task, policy)
 
@@ -764,10 +741,37 @@ def _finish() -> None:
     tachikoma.kick()
 
 
+def close_landed_pr_questions() -> int:
+    """Close open questions whose PR is merged or closed on GitHub (also PRs outside the pipeline). No Lucy wake."""
+    n = 0
+    conn = db.connect()
+    try:
+        rows = conn.execute("SELECT DISTINCT task_id, pr_url FROM questions WHERE status = 'open'"
+                            " AND pr_url IS NOT NULL AND pr_url != ''").fetchall()
+    finally:
+        conn.close()
+    for r in rows:
+        ref = github.parse_pr_url(r["pr_url"])
+        if not ref:
+            continue
+        try:
+            pr = github.get_pr(*ref)
+        except github.GitHubError:
+            continue
+        if pr["merged"] or pr["state"] == "closed":
+            n += db.close_pr_questions(r["task_id"] or "", [r["pr_url"]],
+                                       "(자동으로 닫힘) PR " + ("merged" if pr["merged"] else "closed"))
+    return n
+
+
 def process_all() -> int:
     """Scheduler tick: advance every open pipeline row. Return how many rows were looked at."""
     if not github.enabled():
         return 0
+    try:
+        close_landed_pr_questions()
+    except Exception as e:  # noqa: BLE001
+        log.warning("PR question close pass failed: %s", type(e).__name__)
     conn = db.connect()
     try:
         ids = [r[0] for r in conn.execute(

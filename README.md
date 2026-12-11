@@ -103,6 +103,36 @@ A task may also have `extra_repos` (up to 4): other repositories changed in the 
 Tachikoma takes the one personal running slot, sets `running`, and stores the job id. A failed call frees the slot and adds to `retry_count`. After 3 failures the status is `escalated`. A task is never sent twice.
 Company dispatch is a stub: Tachikoma records `dispatch_status=stubbed`. It calls no hook, even when `FIXER_HOOK_URL_COMPANY` is set.
 
+## Lucy webhook events
+
+FIXER wakes Lucy (POST to `FIXER_LUCY_WEBHOOK_URL`) once for each real event that needs her action. The list lives in
+one place: `WAKE_KINDS` and `wakes_lucy()` in `synology/app/lucy_webhook.py`.
+
+Wake events:
+- `job_ended` with a PR (it is the only signal for a PR: FIXER makes no "PR 병합 확인 필요" question any more)
+- `job_ended` without a PR when no retry is scheduled (done without PR, failed with the retries used up, escalated)
+- `question_asked` from an agent (`ask_lucy` or a Lara `## 질문` item)
+- `owner_answered`
+
+No wake (only the 문서함 entry and the usual Telegram line): job retry, job sent, a failed job with an automatic retry
+scheduled, status changes. When a task's PR is merged or closed, FIXER closes the open questions linked to that PR
+with the note "PR merged" or "PR closed" and wakes nobody.
+
+Payload fields: `event`, `event_id`, and per event: `task_id`, `title`, `lane`, `event_type`, `rules_failed`, `detail`,
+`job_id`, `status`, `pr_url`, `summary`, `questions` (`job_ended`); `question_id`, `agent`, `lane`, `task_id`
+(`question_asked`); `question_id`, `title`, `task_id`, `repo`, `pr`, `answer`, `answered_at` (`owner_answered`).
+A resent event also has `resend` (1 or 2).
+
+`event_id` is stable: `job_ended:<task id>:<job id>:<event type>`, `question_asked:<question id>`,
+`owner_answered:<question id>`. FIXER stores every event in `lucy_events` before it sends, so one event_id is sent
+once, also after a restart.
+
+Claim rule: Lucy calls the MCP tool `claim_event` with the `event_id` before she works. The first claim succeeds. A
+second claim returns "already claimed by <who> at <when>" (HTTP-style code 409) and Lucy's run must stop. If nobody
+claims an event, FIXER sends the same event again (same `event_id`, no new question) every
+`FIXER_LUCY_RESEND_MIN` minutes (default 30, `0` = off), at most 2 times. An event that has no work left (question
+answered, PR merged, task closed) is not sent again.
+
 ## API tests
 
     pytest tests/test_tasks.py

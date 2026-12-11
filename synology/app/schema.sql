@@ -153,6 +153,21 @@ CREATE TABLE IF NOT EXISTS webhook_posts (
     sent_at TEXT NOT NULL
 );
 
+-- One row per event sent to the Lucy webhook, keyed by its stable event_id. Dedup, claim and resend state.
+CREATE TABLE IF NOT EXISTS lucy_events (
+    event_id     TEXT PRIMARY KEY,
+    kind         TEXT NOT NULL,
+    task_id      TEXT,
+    job_id       TEXT,
+    payload      TEXT NOT NULL,
+    created_at   TEXT NOT NULL,
+    last_sent_at TEXT NOT NULL,
+    send_count   INTEGER NOT NULL DEFAULT 1,
+    claimed_by   TEXT,
+    claimed_at   TEXT,
+    stopped      INTEGER NOT NULL DEFAULT 0
+);
+
 -- Last time each named agent was seen (lucy, lara, motoko by token; tachikoma by scheduler tick).
 CREATE TABLE IF NOT EXISTS agent_seen (
     agent   TEXT PRIMARY KEY,

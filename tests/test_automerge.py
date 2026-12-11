@@ -486,27 +486,21 @@ def review_qs(tid):
     return [q for q in db.list_questions(None) if q["task_id"] == tid and q["agent"] == automerge.REVIEW_AGENT]
 
 
-def test_held_pr_asks_one_question_and_routes_it(client, fake, monkeypatch):  # noqa: F811
-    from app import question_route
-    asked = []
-    monkeypatch.setattr(question_route, "notify_asked", lambda q: asked.append(q["id"]))
+def test_held_pr_makes_no_question_and_agent_pr_question_closes_on_merge(client, fake, monkeypatch):  # noqa: F811
     tid = held_by_env_file(client, fake)
-    qs = review_qs(tid)
-    assert len(qs) == 1 and qs[0]["status"] == "open" and qs[0]["lane"] == "personal"
-    assert "PR 병합 확인 필요" in qs[0]["text"] and PR in (qs[0]["body"] or "")
-    assert asked == [qs[0]["id"]]  # went to the first responder (Hermes), like any question
-    automerge.wake(tid, "needs_review", ["merge_failed"], "again")  # same job: no second question
-    assert len(review_qs(tid)) == 1
+    assert review_qs(tid) == []  # the job-end webhook is the only signal for a PR
+    q = db.create_lucy_question("personal", "lara", "병합해도 되나요?", None, tid, "menkinds/fixer", PR)
     ok, _ = automerge.approve_merge(tid)
-    assert ok and review_qs(tid)[0]["status"] == "answered"  # closed by itself once merged
+    assert ok and db.get_question(q["id"])["status"] == "answered"  # closed by itself once merged
+    assert "PR merged" in db.get_question(q["id"])["answer"]
 
 
-def test_review_question_closes_when_pr_is_merged_on_github(client, fake):  # noqa: F811
+def test_pr_question_closes_when_pr_is_merged_on_github(client, fake):  # noqa: F811
     tid = end(client, fake, repo="menkinds/other")  # auto merge off
-    assert review_qs(tid)[0]["status"] == "open"
+    q = db.create_lucy_question("personal", "lara", "병합해도 되나요?", None, tid, "menkinds/other", PR)
     fake.pr.update(merged=True, state="closed")
     automerge.advance(tid)
-    assert review_qs(tid)[0]["status"] == "answered"
+    assert db.get_question(q["id"])["status"] == "answered"
 
 
 def multi_task(client, fake, extra_state=None):  # noqa: F811
