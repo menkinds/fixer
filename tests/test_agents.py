@@ -6,16 +6,26 @@ import pytest
 
 from app import agents
 from app import mcp as mcp_mod
+from app import oauth
 from tests.test_mcp_dispatch import LARA, LUCY, MOTOKO, client, env, hook, mcp  # noqa: F401
+from tests.test_oauth import authorize, decide, get_token
 
-HERMES, MUSE = "fake-hermes-H1", "fake-muse-M1"
+HERMES = "fake-hermes-H1"  # legacy fixed token, still works
 ALL = {t[0] for t in mcp_mod.TOOLS}
 
 
 @pytest.fixture(autouse=True)
 def tokens(monkeypatch):
     monkeypatch.setenv("FIXER_HERMES_TOKEN", HERMES)
-    monkeypatch.setenv("FIXER_MUSE_TOKEN", MUSE)
+    monkeypatch.setenv("FIXER_OAUTH_ALLOWED_EMAILS", "owner@example.test")
+    oauth.REGISTER_LIMIT.reset()
+    oauth.TOKEN_LIMIT.reset()
+
+
+@pytest.fixture()
+def MUSE(client):
+    """Muse has no env token any more: the owner approves it on the consent screen."""
+    return get_token(client, agent="muse", role="muse", lanes=("personal",))[0].json()["access_token"]
 
 
 def listed(client, token):
@@ -40,14 +50,15 @@ def test_table_lists(client):
     assert ALL >= set(agents.MUSE_TOOLS) and ALL >= set(agents.HERMES_TOOLS)
 
 
-def test_tool_lists(client):
+def test_tool_lists(client, MUSE):
     assert listed(client, HERMES) == set(agents.HERMES_TOOLS)
     assert listed(client, MUSE) == set(agents.MUSE_TOOLS)
     assert listed(client, LUCY) == ALL
 
 
-@pytest.mark.parametrize("token,role", [(HERMES, "hermes"), (MUSE, "muse")])
-def test_denied_tools_403_with_names(client, token, role):
+@pytest.mark.parametrize("who", ["hermes", "muse"])
+def test_denied_tools_403_with_names(client, request, who):
+    token, role = (HERMES, "hermes") if who == "hermes" else (request.getfixturevalue("MUSE"), "muse")
     t = task(client)
     for name in ALL - set(agents.BY_NAME[role].tools):
         code, out = mcp(client, token, name, id=t["id"], title="x")
@@ -68,7 +79,7 @@ def test_hermes_allowed(client):
     assert code == 200 and ev["actor"] == "hermes"
 
 
-def test_muse_allowed_and_actor(client):
+def test_muse_allowed_and_actor(client, MUSE):
     t = task(client)
     code, ev = mcp(client, MUSE, "report_event", kind="other", result="ok", note="x", actor="lucy")
     assert code == 200 and ev["actor"] == "muse"
@@ -91,17 +102,18 @@ def test_muse_allowed_and_actor(client):
     assert mcp(client, MUSE, "claim_event", event_id="nope")[0] == 404
 
 
-def test_muse_cannot_use_api(client):
+def test_muse_cannot_use_api(client, MUSE):
     r = client.get("/api/tasks?lane=personal", headers={"Authorization": f"Bearer {MUSE}"})
-    assert r.status_code == 403
+    assert r.status_code == 401  # OAuth tokens are valid on /mcp only
 
 
-def test_empty_token_disables_agent(client, monkeypatch):
-    monkeypatch.setenv("FIXER_MUSE_TOKEN", "")
-    r = client.post("/mcp", headers={"Authorization": "Bearer "},
+def test_muse_has_no_env_token(client, monkeypatch):
+    assert agents.BY_NAME["muse"].token_env is None
+    monkeypatch.setenv("FIXER_MUSE_TOKEN", "fake-muse-M1")  # the old key is ignored
+    r = client.post("/mcp", headers={"Authorization": "Bearer fake-muse-M1"},
                     json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
     assert r.status_code == 401
-    r = client.post("/mcp", headers={"Authorization": f"Bearer {MUSE}"},
+    r = client.post("/mcp", headers={"Authorization": "Bearer "},
                     json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
     assert r.status_code == 401
 

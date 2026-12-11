@@ -3,6 +3,9 @@
 > 최종 갱신: 2026-12-11
 
 ## 현재 상태
+- 2026-12-11 (MCP 에이전트 OAuth 승인): 에이전트는 이제 OAuth 승인 화면으로 연결(소유자가 이름·역할·lane·읽기/쓰기 선택, 리프레시·revoke, `/agents` 소유자 화면). `FIXER_MUSE_TOKEN` 제거(아래 옛 Muse 안내 ①②는 무효), LUCY/LARA/MOTOKO/HERMES 토큰은 legacy로 유지. (logs/sessions/2026-12-11-oauth-agents.md)
+  - **용진이 NAS에서 할 일**: ① FIXER `.env`의 `FIXER_OAUTH_ALLOWED_EMAILS`에 소유자 이메일 넣기(**비면 아무도 승인 못 함**) 및 `FIXER_MUSE_TOKEN` 줄 지우기 ② FIXER 컨테이너 다시 만들기(.env 반영 + DB 열 추가 자동) ③ Cloudflare Access에서 `/oauth/revoke`가 `/oauth/token`과 같은 우회 규칙에 들어가는지 확인(내가 설정은 안 건드림).
+  - **새 에이전트 연결법**: 에이전트의 MCP 설정에 `https://<FIXER 주소>/mcp`만 넣기(토큰 값 없음) → 에이전트가 열어 주는 승인 화면에서 소유자 계정으로 로그인 → 이름(예 muse)·역할·lane(company는 직접 체크)·권한 고르고 "연결 허용". 끊기: `/agents`(저장소 설정 화면 링크)의 X 버튼. Hermes는 지금 .env 토큰 그대로 두고, 나중에 OAuth로 옮기려면 같은 방식으로 이름 hermes·역할 hermes로 연결.
 - 2026-12-11 (에이전트 신원·권한 표): 새 `agents.py` 표(lucy·lara·motoko·hermes·muse: 토큰 env, 레인, 허용 도구) 한 곳. MCP 호출마다 토큰으로 에이전트를 찾고 허용 안 된 도구는 403(`agent X is not allowed to call tool Y`), actor는 토큰에서 자동. 새 도구 append_note, muse 역할, 문서함에 actor 아이콘. 체인 로직은 아직 없음. (logs/sessions/2026-12-11-agent-identity-roles.md)
   - **용진이 NAS에서 할 일**: ① Muse 토큰 값을 직접 새로 만들기(다른 토큰과 겹치지 않게, 길고 무작위) ② FIXER `.env`에 `FIXER_MUSE_TOKEN=<값>` 넣기(비워 두면 Muse 꺼짐) ③ FIXER 컨테이너 다시 만들기(.env는 재생성해야 반영) ④ Hermes `data/config.yaml`의 MCP include 목록에 get_task_history, get_attachment, claim_event, append_note 추가(저장소 `deploy/hermes/config.yaml` 참고) 후 Hermes 재시작 ⑤ Muse 쪽 MCP 설정에 같은 토큰을 Bearer로. 토큰 값은 어디에도 커밋하지 말 것.
 - 2026-12-11 (루시 사용량 선을 문서함에서): report_event 메모의 "주간 사용량 n%"를 루시 표본으로 저장(event_id로 중복 방지), 시작 때 backfill, 범례 "문서함 기록". 새 테스트 통과, 전체 pytest·브라우저 미확인. (logs/sessions/2026-12-11-usage-from-events.md)

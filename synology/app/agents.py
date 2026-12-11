@@ -1,7 +1,9 @@
 """One table of agents: who they are, which env key holds their token, which lanes and which MCP tools they get.
 
-Add an agent by adding one row to AGENTS. Change what an agent may call by editing its tools tuple.
-tools=None means every tool. An empty token env value disables the agent (its token never matches).
+AGENTS is the one role table. Change what a role may call by editing its tools tuple. tools=None means every tool.
+A new agent connects with OAuth (the owner picks name, role and lanes on the consent screen), so no row and no
+.env value is needed for it. token_env is only for the older fixed Bearer tokens (legacy: lucy, lara, motoko,
+hermes); None means the role has no fixed token. An empty token env value disables that legacy token.
 Token values are never stored or logged here; only the env key names.
 """
 
@@ -21,7 +23,7 @@ MUSE_TOOLS = (*(t for t in HERMES_TOOLS if t != "escalate_to_lucy"), "close_task
 @dataclass(frozen=True)
 class Agent:
     name: str
-    token_env: str
+    token_env: str | None  # legacy fixed Bearer token env key, None = OAuth only
     lanes: tuple[str, ...]
     tools: tuple[str, ...] | None = None  # None = all tools
     mcp_only: bool = False  # token is not valid on /api/
@@ -33,9 +35,11 @@ AGENTS: tuple[Agent, ...] = (
     Agent("lara", "FIXER_LARA_TOKEN", ("personal",)),
     Agent("motoko", "FIXER_MOTOKO_TOKEN", ("company",)),
     Agent("hermes", "FIXER_HERMES_TOKEN", ("personal",), HERMES_TOOLS, mcp_only=True, audit_create=True),
-    Agent("muse", "FIXER_MUSE_TOKEN", ("personal",), MUSE_TOOLS, mcp_only=True, audit_create=True),
+    Agent("muse", None, ("personal",), MUSE_TOOLS, mcp_only=True, audit_create=True),
 )
 BY_NAME = {a.name: a for a in AGENTS}
+# Names an OAuth agent may not take: FIXER already shows them as something else.
+RESERVED = ("owner", "tachikoma", "claude-runner", "runner", "fixer", "system", "claudia", "kusanagi", "codex", "valerie")
 # Agents that must not choose their own display name in a request.
 FIXED_NAME = tuple(a.name for a in AGENTS if a.tools is not None)
 

@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% from "_pager.html" import pager with context %}
+{% block title %}연결된 에이전트{% endblock %}
+{% block main %}
+<h1>{{ icon('plug') }} 연결된 에이전트</h1>
+<p class="muted">OAuth로 연결한 에이전트입니다. 새 에이전트는 MCP 주소(/mcp)에 연결하면 승인 화면이 열리고, 여기서 이름·역할·lane을 정합니다. 토큰 값은 어디에도 보이지 않습니다.</p>
+{% if legacy %}<p class="muted" data-legacy>{{ icon('shield') }} 옛 고정 토큰(.env)으로 켜진 에이전트: {{ legacy | join(', ') }} (해지는 .env에서 비우고 컨테이너를 다시 만듭니다)</p>{% endif %}
+{% if rows %}
+<table data-agents>
+  <thead><tr><th>이름</th><th>역할</th><th>lane</th><th>권한</th><th>앱</th><th>마지막 사용</th><th></th></tr></thead>
+  <tbody>{% for r in rows %}
+  <tr data-agent="{{ r.agent }}">
+    <td>{{ icon('bot') }} <strong>{{ r.agent }}</strong></td>
+    <td>{{ r.role }}</td>
+    <td>{% for l in r.lanes %}<span class="muted">{{ icon('user' if l == 'personal' else 'building-2') }} {{ l }}</span> {% endfor %}</td>
+    <td>{{ '읽기' if r.scope == 'read' else '쓰기' }}</td>
+    <td>{{ r.client_name }}</td>
+    <td>{% if r.last_used_at %}{{ icon('clock') }} {{ r.last_used_at | kst }}{% else %}<span class="muted">아직 없음</span>{% endif %}</td>
+    <td><form method="post" action="/agents/{{ r.id }}/revoke"><button type="submit" aria-label="{{ r.agent }} 연결 끊기" data-tip="연결 끊기">{{ icon('x') }}</button></form></td>
+  </tr>{% endfor %}</tbody>
+</table>
+{{ pager(pg) }}
+{% else %}<p class="muted" data-empty>연결된 에이전트가 없습니다.</p>{% endif %}
+<style>table[data-agents]{width:100%;border-collapse:collapse}table[data-agents] td,table[data-agents] th{padding:6px 8px;border-bottom:1px solid var(--line);text-align:left;vertical-align:middle}table[data-agents] form{margin:0}</style>
+{% endblock %}

@@ -82,6 +82,14 @@ def init_db() -> None:
             conn.execute("ALTER TABLE events ADD COLUMN tags TEXT")  # added in PR #95
         if "event_id" not in {r[1] for r in conn.execute("PRAGMA table_info(agent_usage)")}:
             conn.execute("ALTER TABLE agent_usage ADD COLUMN event_id INTEGER")  # sample parsed from a 문서함 event
+        for table, cols in (("oauth_codes", ("agent", "role", "lanes")),
+                            ("oauth_tokens", ("agent", "role", "lanes", "refresh_hash", "refresh_expires_at"))):
+            have_cols = {r[1] for r in conn.execute(f"PRAGMA table_info({table})")}  # added with OAuth agents
+            for col in cols:
+                if col not in have_cols:
+                    conn.execute(f"ALTER TABLE {table} ADD COLUMN {col} TEXT")
+        conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_oauth_refresh ON oauth_tokens (refresh_hash)"
+                     " WHERE refresh_hash IS NOT NULL")
         conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_agent_usage_event ON agent_usage (event_id)"
                      " WHERE event_id IS NOT NULL")
         conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_owner_questions_source ON owner_questions (source_task_id)"

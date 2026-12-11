@@ -5,6 +5,7 @@ Every route has the lane in the URL. A route never reads or writes another lane.
 
 import re
 from datetime import timedelta, timezone
+import os
 from pathlib import Path
 from urllib.parse import urlencode
 
@@ -320,6 +321,31 @@ def hermes_page(request: Request):
     from . import hermes_status
 
     return _page(request, "hermes.html", lane=None, active="hermes", h=hermes_status.fetch())
+
+
+@router.get("/agents", response_class=HTMLResponse)
+def agents_page(request: Request):
+    """Owner page: agents connected with OAuth (name, role, lanes, last used) with a revoke button. 100 per page (?page=N)."""
+    from . import auth, oauth
+
+    if (blocked := oauth.owner_gate(request)) is not None:
+        return blocked
+    pg = paging.build(request, "page", request.query_params.get("page"), oauth.count_connections())
+    legacy = [name for env, name in auth.AGENT_NAME.items() if os.environ.get(env)]
+    return _page(request, "agents.html", lane=None, active="agents", rows=oauth.list_connections(pg["offset"], pg["limit"]),
+                 pg=pg, legacy=legacy)
+
+
+@router.post("/agents/{token_id}/revoke")
+def agents_revoke(request: Request, token_id: int):
+    from . import oauth
+
+    if (blocked := oauth.owner_gate(request)) is not None:
+        return blocked
+    if not oauth.same_origin(request):
+        return HTMLResponse("잘못된 요청", status_code=403)
+    oauth.revoke_token(token_id)
+    return RedirectResponse("/agents", status_code=303)
 
 
 @router.get("/usage", response_class=HTMLResponse)

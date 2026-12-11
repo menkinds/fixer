@@ -27,7 +27,7 @@ def oauth_list() -> int:
 
     for t in oauth.list_tokens():
         state = " revoked" if t["revoked_at"] else ""
-        print(f"{t['id']}\t{t['client_name']}\t{t['scope']}\t{t['created_at']}\t{t['last_used_at'] or '-'}{state}")
+        print(f"{t['id']}\t{t['agent'] or '-'}\t{t['role'] or '-'}\t{t['lanes'] or '-'}\t{t['client_name']}\t{t['scope']}\t{t['created_at']}\t{t['last_used_at'] or '-'}{state}")
     return 0
 
 

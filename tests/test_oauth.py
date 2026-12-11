@@ -23,8 +23,9 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setenv("FIXER_DATA_DIR", str(tmp_path))
     monkeypatch.setenv("FIXER_LUCY_TOKEN", LUCY)
     monkeypatch.setenv("FIXER_LARA_TOKEN", LARA)
-    for k in ("FIXER_MOTOKO_TOKEN", "FIXER_PUBLIC_BASE_URL", "FIXER_OAUTH_REDIRECT_HOSTS", "FIXER_OAUTH_ALLOWED_EMAILS"):
+    for k in ("FIXER_MOTOKO_TOKEN", "FIXER_HERMES_TOKEN", "FIXER_PUBLIC_BASE_URL", "FIXER_OAUTH_REDIRECT_HOSTS"):
         monkeypatch.delenv(k, raising=False)
+    monkeypatch.setenv("FIXER_OAUTH_ALLOWED_EMAILS", "owner@example.test")
     oauth.REGISTER_LIMIT.reset()
     oauth.TOKEN_LIMIT.reset()
     with TestClient(create_app(), base_url="http://fixer.example.test", headers={"X-Forwarded-Proto": "https"}) as c:
@@ -41,9 +42,11 @@ def authorize(c, cid, uri=GROK, state="st123"):
     return c.get("/oauth/authorize", params=q, headers=OWNER)
 
 
-def decide(c, page, decision="allow", scope="write"):
+def decide(c, page, decision="allow", scope="write", agent="lucy", role="lucy", lanes=("personal", "company"),
+           headers=OWNER):
     rid = re.search(r'name="request_id" value="([^"]+)"', page.text).group(1)
-    return c.post("/oauth/authorize", data={"request_id": rid, "decision": decision, "scope": scope}, headers=OWNER)
+    return c.post("/oauth/authorize", data={"request_id": rid, "decision": decision, "scope": scope, "agent": agent,
+                                            "role": role, "lane": list(lanes)}, headers=headers)
 
 
 def href(resp):
@@ -52,9 +55,9 @@ def href(resp):
     return m.group(1).replace("&amp;", "&")
 
 
-def get_token(c, scope="write", uri=GROK):
+def get_token(c, scope="write", uri=GROK, **grant):
     cid = register(c, uri).json()["client_id"]
-    res = decide(c, authorize(c, cid, uri), "allow", scope)
+    res = decide(c, authorize(c, cid, uri), "allow", scope, **grant)
     code = parse_qs(urlsplit(href(res)).query)["code"][0]
     return c.post("/oauth/token", data={"grant_type": "authorization_code", "code": code, "code_verifier": VERIFIER,
                                         "client_id": cid, "redirect_uri": uri}), cid, code
@@ -120,7 +123,8 @@ def test_authorize_needs_access_header(client):
     assert client.get("/oauth/authorize", params=q).status_code == 403
     r = authorize(client, cid)
     assert r.status_code == 200
-    for needle in ('<main class="gate">', "FIXER", "연결 허용", "거절", "<select", 'value="write"', 'value="read"', 'data-lucide="plug"'):
+    for needle in ('<main class="gate">', "FIXER", "연결 허용", "거절", "<select", 'value="write"', 'value="read"', 'data-lucide="plug"',
+                   'name="agent"', 'name="role"', 'value="muse"', 'value="personal" checked', 'value="company">'):
         assert needle in r.text
     assert r.headers["content-security-policy"].startswith("default-src 'none'")
     assert r.headers["cache-control"] == "no-store"
@@ -128,14 +132,31 @@ def test_authorize_needs_access_header(client):
     assert bad.status_code == 400
 
 
-def test_allowed_emails(client, monkeypatch):
-    monkeypatch.setenv("FIXER_OAUTH_ALLOWED_EMAILS", "owner@example.test")
+def test_only_owner_can_approve(client, monkeypatch):
     cid = register(client).json()["client_id"]
-    assert authorize(client, cid).status_code == 200
+    page = authorize(client, cid)
+    assert page.status_code == 200
     other = {"Cf-Access-Authenticated-User-Email": "other@example.test"}
     q = {"response_type": "code", "client_id": cid, "redirect_uri": GROK, "code_challenge": CHALLENGE,
          "code_challenge_method": "S256"}
     assert client.get("/oauth/authorize", params=q, headers=other).status_code == 403
+    # a non-owner cannot post a decision either, even with a valid request id
+    assert decide(client, page, headers=other).status_code == 403
+    assert decide(client, page, headers={}).status_code == 403
+    assert sqlite3.connect(db_path()).execute("SELECT COUNT(*) FROM oauth_codes").fetchone()[0] == 0
+    # the owner still can with the same request
+    assert decide(client, page).status_code == 200
+    # no owner configured: nobody approves
+    monkeypatch.delenv("FIXER_OAUTH_ALLOWED_EMAILS")
+    assert authorize(client, cid).status_code == 403
+    # a form posted from another site is refused
+    monkeypatch.setenv("FIXER_OAUTH_ALLOWED_EMAILS", "owner@example.test")
+    page = authorize(client, cid)
+    rid = re.search(r'name="request_id" value="([^"]+)"', page.text).group(1)
+    r = client.post("/oauth/authorize", data={"request_id": rid, "decision": "allow", "scope": "write", "agent": "x1",
+                                              "role": "hermes", "lane": ["personal"]},
+                    headers={**OWNER, "Origin": "https://evil.example"})
+    assert r.status_code == 403
 
 
 def test_full_flow(client):
@@ -152,6 +173,7 @@ def test_full_flow(client):
                                             "code_verifier": VERIFIER, "client_id": cid, "redirect_uri": GROK})
     assert tok.status_code == 200, tok.text
     t = tok.json()
+    assert t["refresh_token"].startswith("fxr_")
     assert t["access_token"].startswith("fxo_") and t["token_type"] == "Bearer" and t["scope"] == "write"
     r = rpc(client, t["access_token"], "tools/list")
     assert r.status_code == 200 and len(r.json()["result"]["tools"]) == len(mcp.TOOLS)
@@ -244,5 +266,6 @@ def test_only_hash_stored_and_cli(client, capsys):
     assert cli.main(["oauth-list"]) == 0
     out = capsys.readouterr().out
     assert "probe-lucy" in out and tok not in out
+    assert "lucy" in out
     assert cli.main(["oauth-revoke", "1"]) == 0
     assert rpc(client, tok, "ping").status_code == 401
