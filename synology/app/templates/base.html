@@ -100,28 +100,37 @@ html:has(body.noscroll),body.noscroll{overflow:hidden;height:100%;overscroll-beh
 .modal-dialog{position:relative;box-sizing:border-box;width:min(420px,calc(100vw - 32px));max-height:calc(100vh - 32px);max-height:calc(100dvh - 32px);overflow-y:auto;overscroll-behavior:contain;outline:none;border-radius:24px;background:var(--surface);border:1px solid var(--neon-cyan);box-shadow:var(--glow-cyan)}
 .modal-dialog .gcards{display:block}.modal-dialog .gcard{border:0;box-shadow:none;background:none;padding:18px 54px 16px 18px}
 .apclose{position:absolute;top:6px;right:6px;z-index:1;background:none;border:0;color:var(--text);min-width:44px;min-height:44px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center}
-.fx.home{height:100%;margin:0;padding:10px;border-radius:20px;display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:12px;min-height:0}
+.fx.home{height:100%;margin:0;padding:10px;border-radius:20px;display:grid;grid-template-columns:minmax(0,1fr);gap:12px;min-height:0}
 .fx.home .flowcol{display:flex;flex-direction:column;min-width:0;min-height:0}
-.fx.home h2{margin:0 0 6px;font-size:.9rem;font-family:var(--mono);color:var(--neon-cyan);text-shadow:var(--glow-cyan)}
-.fx.home h2 .appsbtn{margin:0 0 0 auto;padding:0;min-width:44px;min-height:44px;justify-content:center;background:transparent;color:var(--neon-cyan);border:1px solid var(--line);box-shadow:none;display:none}
 .flowwrap{flex:1 1 auto;min-height:0;min-width:0;display:flex;justify-content:center;align-items:center;overflow:hidden}
 .flowsvg{width:100%;height:100%;display:block}
-#apps-slot{min-width:0;min-height:0;overflow:auto;padding:12px 14px}
-#apps-slot .slot-title{margin:0;display:flex;gap:8px;align-items:center;font:600 .8rem var(--mono);letter-spacing:.06em;color:var(--neon-cyan)}
+.flowsvg.phone{display:none}
 .flegend{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;margin:6px 0 0;font-size:.74rem;color:var(--muted)}
 .flegend .chip{display:inline-flex;gap:6px;align-items:center;border:1px solid var(--line);border-radius:99px;padding:2px 10px;background:var(--surface-2);color:var(--text);font-family:var(--mono)}
 .flegend .chip small{color:var(--muted);font-family:inherit;font-size:.72rem}
 #flow-note{margin:4px 0 0;font-size:.74rem}
 #flow-tip{white-space:pre-line;position:fixed;z-index:40;max-width:260px;padding:6px 10px;border:1px solid var(--neon-cyan);border-radius:8px;background:var(--surface);color:var(--text);font-size:.78rem;box-shadow:var(--glow-cyan);pointer-events:none}
 #flow-tip[hidden]{display:none}
+@media (hover:none){ #flow-tip{display:none!important}}
+/* phone: the second SVG (400 wide) replaces the desktop one. It fills the width, so nothing is cut at the sides. No zoom, no side scroll. */
 @media(max-width:899px){
-.fx.home{grid-template-columns:minmax(0,1fr)}
-.fx.home h2 .appsbtn{display:inline-flex}
-.flowwrap{overflow:auto;align-items:flex-start;justify-content:flex-start;touch-action:pan-x pan-y;-webkit-overflow-scrolling:touch}
-.flowsvg{width:860px;min-width:860px;height:auto;max-height:none}
-#apps-slot{display:none}
-#apps-slot.open{display:block;position:fixed;z-index:30;top:10px;right:10px;bottom:10px;width:min(320px,calc(100vw - 20px))}
+.flowsvg{display:none}
+.flowsvg.phone{display:block;width:100%;height:auto}
+.flowwrap{overflow-y:auto;align-items:flex-start;justify-content:center;touch-action:pan-y;-webkit-overflow-scrolling:touch}
+.flegend.fresh{font-size:.72rem;gap:4px 8px}
+#flow-note{font-size:.72rem}
+.flowsvg.phone .nlabel{font-size:13px}.flowsvg.phone .nlabel.big{font-size:17px}.flowsvg.phone .nsub,.flowsvg.phone .owlabel{font-size:13px}
+.flowsvg.phone .sub text{font-size:13px}.flowsvg.phone .ptitle{font-size:14px}
 }
+/* apps stage: --app-active is 1 (running task or open PR) or 0 (idle). Same idea as --fresh of the agents. */
+.flowsvg .node.app{--app-active:0;opacity:calc(.45 + .55 * var(--app-active));transition:opacity var(--dur-slow,600ms) var(--ease-out)}
+.flowsvg .node.app .sq{stroke:color-mix(in srgb,var(--neon-cyan) calc(var(--app-active) * 100%),var(--muted));stroke-width:1.2}
+.flowsvg .node.app .adot{fill:color-mix(in srgb,var(--neon-cyan) calc(var(--app-active) * 100%),var(--muted))}
+.flowsvg .node.app.live .lift{filter:drop-shadow(0 0 6px color-mix(in srgb,var(--neon-cyan) 70%,transparent))}
+.flowsvg .node.app.more{opacity:.9}
+.flowsvg .nlabel.app{font-size:12px}.flowsvg.phone .nlabel.app{font-size:13px}
+.flowsvg .panel.apps{stroke:var(--neon-cyan);stroke-opacity:.35}
+.flowsvg .ptitle.apps{fill:var(--neon-cyan)}.flowsvg .pic.apps{color:var(--neon-cyan);stroke:var(--neon-cyan)}
 .flowsvg .node.clickable{cursor:pointer;outline:none}.flowsvg .node.clickable:focus-visible .sq,.flowsvg .node.clickable.sel .sq{stroke:var(--neon-cyan);stroke-width:2.5;stroke-opacity:1}
 .flowsvg a{outline:none;cursor:pointer}
 .flowsvg .lift{transition:transform var(--dur-fast) var(--ease-out),filter var(--dur-fast) var(--ease-out)}

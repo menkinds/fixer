@@ -52,12 +52,14 @@ def test_lane_rules_do_not_cross():
     lanes = {"personal": [{"status": "running", "repo": "a/b"}], "company": []}
     e = flow.active_edges(lanes, [], [], 0, None, NOW)
     assert e == sorted(e)
-    assert "edge-tachi-personal" in e and "edge-agents-repo" in e and "edge-repo-pr" in e
+    assert "edge-tachi-personal" in e and "edge-agents-repo" in e and "edge-repo-app" in e and "edge-app-pr" in e
     assert "edge-tachi-company" not in e and "edge-agents-repo-company" not in e
 
 
 def moving(html):
-    """Elements that can move: active edge groups, and the spinner and deploy bar when switched on."""
+    """Elements that can move in the desktop SVG: active edge groups, and the spinner and deploy bar when switched on.
+    The phone SVG (second) must move the same way: see test_phone_svg_moves_like_desktop."""
+    html = html.split('<svg class="flowsvg phone"')[0]
     return len(re.findall(r'class="eg active"', html)) + len(re.findall(r'class="(?:spin|dbar) on"', html))
 
 
@@ -66,7 +68,7 @@ def test_idle_home_has_nothing_moving(client):
     html = client.get("/").text
     assert moving(html) == 0
     assert "animateMotion" not in html and "<animate" not in html
-    for e in ("you-lucy", "lucy-fixer", "tachi-personal", "tachi-company", "agents-repo", "repo-pr", "pr-deploy", "review"):
+    for e in ("you-lucy", "lucy-fixer", "tachi-personal", "tachi-company", "agents-repo", "repo-app", "app-pr", "pr-deploy", "review"):
         assert f'data-edge="edge-{e}"' in html and f'id="edge-{e}"' in html
 
 
@@ -109,3 +111,12 @@ def test_failed_task_marks_agent_red(client, env):
     sql(env, "UPDATE tasks SET status='failed', updated_at=? WHERE id=?", datetime.now(timezone.utc).isoformat(), tid)
     assert client.get("/flow.json").json()["error_nodes"] == ["lara"]
     assert flowsvg  # imported for the render path used by "/"
+
+
+def test_phone_svg_moves_like_desktop(client, env):
+    tid = make(client)
+    sql(env, "UPDATE tasks SET status='running' WHERE id=?", tid)
+    html = client.get("/").text
+    phone = html.split('<svg class="flowsvg phone"')[1]
+    assert moving(html) == len(re.findall(r'class="eg active"', phone)) + len(re.findall(r'class="(?:spin|dbar) on"', phone))
+    assert 'id="edge-tachi-personal-m"' in phone and 'data-edge="edge-tachi-personal"' in phone

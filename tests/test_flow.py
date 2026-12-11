@@ -402,10 +402,9 @@ def test_flow_diagram_tiers_and_nodes(client, env):
     for name in FIXED_NAMES + ["YongJin", "루시", "FIXER", "작업함", "질문함", "문서함", "타치코마", ">GitHub<", ">PR<", ">배포<"]:
         assert name in svg
     assert 'data-lucide' not in svg and "nas-runner" in svg  # nas-runner stays in the tooltip
-    # the three question-route chips moved out of the diagram into the legend row under it
+    # the question route is shown only by the edge animation: no legend chips, no title bar
     assert "chip" not in svg and "질문 → 에르메스" not in svg
-    legend = html.split('id="flow-legend"')[1].split("</div>")[0]
-    assert "질문 → 에르메스" in legend and "에르메스 → 루시" in legend and "루시 → 용용" in legend and "용용이 답할 질문" in legend
+    assert 'id="flow-legend"' not in html and "질문 → 에르메스" not in html and "<h2" not in html.split('class="fx home"')[1].split("agent-modal")[0]
     assert 'href="/hermes"' in svg and 'data-node="hermes"' in svg and "루시 검토" not in svg
     assert "[확인]" not in svg and "루시 웹훅" not in svg and "업스트림" not in svg
     assert 'data-node="repo"' in svg and 'data-node="tachi"' in svg
@@ -575,16 +574,16 @@ def test_hierarchy_sizes_and_one_way_divider(client, env):
     for m in re.finditer(r'<text class="tier t\d"[^>]*>', svg):
         assert "rotate" not in m.group(0)
     assert re.findall(r'<g class="tg" style="--i:(\d)"', svg) == ["0", "1", "2", "3", "4"]
-    # github -> PR -> 배포 pipeline: two arrows on one horizontal line
-    assert len(re.findall(r'class="edge "[^>]*marker-end="url\(#ah\)" d="M[\d.]+,(\d+) H[\d.]+"', svg)) == 2
+    # github -> 앱 -> PR -> 배포 pipeline: three arrows on one horizontal line
+    ys = re.findall(r'class="edge "[^>]*marker-end="url\(#ah\)" d="M[\d.]+,([\d.]+) H[\d.]+"', svg)
+    assert len(ys) == 3 and len(set(ys)) == 1
 
 
-def test_home_has_apps_slot_legend_and_no_zoom(client, env):
+def test_home_has_no_app_panel_and_no_zoom(client, env):
     html = client.get("/").text
-    assert re.search(r'<aside id="apps-slot"[^>]*aria-label="[^"]+"', html)
-    assert 'id="apps-toggle"' in html and "user-scalable=no" in html
+    assert 'id="apps-slot"' not in html and 'id="apps-toggle"' not in html and "user-scalable=no" in html
     css = (APP_DIR / "templates/base.html").read_text()
-    assert "grid-template-columns:minmax(0,1fr) 320px" in css and "prefers-reduced-motion:reduce" in css
+    assert "320px" not in css.split(".fx.home{")[1].split("}")[0] and "prefers-reduced-motion:reduce" in css
     assert "animateMotion" not in html
 
 

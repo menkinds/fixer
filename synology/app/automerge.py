@@ -95,7 +95,8 @@ def set_policy(repo: str, auto_merge: bool, deploy_task: str, has_ci: bool | str
     return get_policy(repo)
 
 
-def known_repos() -> list[str]:
+def known_repos(listed: list[str] | None = None) -> list[str]:
+    """listed = a GitHub repo list the caller already has (so GitHub is read once). None = read the cached list."""
     conn = db.connect()
     try:
         saved = [r[0] for r in conn.execute("SELECT repo FROM repo_policy")]
@@ -103,7 +104,7 @@ def known_repos() -> list[str]:
     finally:
         conn.close()
     env = [x.strip() for x in load_settings().values["FIXER_REPOS"].split(",") if x.strip()]
-    return sorted(set(saved) | set(used) | set(DEFAULT_ON) | set(env) | set(github.list_repos()))
+    return sorted(set(saved) | set(used) | set(DEFAULT_ON) | set(env) | set(github.list_repos() if listed is None else listed))
 
 
 def page_policies(page=1) -> tuple[list[dict], int]:

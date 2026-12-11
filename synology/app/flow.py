@@ -7,6 +7,7 @@ Else, or on any error, the built-in list. Active state comes from FIXER (running
 import json
 import math
 import os
+import re
 import time
 import urllib.request
 from datetime import datetime, timedelta, timezone
@@ -166,7 +167,8 @@ ERROR_SECONDS = 3600     # a failed task this recent paints its agent node red
 CLOSED = ("done", "closed", "archived")
 EDGE_TO = {  # edge id -> node at its end (breathes while the edge is active)
     "edge-you-lucy": "lucy", "edge-lucy-fixer": "tachi", "edge-tachi-personal": "lara", "edge-tachi-company": "motoko",
-    "edge-agents-repo": "repo", "edge-agents-repo-company": "repo", "edge-repo-pr": "pr", "edge-pr-deploy": "deploy",
+    "edge-agents-repo": "repo", "edge-agents-repo-company": "repo", "edge-repo-app": "apps", "edge-app-pr": "pr",
+    "edge-pr-deploy": "deploy",
     "edge-review": "lucy",
 }
 
@@ -228,7 +230,7 @@ def active_edges(lanes: dict[str, list[dict]], stages: list[str], hermes_qs: lis
     if repo_active(lanes.get("company", [])):
         out.add("edge-agents-repo-company")
     if out & {"edge-agents-repo", "edge-agents-repo-company"}:
-        out.add("edge-repo-pr")
+        out.update(("edge-repo-app", "edge-app-pr"))
     if deploy_active(stages):
         out.add("edge-pr-deploy")
     if review_active(hermes_qs):
@@ -238,6 +240,53 @@ def active_edges(lanes: dict[str, list[dict]], stages: list[str], hermes_qs: lis
     if lucy_fixer_active(lucy_seen, now):
         out.add("edge-lucy-fixer")
     return sorted(out)
+
+
+APPS_MAX = 24  # /flow.json carries at most this many apps. The page shows fewer (see flowsvg) and a +N chip.
+
+
+def parse_app_links(text: str) -> dict[str, str]:
+    """FIXER_APP_LINKS = "repo=url,repo2=url2". The repo is `owner/name` or only `name`. A bad pair is skipped."""
+    out: dict[str, str] = {}
+    for pair in (text or "").split(","):
+        key, sep, url = (x.strip() for x in pair.partition("="))
+        if sep and key and re.fullmatch(r"https?://[^\s<>\"']+", url):
+            out[key] = url
+    return out
+
+
+def _active_repos(lanes: dict[str, list[dict]]) -> set[str]:
+    """Repos with a running task, or a task with an open PR. `lanes` holds only tasks that are not closed."""
+    return {t["repo"] for ts in lanes.values() for t in ts
+            if t.get("repo") and (t.get("status") == "running" or (t.get("pr_url") and t.get("status") not in CLOSED))}
+
+
+def apps(lanes: dict[str, list[dict]]) -> list[dict]:
+    """The apps stage: one chip for each repo. GitHub is read ONE time (cached 10 minutes), never once for each app.
+
+    Repos = the GitHub list (not archived) + FIXER_REPOS + the default repos + repos with active work.
+    Without a GitHub list (no token or an error), every known repo. No lane is guessed: the list is not split.
+    Order: active first, then by name (all of them: the caller cuts the list). No secret and no task text is in the result."""
+    from . import automerge, github
+    from .config import load_settings
+
+    values = load_settings().values
+    listed = github.list_repos()
+    active = _active_repos(lanes)
+    if listed:
+        env = {x.strip() for x in values["FIXER_REPOS"].split(",") if x.strip()}
+        repos = set(listed) | env | set(automerge.DEFAULT_ON) | active
+    else:
+        repos = set(automerge.known_repos([])) | active
+    links = parse_app_links(values.get("FIXER_APP_LINKS", ""))
+    owners = {r.split("/")[0] for r in repos if "/" in r}
+    short = len(owners) <= 1
+    out = []
+    for r in sorted(repos, key=lambda r: (r not in active, r.lower())):
+        name = r.split("/", 1)[1] if short and "/" in r else r
+        url = links.get(r) or links.get(r.split("/")[-1]) or (f"https://github.com/{r}" if "/" in r else "")
+        out.append({"repo": r, "name": name, "url": url, "active": r in active})
+    return out
 
 
 def _counts() -> dict:
@@ -300,9 +349,10 @@ def state() -> dict:
     wait = sorted(({"inbox"} if c["open_q"] else set()) | ({"you"} if c["esc"] else set())
                   | ({"hermes"} if c["hermes_q"] else set()))
     err = sorted({db.LANE_BOT[ln] for ln, ts in c["lanes"].items() if failed_recent(ts, now)})
+    app_list = apps(c["lanes"])
     return {
         "active_edges": edges, "edge_to": EDGE_TO, "wait_nodes": wait, "error_nodes": err,
-        "agents": agents, "agents_error": AGENTS_ERROR if agents_failed else "",
+        "apps": app_list[:APPS_MAX], "apps_more": max(0, len(app_list) - APPS_MAX), "agents": agents, "agents_error": AGENTS_ERROR if agents_failed else "",
         "running": [{k: t[k] for k in ("id", "title", "lane", "agent")} for t in c["running"]],
         "open_questions": c["open_q"], "escalated": c["esc"], "hermes_questions": c["hermes_q"],
         "scheduler_tick": seen.get("tachikoma"), "scheduler_tick_text": _kst(seen.get("tachikoma")),

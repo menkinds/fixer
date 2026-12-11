@@ -5,22 +5,12 @@
 {% block main %}
 <div class="fx home">
 <div class="flowcol">
-<h2>{{ icon('activity') }} 작업 흐름
-<button type="button" class="appsbtn" id="apps-toggle" aria-label="앱 목록 열기" aria-expanded="false" aria-controls="apps-slot" title="앱 목록">{{ icon('layout-grid') }}</button></h2>
 <div class="flowwrap" id="flow">{{ flow_svg }}</div>
-<div class="flegend" id="flow-legend" aria-label="질문 경로">
-<span class="chip" title="질문 -> 에르메스">질문 → 에르메스 <small>1차 · 무료 LLM</small></span>
-<span class="chip" title="에르메스 -> 루시">에르메스 → 루시 <small>못 풀면 넘김</small></span>
-<span class="chip" title="루시 -> 용용 (2시간 무응답도)">루시 → 용용 <small>용용이 답할 질문</small></span>
-</div>
 <div class="flegend fresh" id="fresh-legend" aria-label="활성도">
 <span>{{ icon('activity') }}</span><span>방금</span><span class="fbar" role="img" aria-label="밝을수록 최근에 접속"></span><span>14일+</span><span class="chip">점선 링 <small>기록 없음</small></span>
 </div>
 <p class="muted" id="flow-note"></p>
 </div>
-<aside id="apps-slot" class="neon-panel" aria-label="내 앱 목록">
-<h3 class="slot-title">{{ icon('layout-grid') }} 내 앱</h3>
-</aside>
 </div>
 <div id="flow-tip" role="tooltip" hidden></div>
 <div id="agent-modal" class="modal-backdrop" hidden>
@@ -107,19 +97,18 @@
     tip.style.left = x + "px"; tip.style.top = y + "px";
   }
   function hideTip() { tip.hidden = true; }
+  // A touch screen has no hover: a tap opens the node target and no tooltip stays on the screen.
+  // The <title> and aria-label stay in the SVG for screen readers.
+  var hoverOk = window.matchMedia && matchMedia("(hover: hover)").matches;
   document.querySelectorAll(".flowsvg .node, .flowsvg .oneway").forEach(function (n) {
     var t = n.querySelector("title");
-    if (t) { n.dataset.tip = t.textContent; t.remove(); }
+    if (t && hoverOk) { n.dataset.tip = t.textContent; t.remove(); }
+    if (!hoverOk) return;
     var target = n.closest("a") || n;
     target.addEventListener("mouseenter", function () { showTip(n); });
     target.addEventListener("mouseleave", hideTip);
     target.addEventListener("focusin", function () { showTip(n); });
     target.addEventListener("focusout", hideTip);
-  });
-  // phone: the app list slot opens from the button
-  var slot = document.getElementById("apps-slot"), tog = document.getElementById("apps-toggle");
-  tog.addEventListener("click", function () {
-    var open = slot.classList.toggle("open"); tog.setAttribute("aria-expanded", String(open));
   });
   function set(el, sel, text) { var n = el.querySelector(sel); if (n) n.textContent = text; }
   var reduce = window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -135,8 +124,10 @@
     }
     requestAnimationFrame(step);
   }
-  var svgEl = document.querySelector(".flowsvg");
-  document.addEventListener("visibilitychange", function () { svgEl.classList.toggle("paused", document.hidden); if (!document.hidden) poll(); });
+  document.addEventListener("visibilitychange", function () {
+    document.querySelectorAll(".flowsvg").forEach(function (v) { v.classList.toggle("paused", document.hidden); });
+    if (!document.hidden) poll();
+  });
   function apply(d) {
     var known = {};
     cards.querySelectorAll(".gcard:not(.stub)").forEach(function (c) { known[c.dataset.agent] = c; });
@@ -149,11 +140,10 @@
       set(c, '[data-f="prof"]', a.profile_summary);
       var bd = c.querySelector('[data-f="badge"]'); if (bd) { bd.textContent = a.contact_badge; bd.style.setProperty("--fresh", a.freshness); }
       set(c, '[data-f="contact"]', a.last_contact_text);
-      var nd = document.querySelector('.flowsvg .node[data-node="' + c.dataset.ident + '"]');
-      if (nd) {
+      document.querySelectorAll('.flowsvg .node[data-node="' + c.dataset.ident + '"]').forEach(function (nd) {
         nd.style.setProperty("--fresh", a.freshness); nd.classList.toggle("nofresh", !!a.contact_none);
-        var parts = (nd.dataset.tip || "").split("\n"); nd.dataset.tip = parts.slice(0, 2).join("\n") + "\n" + a.last_contact_text;
-      }
+        var parts = (nd.dataset.tip || "").split("\n"); if (nd.dataset.tip) nd.dataset.tip = parts.slice(0, 2).join("\n") + "\n" + a.last_contact_text;
+      });
       set(c, '[data-f="seen"]', a.last_seen_text || "기록 없음");
       set(c, '[data-f="used"]', a.last_used_text || "기록 없음");
       set(c, '[data-f="usage"]', a.usage.text);
@@ -164,8 +154,20 @@
     var wait = {}, err = {};
     (d.wait_nodes || []).forEach(function (k) { wait[k] = 1; }); (d.error_nodes || []).forEach(function (k) { err[k] = 1; });
     var tachiOn = !!(act["edge-tachi-personal"] || act["edge-tachi-company"]);
-    var spin = document.querySelector(".flowsvg .spin"); if (spin) spin.classList.toggle("on", tachiOn);
-    var dbar = document.querySelector(".flowsvg .dbar"); if (dbar) dbar.classList.toggle("on", !!act["edge-pr-deploy"]);
+    document.querySelectorAll(".flowsvg .spin").forEach(function (sp) { sp.classList.toggle("on", tachiOn); });
+    document.querySelectorAll(".flowsvg .dbar").forEach(function (db) { db.classList.toggle("on", !!act["edge-pr-deploy"]); });
+    // apps stage: same list as the page? Then only the bright/dim state changes. A new list needs a reload.
+    var stale = false;
+    document.querySelectorAll(".flowsvg").forEach(function (v) {
+      var have = Array.prototype.map.call(v.querySelectorAll(".node.app:not(.more)"), function (n) { return n.dataset.repo; });
+      var want = (d.apps || []).slice(0, have.length).map(function (x) { return x.repo; });
+      if (have.join() !== want.join()) stale = true;
+    });
+    if (stale) { location.reload(); return; }
+    var live = {}; (d.apps || []).forEach(function (x) { live[x.repo] = x.active; });
+    document.querySelectorAll(".flowsvg .node.app:not(.more)").forEach(function (n) {
+      var on = !!live[n.dataset.repo]; n.classList.toggle("live", on); n.style.setProperty("--app-active", on ? 1 : 0);
+    });
     Object.keys(act).forEach(function (e) { if (ends[e]) hot[ends[e]] = 1; });
     document.querySelectorAll(".flowsvg .node").forEach(function (n) {
       var k = n.dataset.node; n.classList.toggle("hot", !!hot[k]); n.classList.toggle("wait", !!wait[k]); n.classList.toggle("err", !!err[k]);
