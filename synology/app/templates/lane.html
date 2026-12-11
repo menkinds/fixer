@@ -11,6 +11,7 @@
 {% for k in ('personal', 'company') %}<a href="{{ inbox_url(k, tab, pri, sort) }}"{% if lane == k %} class="on" aria-current="page"{% endif %}>{{ icon(LANE_ICON[k]) }} {{ LANE_LABEL[k] }}</a>{% endfor %}
 </nav>
 {% if usage %}<p class="muted usage">{{ icon('gauge') }} 사용량 5시간 {{ usage.five_pct }}%{% if usage.five_reset %} (리셋 {{ usage.five_reset }}){% endif %} · 7일 {{ usage.seven_pct }}%{% if usage.seven_reset %} (리셋 {{ usage.seven_reset }}){% endif %}</p>{% endif %}
+{% if company_usage %}<p class="muted usage">{{ icon('gauge') }} {{ company_usage.text }}</p>{% endif %}
 {% if lane %}<a class="btn" href="/{{ lane }}/new">{{ icon('plus') }} 새 작업</a>{% else %}<a class="btn" href="/personal/new">{{ icon('plus') }} 개인 새 작업</a> <a class="btn" href="/company/new">{{ icon('plus') }} 회사 새 작업</a>{% endif %}
 <nav class="tabs" aria-label="분류">{% for key, label in PRIORITY_TABS %}<a href="{{ inbox_url(lane or '', key, pri, sort) }}"{% if key == tab %} class="on" aria-current="page"{% endif %}>{{ label }}</a>{% endfor %}</nav>
 <nav class="tabs" aria-label="우선순위 필터">{% for key, label in [('', '모든 우선순위')] + PRIORITY_CHOICES %}<a href="{{ inbox_url(lane or '', tab, key, sort) }}"{% if key == pri %} class="on" aria-current="page"{% endif %}>{% if key in PRIORITY_ICON %}{{ icon(PRIORITY_ICON[key]) }} {% endif %}{{ label }}</a>{% endfor %}

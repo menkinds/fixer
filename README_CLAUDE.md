@@ -3,6 +3,7 @@
 > 최종 갱신: 2026-12-11
 
 ## 현재 상태
+- 2026-12-11 (회사 탭 사용량 배너): 회사 탭에 모토코 기록만으로 배너, 없으면 "회사 사용량 기록 없음", 개인 숫자 안 나옴. test_usage.py 18개 통과, 전체 pytest·브라우저 미확인. main 이미 최신. [[2026-12-11-company-usage-banner]]
 - 2026-12-11 (PR #139 병합·pytest): `origin/main`(a3cf6b9, PR #135 에이전트 목록)을 `claude/hook-20261211-050712-b009aa`에 병합. README_CLAUDE.md 충돌만 양쪽 상태 줄 유지. 실패 1건은 `test_ui_html_features`의 `<script>` 개수(인박스 요약줄 스크립트 2개) — 기대값을 `len(pages)+3`으로 수정. 전체 pytest 614 passed. 브라우저 미확인.
 - 2026-12-11 (작업함 실제 작업 먼저): 첫 비어 있지 않은 작업 구역만 열고, 위에 개수 요약줄(클릭 시 열고 스크롤) 추가. 새 테스트 3개 포함 inbox/gtasks/header 테스트 통과, 전체 pytest·브라우저 미확인. [[2026-12-11-inbox-real-work-first]] (logs/sessions/2026-12-11-inbox-real-work-first.md)
 - 2026-12-11 (PR #135 병합 충돌): `origin/main`을 `claude/hook-20261211-034648-ebe87b`에 병합. main(#132 홈 폰·앱 단계, #138 질문함 탭, `finished_at` 등)과 PR #135(에이전트 노드 합침·`flow.LEGACY`·`migrate_agent_names`) 동작을 모두 유지.
