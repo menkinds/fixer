@@ -315,6 +315,10 @@ def _report_event(args: dict, lanes: tuple[str, ...], actor: str = "lucy",
                        note=args.get("note"))
     if ev is None:
         raise ToolFail(500, "event could not be stored")
+    try:
+        events.usage_from_event(ev)  # weekly usage in the note -> Lucy line of the chart
+    except Exception:  # noqa: BLE001 - the event is stored; a sample failure must not fail the call
+        pass
     return ev
 
 
