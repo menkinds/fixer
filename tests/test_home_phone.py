@@ -1,0 +1,146 @@
+"""Home on the phone, and the apps stage between GitHub and PR. DOM checks only (no browser in CI)."""
+import re
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+from app import flow, github
+from tests.test_flow_edges import sql
+from tests.test_mcp_dispatch import client, env, hook, make  # noqa: F401
+
+BASE = (Path(__file__).resolve().parent.parent / "synology/app/templates/base.html").read_text(encoding="utf-8")
+NS = "{http://www.w3.org/2000/svg}"
+REPOS = ",".join(f"menkinds/app{i:02d}" for i in range(15))
+
+
+def phone_svg(html):
+    return "<svg" + html.split('<svg class="flowsvg phone"')[1].split("</svg>")[0] + "</svg>"
+
+
+def test_title_legend_panel_and_toggle_are_gone(client, env):
+    html = client.get("/").text
+    assert 'id="apps-slot"' not in html and 'id="apps-toggle"' not in html and 'id="flow-legend"' not in html
+    assert "작업 흐름 <button" not in html
+    assert 'id="flow-note"' in html and 'id="fresh-legend"' in html
+    assert "#apps-slot" not in BASE and ".appsbtn" not in BASE and "860px" not in BASE
+
+
+def test_apps_stage_is_between_github_and_pr(client, env):
+    html = client.get("/").text
+    for svg in (html.split('<svg class="flowsvg phone"')[0], phone_svg(html)):
+        i = [svg.index(f'data-node="{k}"') for k in ("repo", "app", "pr", "deploy")]
+        assert i == sorted(i)
+        for e in ("edge-repo-app", "edge-app-pr", "edge-pr-deploy"):
+            assert f'data-edge="{e}"' in svg
+    assert flow.EDGE_TO["edge-repo-app"] == "apps" and flow.EDGE_TO["edge-app-pr"] == "pr"
+
+
+def test_github_is_read_once_and_archived_are_skipped(client, env, monkeypatch):
+    monkeypatch.setenv("FIXER_GITHUB_TOKEN", "dummy")
+    monkeypatch.setattr(github, "_repo_cache", (0.0, []))
+    calls = []
+
+    def fake(method, path, body=None, accept=""):
+        calls.append(path)
+        return [{"full_name": f"menkinds/g{i}", "archived": i == 0} for i in range(30)]
+
+    monkeypatch.setattr(github, "_request", fake)
+    d1 = client.get("/flow.json").json()
+    html = client.get("/").text
+    assert len(calls) == 1  # one GitHub call (cached 10 minutes), not one per app
+    names = {a["repo"] for a in d1["apps"]}
+    assert "menkinds/g0" not in names and "menkinds/g1" in names and "menkinds/g0" not in html
+    assert set(d1["apps"][0]) == {"repo", "name", "url", "active"} and d1["apps"][0]["name"] == d1["apps"][0]["repo"].split("/")[1]
+
+
+def test_list_repos_called_once_for_each_state(client, env, monkeypatch):
+    monkeypatch.setenv("FIXER_REPOS", REPOS)
+    n = []
+    monkeypatch.setattr(github, "list_repos", lambda: n.append(1) or [])
+    assert len(client.get("/flow.json").json()["apps"]) >= 15
+    assert len(n) == 1
+
+
+def test_app_links_parse_and_url(client, env, monkeypatch):
+    assert flow.parse_app_links("a=https://a.example,bad,=x,b=ftp://x,c = http://c.example/p?x=1 ,d=") == {
+        "a": "https://a.example", "c": "http://c.example/p?x=1"}
+    assert flow.parse_app_links("") == {}
+    monkeypatch.setenv("FIXER_REPOS", "menkinds/site")
+    monkeypatch.setenv("FIXER_APP_LINKS", "site=https://site.example,oops")
+    by = {a["repo"]: a for a in client.get("/flow.json").json()["apps"]}
+    assert by["menkinds/site"]["url"] == "https://site.example"
+    assert by["menkinds/fixer"]["url"] == "https://github.com/menkinds/fixer"
+
+
+def test_active_app_is_bright_and_listed_first(client, env):
+    tid = make(client, repo="menkinds/zzz-live")
+    sql(env, "UPDATE tasks SET status='running' WHERE id=?", tid)
+    d = client.get("/flow.json").json()
+    assert d["apps"][0]["repo"] == "menkinds/zzz-live" and d["apps"][0]["active"] and not d["apps"][-1]["active"]
+    html = client.get("/").text
+    assert re.search(r'class="node app live"[^>]*data-repo="menkinds/zzz-live" style="--app-active:1"', html)
+    assert 'style="--app-active:0"' in html
+    assert "opacity:calc(.45 + .55 * var(--app-active))" in BASE
+
+
+def test_more_chip_after_8_on_phone_and_12_on_desktop(client, env, monkeypatch):
+    monkeypatch.setenv("FIXER_REPOS", REPOS)
+    html = client.get("/").text
+    desk, ph = html.split('<svg class="flowsvg phone"')[0], phone_svg(html)
+    assert len(re.findall(r'class="node app(?: live)?"', desk)) == 12 and len(re.findall(r'class="node app(?: live)?"', ph)) == 8
+    for svg, n in ((desk, 5), (ph, 9)):
+        more = re.search(r'<a href="/repos"[^>]*><g class="node app more".*?>\+(\d+)<', svg)
+        assert more and int(more.group(1)) >= n
+
+
+def _w(t, fs):
+    return sum(fs if ord(c) > 0x2E80 else fs * .6 for c in t)
+
+
+def test_phone_svg_has_nothing_outside_400_and_taps_are_big(client, env, monkeypatch):
+    monkeypatch.setenv("FIXER_REPOS", REPOS)
+    html = client.get("/").text
+    root = ET.fromstring(phone_svg(html))
+    W = float(root.get("viewBox").split()[2])
+    assert W == 400
+    for e in root.iter():
+        t = e.tag.removeprefix(NS)
+        if t == "rect":
+            x, w = float(e.get("x")), float(e.get("width"))
+            assert -0.5 <= x and x + w <= W + 0.5, e.attrib
+            if e.get("class") == "hit":
+                assert w >= 54 and float(e.get("height")) >= 44, e.attrib  # 393 px phone: scale .94
+        elif t == "circle":
+            assert float(e.get("cx")) - float(e.get("r")) >= -0.5 and float(e.get("cx")) + float(e.get("r")) <= W + 0.5
+        elif t == "text" and e.get("class", "").startswith("nlabel") and "transform" not in e.attrib:
+            fs = 17 if "big" in e.get("class") else 13
+            w, x = _w(e.text or "", fs), float(e.get("x"))
+            lo = x - w / 2 if e.get("text-anchor") == "middle" else x
+            assert lo >= -0.5 and lo + w <= W + 0.5, (e.text, lo, w)
+    for fixed in ("라라", "탈리아", "키위", "레베카", "모토코", "쿠사나기", "바토", "GitHub", "타치코마", "에르메스"):
+        assert f">{fixed}<" in phone_svg(html)
+
+
+def test_phone_hierarchy_and_order(client, env):
+    svg = phone_svg(client.get("/").text)
+
+    def size(key):
+        return int(re.search(r'data-node="%s".*?<rect class="sq"[^>]*width="(\d+)"' % key, svg, re.S).group(1))
+    assert size("you") > size("lucy") > size("tasks") and size("tasks") >= 44
+    ys = {k: int(re.search(r'data-node="%s".*?class="hit" x="[\d.]+" y="([\d.-]+)"' % k, svg, re.S).group(1))
+          for k in ("you", "lucy", "tasks", "lara", "repo", "pr")}
+    assert ys["you"] < ys["lucy"] < ys["tasks"] < ys["lara"] < ys["repo"] < ys["pr"]
+    assert 'class="shield"' in svg and "회사 → 개인 열람 불가" in svg and 'data-node="deploy"' in svg
+    assert svg.count('data-agent="') >= 9
+
+
+def test_phone_css_no_forced_width_and_no_touch_tooltip(client, env):
+    assert "@media (hover:none){" in BASE and "#flow-tip{display:none!important}" in BASE
+    html = client.get("/").text
+    assert 'matchMedia("(hover: hover)")' in html and "user-scalable=no" in html
+    assert re.search(r"\.flowsvg\.phone\{display:block;width:100%;height:auto\}", BASE)
+
+
+def test_question_route_edges_exist(client, env):
+    html = client.get("/").text
+    for e in ("edge-review", "edge-you-lucy"):  # Hermes -> Lucy and Lucy -> YongJin
+        assert html.count(f'data-edge="{e}"') == 2

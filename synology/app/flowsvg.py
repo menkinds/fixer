@@ -1,4 +1,6 @@
-"""SVG of the FIXER chain of command. One layout for phone and desktop (the SVG scales).
+"""SVG of the FIXER chain of command. Two layouts from ONE state: desktop (960 wide) and phone (400 wide).
+CSS shows one of them (max-width 899px = phone). Both use the same node code, so ids, labels and links match.
+The apps stage sits in the pipeline: GitHub -> 앱 -> PR -> 배포.
 
 Top to bottom is rank: 주인 -> 대장 -> 운영 -> 에이전트 -> 저장소·배포.
 Questions go 에르메스 (1차, in FIXER) -> 루시 -> 용용; a PR the merge rules hold back becomes such a question.
@@ -100,8 +102,9 @@ def _wrap(label: str, per: int = 6) -> list[str]:
 
 class _Svg:
     def __init__(self, glow: set[str], subs: dict[str, str], active: set[str] = frozenset(), wait: set[str] = frozenset(),
-                 err: set[str] = frozenset()):
+                 err: set[str] = frozenset(), sfx: str = "", badge_r: int = 11):
         self.glow, self.subs, self.active, self.wait, self.err = glow, subs, active, wait, err
+        self.sfx, self.badge_r = sfx, badge_r  # sfx keeps the ids of the second (phone) SVG unique
         self.hot = {flow.EDGE_TO[e] for e in active if e in flow.EDGE_TO}  # nodes at the end of an active edge
         self.body: list[str] = []
         self.open = False
@@ -119,14 +122,15 @@ class _Svg:
 
     def edge(self, eid: str, d: str, color: str, arrow: bool = False, cls: str = "") -> None:
         """One edge: an idle line and a pulse path. Only an .active edge moves (CSS), so an idle diagram has no motion."""
-        mark = ' marker-end="url(#ah)"' if arrow else ""
+        mark = f' marker-end="url(#ah{self.sfx})"' if arrow else ""
         act = " active" if eid in self.active else ""
-        self.body.append(f'<g id="{eid}" class="eg{act}" data-edge="{eid}" style="--ec:var(--{color})">'
+        self.body.append(f'<g id="{eid}{self.sfx}" class="eg{act}" data-edge="{eid}" style="--ec:var(--{color})">'
                          f'<path class="edge {cls}"{mark} d="{d}"/><path class="pulse" pathLength="100" d="{d}"/></g>')
 
     def node(self, key: str, cx: float, cy: float, size: float, icon: str, label: str, tier: int, *,
              tip: str = "", kind: str = "", side: str = "", role: str = "", accent: str = "",
-             agent: str = "", href: str = "", wrap: bool = False, contact: dict | None = None) -> None:
+             agent: str = "", href: str = "", wrap: bool = False, contact: dict | None = None,
+             hw: float = 0, hh: float = 0, wrap_per: int = 6) -> None:
         on = " on" if key in self.glow else ""
         on += " hot" if key in self.hot else ""
         on += " err" if key in self.err else (" wait" if key in self.wait else "")
@@ -146,12 +150,12 @@ class _Svg:
             out = [f'<g class="node t{tier} {kind}{acc}{on}" data-node="{escape(key)}">']
         out.append('<g class="lift">')
         out.append(f"<title>{escape(tip)}</title>")
-        hit = max(size, 56)
-        out.append(f'<rect class="hit" x="{cx - hit / 2:g}" y="{cy - hit / 2:g}" width="{hit:g}" height="{hit + 30:g}" fill="transparent"/>')
+        hw = hw or max(size, 56)  # tap area: width hw, from hw/2 above the centre down to the label
+        out.append(f'<rect class="hit" x="{cx - hw / 2:g}" y="{cy - hw / 2:g}" width="{hw:g}" height="{hh or hw + 30:g}" fill="transparent"/>')
         if kind == "agent":  # agent icons are circles
-            out.append(f'<circle class="sq" cx="{cx:g}" cy="{cy:g}" r="{size / 2:g}" fill="url(#nf)"/>')
+            out.append(f'<circle class="sq" cx="{cx:g}" cy="{cy:g}" r="{size / 2:g}" fill="url(#nf{self.sfx})"/>')
         else:
-            out.append(f'<rect class="sq" x="{cx - size / 2:g}" y="{cy - size / 2:g}" width="{size}" height="{size}" rx="{size // 3.2:g}" fill="url(#nf)"/>')
+            out.append(f'<rect class="sq" x="{cx - size / 2:g}" y="{cy - size / 2:g}" width="{size}" height="{size}" rx="{size // 3.2:g}" fill="url(#nf{self.sfx})"/>')
         ic = _icon(icon, cx, cy, size * .5)
         out.append(ic.replace("<g ", '<g class="aic" ', 1) if contact is not None else ic)
         if side:  # text to the right of the node (top tiers: keeps the vertical line clear)
@@ -160,7 +164,7 @@ class _Svg:
                 out.append(f'<text class="nsub" x="{cx + size / 2 + 14:g}" y="{cy + 16:g}">{escape(role)}</text>')
         else:
             ly = cy + size / 2 + 15
-            lines = _wrap(label) if wrap else [label]
+            lines = _wrap(label, wrap_per) if wrap else [label]
             for n, line in enumerate(lines):
                 out.append(f'<text class="nlabel" x="{cx:g}" y="{ly + n * 13:g}" text-anchor="middle">{escape(line)}</text>')
             if role:
@@ -171,7 +175,7 @@ class _Svg:
             bx = cx + size / 2 - 2
             by = cy - size / 2 + 2 if corner == "tr" else cy + size / 2 - 2
             text = self.subs.get(sid, "")
-            out.append(f'<g class="sub{"" if text else " off"}" data-sub="{sid}"><circle cx="{bx:g}" cy="{by:g}" r="11"/>'
+            out.append(f'<g class="sub{"" if text else " off"}" data-sub="{sid}"><circle cx="{bx:g}" cy="{by:g}" r="{self.badge_r}"/>'
                        f'<text x="{bx:g}" y="{by + 3.5:g}" text-anchor="middle">{escape(text)}</text></g>')
         out.append("</g></g></a>" if href and not agent else "</g></g>")
         self.body.append("".join(out))
@@ -185,22 +189,79 @@ class _Svg:
                 + f'<text class="ptitle {cls}" x="{x + 38:g}" y="{y + 26:g}">{escape(title)}</text>')
         if href:  # the title opens the header tab of the same name
             head = f'<a href="{escape(href)}" aria-label="{escape(title)} 보기">{head}</a>'
-        self.body.append(f'<rect class="panel {cls}" x="{x:g}" y="{y:g}" width="{w:g}" height="{h:g}" rx="18" fill="url(#pf)"/>' + head)
+        self.body.append(f'<rect class="panel {cls}" x="{x:g}" y="{y:g}" width="{w:g}" height="{h:g}" rx="18" fill="url(#pf{self.sfx})"/>' + head)
 
 
 NO_CONTACT = {"freshness": flow.FRESH_NONE, "contact_none": True, "last_contact_text": "마지막 접속 기록 없음"}
 
 
 def _group(svg: _Svg, x: float, y: float, w: float, rows: int, title: str, cls: str, items: list[tuple], href: str = "",
-           contacts: dict | None = None) -> None:
-    h = 40 + rows * ROW_H
+           contacts: dict | None = None, *, cols: int = COLS_PER_ROW, pitch: float = PITCH, row_h: float = ROW_H,
+           head: float = 40, size: float = 52, dy: float = 28, phone: bool = False) -> None:
+    """One agent panel. Desktop and phone differ only by the numbers (cols, pitch, row_h, head, size, dy)."""
+    h = head + rows * row_h
     svg.panel(x, y, w, h, title, "user" if cls == "personal" else "building-2", cls, href)
-    x0 = x + (w - COLS_PER_ROW * PITCH) / 2 + PITCH / 2
+    x0 = x + (w - cols * pitch) / 2 + pitch / 2
     for i, (ident, label, role) in enumerate(items):
-        r, c = divmod(i, COLS_PER_ROW)
-        svg.node(ident, x0 + c * PITCH, y + 40 + r * ROW_H + 28, 52, "bot", label, 3, tip=role or label,
+        r, c = divmod(i, cols)
+        extra = dict(hw=pitch, hh=size + 36, wrap_per=4) if phone else {}
+        svg.node(ident, x0 + c * pitch, y + head + r * row_h + dy, size, "bot", label, 3, tip=role or label,
                  kind="agent", accent=cls, agent=ident, wrap=True,
-                 contact=(contacts or {}).get(ident, NO_CONTACT))
+                 contact=(contacts or {}).get(ident, NO_CONTACT), **extra)
+
+
+APPS_SHOW = {"desktop": 12, "phone": 8}  # chips before the +N chip
+
+
+def _clip(text: str, n: int) -> str:
+    return text if len(text) <= n else text[:n - 1] + "…"
+
+
+def apps_chips(svg: _Svg, state: dict, x: float, y: float, w: float, *, cols: int, cw: float, pitch: float, ch: float,
+               head: float, show: int, clip: int) -> tuple[int, float]:
+    """The apps stage: a panel with one chip for each app. Return (rows, panel height).
+
+    An active app (running task or open PR) has --app-active:1 (bright, glow). An idle app has 0 (dim).
+    More apps than `show`: the most active ones first (the list is sorted) and a +N chip to /repos."""
+    apps = state.get("apps", [])
+    items = apps[:show]
+    more = len(apps) - len(items) + int(state.get("apps_more", 0))
+    n = len(items) + (1 if more > 0 else 0)
+    rows = max(1, -(-n // cols))
+    h = head + rows * pitch + 4
+    svg.panel(x, y, w, h, "앱", "layout-grid", "apps")
+    x0 = x + (w - (cols * cw + (cols - 1) * 4)) / 2
+    if not n:
+        svg.body.append(f'<text class="nsub" x="{x + w / 2:g}" y="{y + head + pitch / 2 + 4:g}" text-anchor="middle">저장소 목록 없음</text>')
+    cells = [(a["name"], a["url"], a["active"], a["repo"]) for a in items]
+    if more > 0:
+        cells.append((f"+{more}", "/repos", False, ""))
+    for i, (name, url, act, repo) in enumerate(cells):
+        r, c = divmod(i, cols)
+        cx0, cy = x0 + c * (cw + 4), y + head + r * pitch + pitch / 2
+        label = _clip(name, clip)
+        tip = (f"{repo} · 작업 중" if act else f"{repo} · 대기") if repo else f"앱 {more}개 더 · 저장소 목록 열기"
+        cls = "node app" + (" live" if act else "") + (" more" if not repo else "")
+        body = (f'<g class="{cls}" data-node="app" data-repo="{escape(repo)}" style="--app-active:{int(act)}"><g class="lift">'
+                f'<title>{escape(tip)}</title><rect class="hit" x="{cx0:g}" y="{cy - pitch / 2:g}" width="{cw:g}" height="{pitch:g}" fill="transparent"/>'
+                f'<rect class="sq" x="{cx0 + 1:g}" y="{cy - ch / 2:g}" width="{cw - 2:g}" height="{ch:g}" rx="{ch / 2:g}" fill="url(#nf{svg.sfx})"/>'
+                + ('' if not repo else f'<circle class="adot" cx="{cx0 + 12:g}" cy="{cy:g}" r="4"/>')
+                + f'<text class="nlabel app" x="{cx0 + (22 if repo else cw / 2):g}" y="{cy + 4.5:g}"'
+                + ('' if repo else ' text-anchor="middle"') + f'>{escape(label)}</text></g></g>')
+        if url:
+            ext = "" if url.startswith("/") else ' target="_blank" rel="noopener noreferrer"'
+            body = f'<a href="{escape(url)}"{ext} aria-label="{escape(repo or label)} 열기">{body}</a>'
+        svg.body.append(body)
+    return rows, h
+
+
+def _defs(sfx: str = "") -> str:
+    return (f'<defs><linearGradient id="pf{sfx}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="var(--surface-2)" stop-opacity=".9"/>'
+            '<stop offset="1" stop-color="var(--surface)" stop-opacity=".9"/></linearGradient>'
+            f'<radialGradient id="nf{sfx}" cx=".5" cy=".5" r=".7"><stop offset="0" stop-color="var(--neon-cyan)" stop-opacity=".18"/>'
+            '<stop offset="1" stop-color="var(--neon-cyan)" stop-opacity=".03"/></radialGradient>'
+            f'<marker id="ah{sfx}" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto">'
+            '<path d="M0,0 L8,4 L0,8 z" fill="var(--muted)"/></marker></defs>')
 
 
 def _layout(state: dict, glow: set[str], subs: dict[str, str]) -> str:
@@ -260,31 +321,122 @@ def _layout(state: dict, glow: set[str], subs: dict[str, str]) -> str:
                     f'<line class="vdiv" x1="{dx:g}" y1="{py + 8}" x2="{dx:g}" y2="{py + ph - 8}"/>{shield}'
                     f'<text class="owlabel" transform="translate({dx + 4:g},{py + ph / 2 + 22:g}) rotate(-90)" text-anchor="middle">'
                     f'회사 → 개인 열람 불가</text></g>')
-    # tier 4: GitHub -> PR -> 배포 pipeline
+    # tier 4: GitHub -> 앱 -> PR -> 배포 pipeline (the apps stage is a panel of chips between GitHub and PR)
     svg.tier(4)
-    ry = py + ph + 70
-    svg.tier_label(4, ry - 12)
-    gx, prx, dpx = CX - 170, CX, CX + 170
-    svg.edge("edge-agents-repo", f"M{pcx:g},{py + ph} V{ry - 36} H{gx:g} V{ry - 30}", "lane-personal", arrow=True, cls="personal")
-    svg.edge("edge-agents-repo-company", f"M{ccx:g},{py + ph} V{ry - 36} H{gx:g}", "lane-company", cls="company")
+    ay = py + ph + 44
+    all_apps = state.get("apps", [])
+    n_apps = min(len(all_apps), APPS_SHOW["desktop"]) + (1 if len(all_apps) > APPS_SHOW["desktop"] else 0)
+    ah = 40 + max(1, -(-n_apps // 5)) * 32 + 4
+    ry = ay + ah / 2
+    svg.tier_label(4, ay + 12)
+    gx, apx, apw, prx, dpx = 124, 180, 520, 780, 890
+    svg.edge("edge-agents-repo", f"M{pcx:g},{py + ph} V{ay - 16:g} H{gx:g} V{ry - 30:g}", "lane-personal", arrow=True, cls="personal")
+    svg.edge("edge-agents-repo-company", f"M{ccx:g},{py + ph} V{ay - 16:g} H{gx:g}", "lane-company", cls="company")
     svg.node("repo", gx, ry, 56, NAV_ICONS["repo"], "GitHub", 4, tip="GitHub 레포 · 저장소 설정 열기", kind="repo", href=LINKS["repo"])
+    apps_chips(svg, state, apx, ay, apw, cols=5, cw=96, pitch=32, ch=26, head=40, show=APPS_SHOW["desktop"], clip=12)
     svg.node("pr", prx, ry, 56, "git-pull-request", "PR", 4, tip="GitHub PR · CI 통과·충돌 없으면 FIXER가 병합 · 일지 열기", kind="repo", href=LINKS["pr"])
     svg.node("deploy", dpx, ry, 56, "rocket", "배포", 4, tip="nas-runner · 병합 뒤 NAS 배포 · 일지 열기", kind="repo", href=LINKS["deploy"])
-    svg.edge("edge-repo-pr", f"M{gx + 34:g},{ry} H{prx - 34:g}", "neon-cyan", arrow=True)
-    svg.edge("edge-pr-deploy", f"M{prx + 34:g},{ry} H{dpx - 34:g}", "neon-cyan", arrow=True)
+    svg.edge("edge-repo-app", f"M{gx + 34:g},{ry:g} H{apx - 2}", "neon-cyan", arrow=True)
+    svg.edge("edge-app-pr", f"M{apx + apw},{ry:g} H{prx - 34:g}", "neon-cyan", arrow=True)
+    svg.edge("edge-pr-deploy", f"M{prx + 34:g},{ry:g} H{dpx - 34:g}", "neon-cyan", arrow=True)
     # progress bar under the deploy node: slides only while a deploy runs
     svg.body.append(f'<g class="dbar{" on" if "edge-pr-deploy" in active else ""}"><rect class="dtrack" x="{dpx - 24:g}" y="{ry + 32:g}" width="48" height="3" rx="1.5"/>'
                     f'<rect class="dfill" x="{dpx - 24:g}" y="{ry + 32:g}" width="16" height="3" rx="1.5"/></g>')
     svg.finish()
-    height = ry + 56
+    height = max(ay + ah, ry + 56) + 8
     head = (f'<svg class="flowsvg" viewBox="0 0 {W} {height:g}" xmlns="http://www.w3.org/2000/svg" role="group" '
-            'aria-label="FIXER 작업 흐름 · 지휘 체계" preserveAspectRatio="xMidYMid meet">'
-            '<defs><linearGradient id="pf" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="var(--surface-2)" stop-opacity=".9"/>'
-            '<stop offset="1" stop-color="var(--surface)" stop-opacity=".9"/></linearGradient>'
-            '<radialGradient id="nf" cx=".5" cy=".5" r=".7"><stop offset="0" stop-color="var(--neon-cyan)" stop-opacity=".18"/>'
-            '<stop offset="1" stop-color="var(--neon-cyan)" stop-opacity=".03"/></radialGradient>'
-            '<marker id="ah" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto">'
-            '<path d="M0,0 L8,4 L0,8 z" fill="var(--muted)"/></marker></defs>')
+            'aria-label="FIXER 작업 흐름 · 지휘 체계" preserveAspectRatio="xMidYMid meet">' + _defs())
+    return head + "".join(svg.body) + "</svg>"
+
+
+PW = 400          # phone viewBox width
+P_COLS = 6        # agent columns over both groups on the phone (the split follows the group sizes)
+P_PITCH, P_DIV = 54, 24
+P_ROW = 78
+
+
+def _phone_cols(n_p: int, n_c: int) -> tuple[int, int]:
+    """Split P_COLS between the two groups so the panels have the fewest rows (tie: nearest to an even split)."""
+    best = min(range(2, P_COLS - 1), key=lambda cp: (max(-(-n_p // cp), -(-n_c // (P_COLS - cp))), abs(cp - P_COLS / 2)))
+    return best, P_COLS - best
+
+
+def _layout_phone(state: dict, glow: set[str], subs: dict[str, str]) -> str:
+    """Compact phone layout (400 wide). Same nodes, ids, links and data as the desktop layout, tighter and smaller.
+
+    Rank by size: 주인 56 > 대장 48 > 운영 44 > 에이전트 40. Tap areas are 44 CSS px or more at 393 px width and up."""
+    active = set(state.get("active_edges", ()))
+    svg = _Svg(glow, subs, active, set(state.get("wait_nodes", ())), set(state.get("error_nodes", ())), sfx="-m", badge_r=14)
+    personal, company = agent_groups(state)
+    contacts = {_ident(a["name"]): a for a in state.get("agents", []) if "freshness" in a}
+    cx = 44
+    svg.tier(0)
+    svg.node("you", cx, 36, 56, "user", "YongJin (너)", 0, tip="주인 · 용용이 답할 질문 보기", side="r", role="주인", kind="owner", href=LINKS["you"], hw=56, hh=70)
+    svg.node("usage", 356, 36, 44, NAV_ICONS["usage"], "추이", 2, tip="한도 사용량 추이 보기", kind="ops", href=LINKS["usage"], hw=54, hh=76)
+    svg.tier(1)
+    c1 = 116
+    svg.edge("edge-you-lucy", f"M{cx},64 V{c1 - 29}", "neon-yellow", arrow=True)
+    svg.node("lucy", cx, c1, 48, "bot", "루시", 1, tip="대장 · 질문 2차 답변, 작업 지시 · 카드 보기", side="r", role="대장 · 질문 2차", kind="lead", agent="lucy")
+    svg.body.append(f'<g class="crown">{_icon("crown", cx + 24, c1 - 24, 16, "currentColor")}</g>')
+    svg.tier(2)
+    fy, fh = 160, 104
+    svg.edge("edge-lucy-fixer", f"M{cx},{c1 + 24} V{fy}", "neon-magenta", arrow=True)
+    svg.panel(8, fy, 384, fh, "FIXER", "wrench", "ops neon")
+    ny = fy + 56
+    for key, x, ic, label, tip in (("tasks", 48, NAV_ICONS["tasks"], "작업함", "작업함 · 작업 목록 열기"),
+                                   ("inbox", 112, NAV_ICONS["questions"], "질문함", "질문함 · 질문 목록 열기"),
+                                   ("docs", 176, NAV_ICONS["docs"], "문서함", "문서함 · 일지와 문서 열기")):
+        svg.node(key, x, ny, 44, ic, label, 2, tip=tip, kind="ops", href=LINKS[key], hw=60, hh=76)
+    svg.body.append(f'<line class="vsep" x1="214" y1="{fy + 36}" x2="214" y2="{fy + fh - 12}"/>')
+    svg.node("tachi", 262, ny, 44, "signpost", "타치코마", 2, tip="FIXER 안의 스케줄러(디스패처) · 카드 보기", kind="dispatch",
+             agent="tachikoma", hw=64, hh=76)
+    svg.node("hermes", 340, ny, 44, NAV_ICONS["hermes"], "에르메스", 2, tip="질문 1차 답변(무료 LLM). 못 풀면 루시에게 · 열기",
+             kind="ops", href=LINKS["hermes"], hw=64, hh=76)
+    svg.edge("edge-review", f"M340,{ny - 26} V{fy - 12} H{cx + 6}", "neon-yellow", arrow=True)
+    svg.body.append(f'<circle class="spin{" on" if active & {"edge-tachi-personal", "edge-tachi-company"} else ""}" cx="262" cy="{ny}" r="29"/>')
+    # tier 3: agents. The two groups keep the same rank and the one-way divider.
+    svg.tier(3)
+    py = fy + fh + 22
+    cp, cc = _phone_cols(len(personal), len(company))
+    rows = max(1, -(-len(personal) // cp), -(-len(company) // cc))
+    ph = max(30 + rows * P_ROW, 150)
+    wp, wc = cp * P_PITCH + 16, cc * P_PITCH + 16
+    x0 = (PW - wp - wc - P_DIV) / 2
+    px2 = x0 + wp + P_DIV
+    pcx, ccx = x0 + wp / 2, px2 + wc / 2
+    svg.edge("edge-tachi-personal", f"M{pcx:g},{fy + fh} V{py}", "lane-personal", arrow=True, cls="personal")
+    svg.edge("edge-tachi-company", f"M{ccx:g},{fy + fh} V{py}", "lane-company", arrow=True, cls="company")
+    kw = dict(row_h=P_ROW, head=30, size=40, dy=22, pitch=P_PITCH, phone=True)
+    _group(svg, x0, py, wp, rows, "개인", "personal", personal, "/inbox?l=personal", contacts, cols=cp, **kw)
+    _group(svg, px2, py, wc, rows, "회사", "company", company, "/inbox?l=company", contacts, cols=cc, **kw)
+    dx = x0 + wp + P_DIV / 2
+    shield = _icon("shield", dx, py + 40, 18, "currentColor").replace("<g ", '<g class="shield" ', 1)
+    svg.body.append(f'<g class="oneway"><title>회사 → 개인 열람 불가 · 회사 쪽에서는 개인 작업·저장소를 볼 수 없음</title>'
+                    f'<line class="vdiv" x1="{dx:g}" y1="{py + 8}" x2="{dx:g}" y2="{py + ph - 8}"/>{shield}'
+                    f'<text class="owlabel" transform="translate({dx + 4:g},{py + ph / 2 + 36:g}) rotate(-90)" text-anchor="middle">'
+                    f'회사→개인 불가</text></g>')
+    # tier 4: GitHub -> 앱 -> PR -> 배포. GitHub left of the apps panel, PR and 배포 under it.
+    svg.tier(4)
+    ay = py + ph + 30
+    all_apps = state.get("apps", [])
+    shown = min(len(all_apps), APPS_SHOW["phone"]) + (1 if len(all_apps) > APPS_SHOW["phone"] else 0)
+    ah = 30 + max(1, -(-shown // 3)) * 52 + 4
+    gy, gx = ay + 56, cx
+    svg.edge("edge-agents-repo", f"M{pcx:g},{py + ph} V{ay - 14} H{gx} V{gy - 24}", "lane-personal", arrow=True, cls="personal")
+    svg.edge("edge-agents-repo-company", f"M{ccx:g},{py + ph} V{ay - 14} H{gx}", "lane-company", cls="company")
+    svg.node("repo", gx, gy, 44, NAV_ICONS["repo"], "GitHub", 4, tip="GitHub 레포 · 저장소 설정 열기", kind="repo", href=LINKS["repo"], hw=60, hh=76)
+    apps_chips(svg, state, 92, ay, 300, cols=3, cw=92, pitch=52, ch=36, head=30, show=APPS_SHOW["phone"], clip=9)
+    svg.edge("edge-repo-app", f"M{gx + 24},{gy} H90", "neon-cyan", arrow=True)
+    pry = ay + ah + 38
+    prx, dpx = 150, 280
+    svg.node("pr", prx, pry, 44, "git-pull-request", "PR", 4, tip="GitHub PR · CI 통과·충돌 없으면 FIXER가 병합 · 일지 열기", kind="repo", href=LINKS["pr"], hw=60, hh=76)
+    svg.node("deploy", dpx, pry, 44, "rocket", "배포", 4, tip="nas-runner · 병합 뒤 NAS 배포 · 일지 열기", kind="repo", href=LINKS["deploy"], hw=60, hh=76)
+    svg.edge("edge-app-pr", f"M{prx},{ay + ah} V{pry - 24}", "neon-cyan", arrow=True)
+    svg.edge("edge-pr-deploy", f"M{prx + 24},{pry} H{dpx - 24}", "neon-cyan", arrow=True)
+    svg.finish()
+    height = pry + 56
+    head = (f'<svg class="flowsvg phone" viewBox="0 0 {PW} {height:g}" xmlns="http://www.w3.org/2000/svg" role="group" '
+            'aria-label="FIXER 작업 흐름 · 지휘 체계 (폰)" preserveAspectRatio="xMidYMin meet">' + _defs("-m"))
     return head + "".join(svg.body) + "</svg>"
 
 
@@ -308,4 +460,5 @@ def sub_values(state: dict) -> dict[str, str]:
 
 
 def render(state: dict) -> Markup:
-    return Markup(_layout(state, set(state["glow"]), sub_values(state)))
+    glow, subs = set(state["glow"]), sub_values(state)
+    return Markup(_layout(state, glow, subs) + _layout_phone(state, glow, subs))
