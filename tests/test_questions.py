@@ -197,7 +197,7 @@ def test_questions_page_and_header(client, env, hook, on):
 
 
 def test_questions_page_empty(client):
-    assert "열린 질문이 없습니다" in client.get("/questions").text
+    assert "열린 질문 없음" in client.get("/questions").text
 
 
 # ---- MCP -------------------------------------------------------------------
@@ -299,11 +299,11 @@ def test_answer_lane_denied_and_bad_args(client, env, hook, on):
 
 def test_answered_question_moves_to_archive_with_answer(client, env, hook, on):
     tid = finish(client, env, hook, "x\n## 질문\n1. Which DB?")
-    assert "보관된 질문이 없습니다" in client.get("/questions?to=lucy&view=archive").text
+    assert "보관된 질문 없음" in client.get("/questions?to=lucy&view=archive").text
     qid = mcp(client, LUCY, "list_questions")[1][0]["id"]
     mcp(client, LUCY, "answer_question", id=qid, answer="Use SQLite.", action="close")
     html = client.get("/questions?to=lucy").text
-    assert "열린 질문이 없습니다" in html
+    assert "열린 질문 없음" in html
     arch = client.get("/questions?to=lucy&view=archive").text
     assert "Which DB?" in arch and "Use SQLite." in arch and "답변 완료" in arch and "KST" in arch
     assert f"/personal/tasks/{tid}" in arch
