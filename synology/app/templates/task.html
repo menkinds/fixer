@@ -3,12 +3,10 @@
 {% from "_priority.html" import badge as pri_badge with context %}
 {% block title %}{{ task.title }}{% endblock %}
 {% block main %}
-<h1>{{ LANE_LABEL[lane] }} · 작업</h1>
+<div class="pagehead"><h1>{{ LANE_LABEL[lane] }} · 작업</h1>
+  <button type="submit" form="edittask" aria-label="저장" title="저장">{{ icon('save') }}</button></div>
 <p>상태: <span class="badge s-{{ task.status }}">{{ STATUS_LABEL[task.status] }}</span></p>
 <p>우선순위: <span class="badge pri-{{ task.priority }}" aria-label="우선순위: {{ PRIORITY_LABEL[task.priority] }}">{% if task.priority in PRIORITY_ICON %}{{ icon(PRIORITY_ICON[task.priority]) }} {% endif %}{{ PRIORITY_LABEL[task.priority] }}</span></p>
-<form method="post" action="/{{ lane }}/tasks/{{ task.id }}/priority" class="pri-form"><label for="pri-select" class="muted">우선순위 바꾸기 (보내는 순서만 바뀝니다)</label>
-  <select id="pri-select" name="priority">{% for v, l in PRIORITY_CHOICES %}<option value="{{ v }}" {{ 'selected' if task.priority == v }}>{{ l }}</option>{% endfor %}</select>
-  <button type="submit" aria-label="우선순위 저장" title="우선순위 저장">{{ icon('save') }}</button></form>
 <p>저장소: {% if task.repo %}<span class="badge">{{ task.repo }}</span>{% for r in (task.extra_repos or '').split(',') if r %}<span class="badge">+ {{ r }}</span>{% endfor %}{% else %}<span class="muted">없음</span>{% endif %}</p>
 {% if task.extra_prs %}<p>{{ icon('git-pull-request') }} 함께 고친 저장소 PR: {% for x in task.extra_prs %}{% if x.pr_url and x.pr_url.startswith('https://') %}<a href="{{ x.pr_url }}" rel="noopener">{{ x.repo }}</a>{% else %}{{ x.repo }}{% endif %}{{ ' · ' if not loop.last }}{% endfor %} <span class="muted">(여러 저장소 작업은 자동 병합하지 않습니다. 아래 '확인하고 병합'은 PR을 모두 확인한 뒤 다른 저장소부터 함께 병합합니다)</span></p>{% endif %}
 {% if task.job_id %}<p class="muted">{{ icon('send') }} 러너 작업 {{ task.job_id }}</p>{% endif %}
@@ -26,7 +24,9 @@
 {% if task.created_at %}<p class="muted">{{ icon('clock') }} 작성 {{ task.created_at|kst }}{% if task.updated_at and task.updated_at != task.created_at %} · 수정 {{ task.updated_at|kst }}{% endif %}</p>{% endif %}
 {% if task.due %}<p>기한: {{ task.due|kst }}</p>{% endif %}
 {% if error %}<p class="err">{{ error }}</p>{% endif %}
-<form method="post" action="/{{ lane }}/tasks/{{ task.id }}" data-saving>
+<form method="post" action="/{{ lane }}/tasks/{{ task.id }}" id="edittask" data-saving>
+  <label for="pri-select">우선순위 (보내는 순서만 바뀝니다)</label>
+  <select id="pri-select" name="priority">{% for v, l in PRIORITY_CHOICES %}<option value="{{ v }}" {{ 'selected' if task.priority == v }}>{{ l }}</option>{% endfor %}</select>
   <label for="title">제목</label>
   <input type="text" id="title" name="title" value="{{ task.title }}" required>
   <label for="body">메모</label>
@@ -46,7 +46,6 @@
   <input type="number" id="timeout_min" name="timeout_min" min="10" max="120" value="{{ task.timeout_min or '' }}" placeholder="45">
   <label for="base">기준 브랜치 (선택)</label>
   <input type="text" id="base" name="base" value="{{ task.base or '' }}" placeholder="main" autocomplete="off">
-  <button type="submit" aria-label="저장" title="저장">{{ icon('save') }}</button>
 </form>
 <details class="card" id="history"{% if request.query_params.get('rp') %} open{% endif %}>
   <summary>{{ icon('history') }} 변경 이력 ({{ rpg.total }})</summary>
