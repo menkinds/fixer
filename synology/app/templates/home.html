@@ -35,6 +35,13 @@
     </dl>
   </article>
 {% endfor %}
+{% for ident, label, role, grp in stubs %}
+  <article class="gcard stub" data-ident="{{ ident }}" hidden>
+    <div class="gh"><span class="gic">{{ icon('bot') }}</span><h4>{{ label }}</h4><span class="pill fresh fbadge" style="--fresh:{{ fresh_none }}">기록 없음</span><span class="pill">{{ '회사' if grp == 'company' else '개인' }}</span></div>
+    <p class="prof">{{ role }}</p>
+    <dl><div><dt>상태</dt><dd>FIXER에 기록 없음</dd></div></dl>
+  </article>
+{% endfor %}
 </div>
 </div>
 </div>

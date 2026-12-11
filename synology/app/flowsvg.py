@@ -4,7 +4,7 @@ The apps stage sits in the pipeline: GitHub -> 앱 -> PR -> 배포.
 
 Top to bottom is rank: 주인 -> 대장 -> 운영 -> 에이전트 -> 저장소·배포.
 Questions go 에르메스 (1차, in FIXER) -> 루시 -> 용용; a PR the merge rules hold back becomes such a question.
-Agents = the agents of the home cards (GBrain /api/agents), split by their GBrain group: company -> 회사, else 개인.
+Agents = the fixed list below + every agent of the home cards (same data source), deduplicated by name.
 """
 
 from html import escape
@@ -23,8 +23,18 @@ TIER_LABELS = TIER_ORDER
 COLS_PER_ROW, PITCH, ROW_H = 5, 80, 96
 DIV_W = 56               # the one-way divider between the two agent panels
 
-ALIAS = flow.ALIASES
-LEADERSHIP = {"lucy", "tachikoma"}  # shown in their own tiers, not as agents
+# (ident, label, role). ident is the data-node used for the glow.
+# rebecca and talia are Lucy's subagents and bato is motoko's; they have no token, so they stay fixed nodes.
+FIXED_PERSONAL = (
+    ("lara", "라라", "코딩 · claude-hook"), ("v", "V", "에이전트 V"),
+    ("talia", "탈리아", "루시의 서브에이전트 · 집 PC · 메일 · 일정"), ("kiwi", "키위", "코딩 · GitHub"),
+    ("rebecca", "레베카", "루시의 서브에이전트 · Grok Bot"),
+)
+FIXED_COMPANY = (
+    ("motoko", "모토코", "회사 코딩"), ("bato", "바토", "모토코의 서브에이전트 · GBrain 노트 전달"),
+)
+PINNED = {"lara": "personal", "motoko": "company"}  # lane agents: a GBrain group never moves them
+LEADERSHIP = {"lucy", "tachikoma"}  # shown in their own tiers, never as worker nodes
 
 # Count badges: sub id -> (node, corner). Same ids as before, so the poll script keeps working.
 SUBS = {"lara-run": ("lara", "tr"), "lara-use": ("lara", "br"), "lucy-use": ("lucy", "br"),
@@ -32,16 +42,29 @@ SUBS = {"lara-run": ("lara", "tr"), "lara-use": ("lara", "br"), "lucy-use": ("lu
 # Every fixed node opens a FIXER page. /events has no pr or deploy tag in the code, so those two open the whole list.
 LINKS = {"you": "/questions?to=owner", "tasks": "/inbox", "inbox": "/questions", "docs": "/events", "hermes": "/hermes",
          "usage": "/usage", "repo": "/repos", "pr": "/events", "deploy": "/events"}
+
+
 def _ident(name: str) -> str:
     n = " ".join(name.split())
-    return ALIAS.get(n) or ALIAS.get(n.casefold()) or n.casefold()
+    return flow.canon(n) or n.casefold()
 
 
 def agent_groups(state: dict) -> tuple[list[tuple], list[tuple]]:
-    """(personal, company) lists of (ident, label, role) in GBrain order, no duplicates. GBrain group company -> 회사,
-    everything else (일반, sub) -> 개인."""
-    seen: set[str] = set(LEADERSHIP)
-    personal, company = [], []
+    """(personal, company) lists of (ident, label, role). One node per agent, placed by its GBrain group.
+
+    The personal view may show company agents; the company panel never gets a personal agent
+    (an agent with no or an unknown group is personal)."""
+    groups = {}
+    for a in state.get("agents", []):
+        ident = _ident(a["name"])
+        if a.get("group") and ident not in groups:
+            groups[ident] = a["group"]
+    personal, company, seen = [], [], set(LEADERSHIP)
+    for home, items in (("personal", FIXED_PERSONAL), ("company", FIXED_COMPANY)):
+        for ident, label, role in items:
+            seen.add(ident)
+            where = PINNED.get(ident) or groups.get(ident) or home
+            (company if where == "company" else personal).append((ident, label, role))
     for a in state.get("agents", []):
         ident = _ident(a["name"])
         if ident in seen:
@@ -49,6 +72,13 @@ def agent_groups(state: dict) -> tuple[list[tuple], list[tuple]]:
         seen.add(ident)
         (company if a.get("group") == "company" else personal).append((ident, a["name"], a.get("profile_summary") or ""))
     return personal, company
+
+
+def stub_cards(state: dict) -> list[tuple]:
+    """Agent nodes without a home card get a plain card (ident, label, role), so every clickable node opens something."""
+    have = {_ident(a["name"]) for a in state.get("agents", [])}
+    personal, company = agent_groups(state)
+    return [(i, l, r, g) for g, items in (("personal", personal), ("company", company)) for i, l, r in items if i not in have]
 
 
 def _icon(name: str, cx: float, cy: float, size: float, color: str = "currentColor") -> str:
