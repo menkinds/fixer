@@ -1,8 +1,10 @@
 # README_CLAUDE (/save)
 
-> 최종 갱신: 2026-12-09
+> 최종 갱신: 2026-12-11
 
 ## 현재 상태
+- 2026-12-11 (PR #139 병합·pytest): `origin/main`(a3cf6b9, PR #135 에이전트 목록)을 `claude/hook-20261211-050712-b009aa`에 병합. README_CLAUDE.md 충돌만 양쪽 상태 줄 유지. 실패 1건은 `test_ui_html_features`의 `<script>` 개수(인박스 요약줄 스크립트 2개) — 기대값을 `len(pages)+3`으로 수정. 전체 pytest 614 passed. 브라우저 미확인.
+- 2026-12-11 (작업함 실제 작업 먼저): 첫 비어 있지 않은 작업 구역만 열고, 위에 개수 요약줄(클릭 시 열고 스크롤) 추가. 새 테스트 3개 포함 inbox/gtasks/header 테스트 통과, 전체 pytest·브라우저 미확인. [[2026-12-11-inbox-real-work-first]] (logs/sessions/2026-12-11-inbox-real-work-first.md)
 - 2026-12-11 (PR #135 병합 충돌): `origin/main`을 `claude/hook-20261211-034648-ebe87b`에 병합. main(#132 홈 폰·앱 단계, #138 질문함 탭, `finished_at` 등)과 PR #135(에이전트 노드 합침·`flow.LEGACY`·`migrate_agent_names`) 동작을 모두 유지.
 - 2026-12-11 (홈 에이전트 목록 정리): codex 고정 노드→V, 쿠사나기 제거(모토코로 합침), 옛 이름(claudia·kusanagi·codex·Valerie)은 경계에서만 현재 id로 바꾸고 경고, DB는 `migrate_agent_names`로 한 번 이름 변경·병합, GBrain group대로 패널 배치, lucy·tachikoma는 일꾼 노드에서 제외. 주인이 정할 것은 로그 참고. [[fixer-2026-12-11-agent-list-merge]]
 - 2026-12-11 (질문함 탭 개수): 탭 개수와 목록이 `ui._qfilter` 한 필터를 씀(현재 보기 기준, 링크가 view 유지). 아이콘 탭에 툴팁·aria-label, 빈 탭은 이유+보관함 링크. 질문 관련 테스트 90개 통과, 전체 pytest·브라우저 미확인. [[fixer-2026-12-11-questions-tab-counts]]

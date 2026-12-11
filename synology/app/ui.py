@@ -54,6 +54,16 @@ SECTIONS = [
     ("archived", "보관", "archive", ("archived",), False),
 ]
 
+# Sections that open by default (first non-empty one only), and the top summary bar.
+WORK_KEYS = ("inbox", "answer", "ready", "active", "trouble")
+SUMMARY = [
+    ("진행중", "play", ("active",)),
+    ("대기", "clock", ("inbox", "answer", "ready")),
+    ("상위 전달·실패", "triangle-alert", ("trouble",)),
+    ("보류", "pause", ("held",)),
+    ("완료·종료", "check", ("finished",)),
+]
+
 # Priority (send order) is not triage (if and when). Stored values: top, normal, low.
 PRIORITY_CHOICES = [("top", "최우선"), ("normal", "보통"), ("low", "낮음")]
 PRIORITY_LABEL = dict(PRIORITY_CHOICES)
@@ -363,13 +373,25 @@ def _inbox_page(request: Request, lane: str | None, p: str, pri: str = "", sort:
     specs = [(key, label, ic, sts, None, opened) for key, label, ic, sts, opened in SECTIONS]
     specs.append(("other", "기타", "ellipsis", None, named, False))
     groups = []
+    totals = {}
     for key, label, ic, sts, excl, opened in specs:
         pname = f"page_{key}"
         raw = request.query_params.get(pname)
         items, info = db.page_tasks(lane, sts, excl or (), p, raw, pri, sort)
         pg = paging.build(request, pname, raw, info["total"])
-        groups.append((key, label, ic, items, opened or raw is not None, pg))
-    return _page(request, "lane.html", lane=lane, active="inbox", groups=groups, tab=p, pri=pri, sort=sort,
+        totals[key] = info["total"]
+        groups.append([key, label, ic, items, opened or raw is not None, pg])
+    # Only the first non-empty working section opens. Hold and finished stay shut (unless paged).
+    first = next((k for k in WORK_KEYS if totals.get(k)), "inbox")
+    for g in groups:
+        if g[0] in WORK_KEYS:
+            g[4] = g[0] == first or request.query_params.get(f"page_{g[0]}") is not None
+    summary = []
+    for label, ic, keys in SUMMARY:
+        n = sum(totals.get(k, 0) for k in keys)
+        target = next((k for k in keys if totals.get(k)), None)
+        summary.append((label, ic, n, target))
+    return _page(request, "lane.html", lane=lane, active="inbox", groups=groups, summary=summary, tab=p, pri=pri, sort=sort,
                  usage=_usage_view() if lane in (None, "personal") else None)
 
 
