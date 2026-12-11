@@ -8,6 +8,7 @@ CREATE TABLE IF NOT EXISTS tasks (
         'new', 'held', 'prep', 'approved', 'queued', 'running',
         'done', 'failed', 'escalated', 'closed', 'archived', 'needs_answer')),
     triage     TEXT CHECK (triage IS NULL OR triage IN ('now', 'later', 'prep')),
+    priority   TEXT,
     source_key TEXT,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,

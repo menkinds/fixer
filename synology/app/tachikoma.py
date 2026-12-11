@@ -188,6 +188,8 @@ def _dispatch_event(task: dict, kind: str, result: str, note: str, job_id: str |
     """One 문서함 line per send, so a task shows whether the runner took it (and with which job id)."""
     from . import events
 
+    if task.get("priority") == "top":
+        note = "[최우선] " + note  # text mark: the owner can see a top task in the 문서함
     events.record(kind, result, actor="tachikoma", task_id=task["id"], repo=task.get("repo"), note=note,
                   notify=False, tags=["dispatch", f"job:{job_id}"] if job_id else ["dispatch"])
 

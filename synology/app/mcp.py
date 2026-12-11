@@ -27,7 +27,9 @@ def _schema(props: dict, required: list[str] | None = None) -> dict:
 _S = {"type": "string"}
 _LANE = {"type": "string", "enum": list(db.LANES)}
 _TRIAGE = {"type": "string", "enum": ["", *db.TRIAGES]}
-_TASK_FIELDS = {"title": _S, "body": _S, "triage": _TRIAGE, "repo": _S, "prompt": _S,
+_PRIORITY = {"type": "string", "enum": ["", *db.PRIORITIES],
+             "description": "Send order: top (최우선) first, then normal (보통, default), then low (낮음). Does not change triage."}
+_TASK_FIELDS = {"title": _S, "body": _S, "triage": _TRIAGE, "priority": _PRIORITY, "repo": _S, "prompt": _S,
                 "timeout_min": {"type": ["integer", "string"]}, "base": _S,
                 "extra_repos": {"type": "array", "items": _S, "maxItems": 4,
                                 "description": "Other repositories changed in the same job as repo (one branch name, one PR each). Not auto-merged."}}
@@ -37,9 +39,10 @@ _ATT_ITEM = {"type": "object", "properties": {"filename": _S, "data": {"type": "
 _ATT_IN = {"type": "array", "items": _ATT_ITEM, "description": "Image files (JPEG, PNG, WEBP, GIF) to attach."}
 
 TOOLS = [
-    ("list_tasks", "List tasks without sent_prompt and with a short body (use get_task for full data). Without lane, list every lane the token may use. Filters: status, triage, q.",
+    ("list_tasks", "List tasks without sent_prompt and with a short body (use get_task for full data). Without lane, list every lane the token may use. Filters: status, triage, priority, q. Every task has priority (top, normal, low).",
      _schema({"lane": _LANE, "status": {"type": "string", "enum": list(db.STATUSES)},
               "triage": {"type": "string", "enum": ["none", *db.TRIAGES]},
+              "priority": {"type": "string", "enum": list(db.PRIORITIES)},
               "q": {"type": "string", "description": "Case-insensitive text in the title."},
               "limit": {"type": "integer", "minimum": 1, "maximum": 200,
                         "description": "Page size. With limit, the result is {tasks, total, next_cursor}."},
@@ -55,7 +58,7 @@ TOOLS = [
               "append_note": {"type": "string", "description": "Text to add to the end of the body as a new paragraph. Use this instead of body."},
               "replace_body_confirm": {"type": "boolean", "description": "Needed with body. The new body must contain the old body."},
               "attachments": _ATT_IN, "remove_attachment_ids": {"type": "array", "items": _S}}, ["id"])),
-    ("get_task_history", "Read-only change history of a task (body, prompt, title, repo, triage), newest first. "
+    ("get_task_history", "Read-only change history of a task (body, prompt, title, repo, extra_repos, triage, priority), newest first. "
      "Without limit/offset returns up to 100 rows.",
      _schema({"id": _S, "limit": {"type": "integer", "minimum": 1, "maximum": 200}, "offset": {"type": "integer", "minimum": 0}}, ["id"])),
     ("close_task", "Close a task (status done or closed) or reopen it (status new, only from done/closed; clears dispatch state). "
@@ -342,6 +345,9 @@ def _list_tasks(args: dict, lanes: tuple[str, ...]):
         raise ToolFail(400, "unknown status")
     if triage is not None and triage not in ("none", *db.TRIAGES):
         raise ToolFail(400, "triage must be none, now, later, or prep")
+    priority = args.get("priority")
+    if priority is not None and priority not in db.PRIORITIES:
+        raise ToolFail(400, "priority must be top, normal, or low")
     if q is not None and not isinstance(q, str):
         raise ToolFail(400, "q must be text")
     limit, cursor = args.get("limit"), args.get("cursor")
@@ -358,6 +364,8 @@ def _list_tasks(args: dict, lanes: tuple[str, ...]):
         rows = [t for t in rows if t["status"] == status]
     if triage:
         rows = [t for t in rows if (t["triage"] or "none") == triage]
+    if priority:
+        rows = [t for t in rows if t["priority"] == priority]
     if q and q.strip():
         rows = [t for t in rows if q.strip().lower() in t["title"].lower()]
     total = len(rows)
@@ -383,6 +391,8 @@ def _hermes_call(name: str, args: dict, lanes: tuple[str, ...]):
     if name == "create_task":
         if args.get("triage") not in (None, "", "now"):
             raise ToolFail(403, "hermes may create tasks only with triage now")
+        if args.get("priority") not in (None, "", "normal"):
+            raise ToolFail(403, "hermes cannot set priority")  # owner decides; Hermes keeps its current rights
         task = call_tool(name, {**args, "triage": "now"}, lanes)
         events.record("other", "info", actor="hermes", task_id=task["id"], repo=task["repo"],
                       note=f"새 후속 작업: {task['title']}", notify=False)
@@ -441,7 +451,7 @@ def call_tool(name: str, args: dict, lanes: tuple[str, ...], role: str | None = 
         checked = attachments.validate_many(None, _att_items(args))  # reject before any row exists
         task = db.create_task(lane, args.get("title"), args.get("body"), args.get("triage"),
                               args.get("repo"), args.get("prompt"), args.get("timeout_min"), args.get("base"),
-                              args.get("extra_repos"))
+                              args.get("extra_repos"), args.get("priority"))
         if checked:
             try:
                 attachments.store(task["id"], checked)

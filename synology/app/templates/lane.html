@@ -1,20 +1,24 @@
 {% extends "base.html" %}
 {% from "_pager.html" import pager with context %}
+{% from "_priority.html" import badge as pri_badge, menu as pri_menu with context %}
 {% block title %}인박스{% endblock %}
 {% block main %}
 <h1>{{ icon('inbox') }} 인박스{% if lane %} · {{ LANE_LABEL[lane] }}{% endif %}</h1>
 <nav class="qtabs" aria-label="개인·회사" data-lane-select>
-<a href="/inbox{% if tab %}?p={{ tab }}{% endif %}"{% if not lane %} class="on" aria-current="page"{% endif %}>{{ icon('layers') }} 전체</a>
-{% for k in ('personal', 'company') %}<a href="/inbox?l={{ k }}{% if tab %}&amp;p={{ tab }}{% endif %}"{% if lane == k %} class="on" aria-current="page"{% endif %}>{{ icon(LANE_ICON[k]) }} {{ LANE_LABEL[k] }}</a>{% endfor %}
+<a href="{{ inbox_url('', tab, pri, sort) }}"{% if not lane %} class="on" aria-current="page"{% endif %}>{{ icon('layers') }} 전체</a>
+{% for k in ('personal', 'company') %}<a href="{{ inbox_url(k, tab, pri, sort) }}"{% if lane == k %} class="on" aria-current="page"{% endif %}>{{ icon(LANE_ICON[k]) }} {{ LANE_LABEL[k] }}</a>{% endfor %}
 </nav>
 {% if usage %}<p class="muted usage">{{ icon('gauge') }} 사용량 5시간 {{ usage.five_pct }}%{% if usage.five_reset %} (리셋 {{ usage.five_reset }}){% endif %} · 7일 {{ usage.seven_pct }}%{% if usage.seven_reset %} (리셋 {{ usage.seven_reset }}){% endif %}</p>{% endif %}
 {% if lane %}<a class="btn" href="/{{ lane }}/new">{{ icon('plus') }} 새 작업</a>{% else %}<a class="btn" href="/personal/new">{{ icon('plus') }} 개인 새 작업</a> <a class="btn" href="/company/new">{{ icon('plus') }} 회사 새 작업</a>{% endif %}
-<nav class="tabs" aria-label="우선순위">{% for key, label in PRIORITY_TABS %}<a href="/inbox?{% if lane %}l={{ lane }}{% if key %}&amp;{% endif %}{% endif %}{% if key %}p={{ key }}{% endif %}"{% if key == tab %} class="on" aria-current="page"{% endif %}>{{ label }}</a>{% endfor %}</nav>
+<nav class="tabs" aria-label="분류">{% for key, label in PRIORITY_TABS %}<a href="{{ inbox_url(lane or '', key, pri, sort) }}"{% if key == tab %} class="on" aria-current="page"{% endif %}>{{ label }}</a>{% endfor %}</nav>
+<nav class="tabs" aria-label="우선순위 필터">{% for key, label in [('', '모든 우선순위')] + PRIORITY_CHOICES %}<a href="{{ inbox_url(lane or '', tab, key, sort) }}"{% if key == pri %} class="on" aria-current="page"{% endif %}>{% if key in PRIORITY_ICON %}{{ icon(PRIORITY_ICON[key]) }} {% endif %}{{ label }}</a>{% endfor %}
+<a href="{{ inbox_url(lane or '', tab, pri, '' if sort else 'priority') }}"{% if sort %} class="on" aria-current="true"{% endif %}>우선순위순</a></nav>
 {% for key, label, ic, items, opened, pg in groups %}{% if items or pg.total or key == 'inbox' %}
 <details class="sec" id="sec-{{ key }}"{% if opened %} open{% endif %}><summary>{{ icon(ic) }} {{ label }} ({{ pg.total }})</summary>
 {% for t in items %}
 <div class="card"><a href="/{{ t.lane }}/tasks/{{ t.id }}">
   {{ t.title }}
+  {{ pri_badge(t) }}
   {% if not lane %}<span class="badge">{{ icon(LANE_ICON[t.lane]) }} {{ LANE_LABEL[t.lane] }}</span>{% endif %}
   <span class="badge s-{{ t.status }}">{{ STATUS_LABEL[t.status] }}</span>
   {% if dispatch_reason(t) %}<span class="muted">{{ dispatch_reason(t) }}</span>{% endif %}
@@ -23,7 +27,7 @@
   {% if t.dispatch_status == 'waiting_limit' %}<span class="badge">{{ icon('clock') }} 한도 대기{% if t.next_attempt_at %} · {{ t.next_attempt_at|kst }}{% endif %}</span>{% endif %}
   {% if t.created_at %}<span class="muted">{{ t.created_at|kst }}</span>{% endif %}
   {% if t.triage %}<span class="badge">{{ TRIAGE_LABEL[t.triage] }}</span>{% endif %}
-</a></div>
+</a>{{ pri_menu(t, request.url.path ~ ('?' ~ request.url.query if request.url.query else '')) }}</div>
 {% else %}<p class="muted">비어 있음</p>{% endfor %}
 {{ pager(pg) }}
 </details>

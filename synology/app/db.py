@@ -17,6 +17,9 @@ STATUSES = (
     "done", "failed", "escalated", "closed", "archived", "needs_answer",
 )
 TRIAGES = ("now", "later", "prep")
+# Priority decides the ORDER of tasks that may start. Triage decides IF and WHEN. NULL reads as normal.
+PRIORITIES = ("top", "normal", "low")
+PRIORITY_RANK = {"top": 0, "normal": 1, "low": 2}
 # A task in these statuses may still change status because of triage.
 TRIAGE_OPEN = ("new", "held", "prep")
 
@@ -28,6 +31,7 @@ NEW_COLUMNS = (
     ("next_attempt_at", "TEXT"), ("resume_status", "TEXT"),
     ("due", "TEXT"), ("timeout_min", "INTEGER"), ("base", "TEXT"), ("sent_prompt", "TEXT"),
     ("job_branch", "TEXT"), ("job_result", "TEXT"), ("extra_repos", "TEXT"), ("extra_prs", "TEXT"),
+    ("priority", "TEXT"),
 )
 MAX_EXTRA_REPOS = 4  # the runner takes at most 4 repositories besides the main one
 MAX_SENDS = 3
@@ -297,6 +301,7 @@ def _row(r: sqlite3.Row) -> dict:
             "pr_url", "result_note", "next_attempt_at", "resume_status", "source_key", "due",
             "timeout_min", "base", "sent_prompt", "job_branch", "job_result", "extra_repos")
     out = {k: r[k] for k in keys}
+    out["priority"] = r["priority"] if r["priority"] in PRIORITY_RANK else "normal"  # NULL = normal
     try:
         out["extra_prs"] = json.loads(r["extra_prs"]) if r["extra_prs"] else []
     except ValueError:
@@ -313,6 +318,15 @@ def norm_triage(value) -> str | None:
         return None
     if value not in TRIAGES:
         raise TaskError("triage must be empty, now, later, or prep", 400)
+    return value
+
+
+def norm_priority(value) -> str:
+    """Empty or missing means normal. An unknown value is a 400 error."""
+    if value in (None, ""):
+        return "normal"
+    if value not in PRIORITY_RANK:
+        raise TaskError("priority must be empty, top, normal, or low", 400)
     return value
 
 
@@ -399,22 +413,23 @@ def _status_after_triage(status: str, triage: str | None) -> str:
 
 
 def create_task(lane: str, title, body=None, triage=None, repo=None, prompt=None, timeout_min=None,
-                base=None, extra_repos=None) -> dict:
+                base=None, extra_repos=None, priority=None) -> dict:
     if lane not in LANES:
         raise TaskError("lane must be personal or company", 400)
     title, body, triage = norm_title(title), norm_body(body), norm_triage(triage)
     repo, prompt = norm_repo(repo), norm_prompt(prompt)
     extra_repos = norm_extra_repos(extra_repos, repo)
     timeout_min, base = norm_timeout(timeout_min), norm_base(base)
+    priority = norm_priority(priority)
     now = _now()
     task_id = uuid.uuid4().hex
     status = _status_after_triage("new", triage)
     with connect() as conn:
         conn.execute(
             "INSERT INTO tasks (id, lane, title, body, status, triage, created_at, updated_at, repo, prompt,"
-            " timeout_min, base, extra_repos) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            " timeout_min, base, extra_repos, priority) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (task_id, lane, title, body or None, status, triage, now, now, repo, prompt, timeout_min, base,
-             extra_repos),
+             extra_repos, priority),
         )
     return get_task(task_id)  # type: ignore[return-value]
 
@@ -441,10 +456,15 @@ def list_tasks(lane: str) -> list[dict]:
     return [_row(r) for r in rows]
 
 
+_PRIORITY_ORDER_SQL = "CASE COALESCE(priority, 'normal') WHEN 'top' THEN 0 WHEN 'low' THEN 2 ELSE 1 END"
+
+
 def page_tasks(lane: str | None, statuses: tuple[str, ...] | None, exclude: tuple[str, ...] = (), triage: str = "",
-               page=1) -> tuple[list[dict], dict]:
+               page=1, priority: str = "", sort: str = "") -> tuple[list[dict], dict]:
     """One page of a lane list (lane None = both lanes), newest first. `statuses` keeps only those; `exclude` drops those.
-    `triage` is "" (all), "none" (no triage), or a triage value. Return (rows, page info)."""
+    `triage` is "" (all), "none" (no triage), or a triage value.
+    `priority` is "" (all) or top, normal, low (NULL counts as normal). `sort` "priority" puts top first, then newest first.
+    Filter and sort run in SQL before the page is cut. Return (rows, page info)."""
     from . import paging
 
     if lane is not None and lane not in LANES:  # None = both lanes merged
@@ -461,19 +481,27 @@ def page_tasks(lane: str | None, statuses: tuple[str, ...] | None, exclude: tupl
     elif triage:
         where.append("triage = ?")
         args.append(triage)
+    if priority:
+        if priority not in PRIORITY_RANK:
+            raise TaskError("priority must be top, normal, or low", 400)
+        where.append("COALESCE(priority, 'normal') = ?")
+        args.append(priority)
+    order = "created_at DESC, rowid DESC"
+    if sort == "priority":
+        order = f"{_PRIORITY_ORDER_SQL}, {order}"
     cond = " AND ".join(where)
     conn = connect()
     try:
         total = conn.execute(f"SELECT COUNT(*) FROM tasks WHERE {cond}", args).fetchone()[0]
         pg, pages, offset = paging.clamp(page, total)
-        rows = conn.execute(f"SELECT * FROM tasks WHERE {cond} ORDER BY created_at DESC, rowid DESC LIMIT ? OFFSET ?",
+        rows = conn.execute(f"SELECT * FROM tasks WHERE {cond} ORDER BY {order} LIMIT ? OFFSET ?",
                             (*args, paging.PAGE_SIZE, offset)).fetchall()
     finally:
         conn.close()
     return [_row(r) for r in rows], {"page": pg, "pages": pages, "total": total}
 
 
-REVISION_FIELDS = ("title", "body", "prompt", "repo", "extra_repos", "triage")
+REVISION_FIELDS = ("title", "body", "prompt", "repo", "extra_repos", "triage", "priority")
 
 
 def note_header(actor: str, now: datetime | None = None) -> str:
@@ -534,6 +562,9 @@ def update_task(task_id: str, fields: dict, actor: str = "owner", append_note: s
     if "triage" in fields:
         triage = norm_triage(fields["triage"])
         status = _status_after_triage(status, triage)
+    priority = task["priority"]
+    if "priority" in fields:
+        priority = norm_priority(fields["priority"])
     repo, prompt = task["repo"], task["prompt"]
     if "repo" in fields:
         repo = norm_repo(fields["repo"])
@@ -554,12 +585,12 @@ def update_task(task_id: str, fields: dict, actor: str = "owner", append_note: s
     with connect() as conn:
         conn.execute(
             "UPDATE tasks SET title = ?, body = ?, triage = ?, status = ?, repo = ?, prompt = ?,"
-            " timeout_min = ?, base = ?, extra_repos = ?, sent_prompt = CASE WHEN ? THEN NULL ELSE sent_prompt END,"
+            " timeout_min = ?, base = ?, extra_repos = ?, priority = ?, sent_prompt = CASE WHEN ? THEN NULL ELSE sent_prompt END,"
             " updated_at = ? WHERE id = ?",
-            (title, body, triage, status, repo, prompt, timeout_min, base, extra_repos, stale, now, task_id),
+            (title, body, triage, status, repo, prompt, timeout_min, base, extra_repos, priority, stale, now, task_id),
         )
         new = {"title": title, "body": body, "prompt": prompt, "repo": repo, "triage": triage,
-               "extra_repos": extra_repos}
+               "extra_repos": extra_repos, "priority": priority}
         for f in REVISION_FIELDS:
             if (task[f] or None) != (new[f] or None):
                 conn.execute("INSERT INTO task_revisions (task_id, field, old_value, new_value, actor, created_at)"
@@ -660,7 +691,13 @@ def is_eligible(task: dict) -> bool:
 
 
 def list_eligible(lane: str) -> list[dict]:
-    return [t for t in list_tasks(lane)[::-1] if is_eligible(t)]  # oldest first
+    """Eligible tasks of one lane: priority rank first (top, normal, low), then oldest first.
+
+    Every send path (first send, retry, usage-limit return, resend) reads this list.
+    sorted() is stable, so equal priorities keep the oldest-first order.
+    """
+    oldest_first = [t for t in list_tasks(lane)[::-1] if is_eligible(t)]
+    return sorted(oldest_first, key=lambda t: PRIORITY_RANK[t["priority"]])
 
 
 @contextmanager

@@ -1,0 +1,4 @@
+{% macro badge(task) %}{% if task.priority != 'normal' %}<span class="badge pri-{{ task.priority }}" role="img" aria-label="우선순위: {{ PRIORITY_LABEL[task.priority] }}" title="우선순위: {{ PRIORITY_LABEL[task.priority] }}">{{ icon(PRIORITY_ICON[task.priority]) }} {{ PRIORITY_LABEL[task.priority] }}</span>{% endif %}{% endmacro %}
+{% macro menu(task, next) %}<form method="post" action="/{{ task.lane }}/tasks/{{ task.id }}/priority" class="pri-menu" role="group" aria-label="우선순위 바꾸기"><input type="hidden" name="next" value="{{ next }}">
+{% for v, l in PRIORITY_CHOICES %}<button type="submit" name="priority" value="{{ v }}" class="{{ 'on' if v == task.priority }}" aria-label="우선순위: {{ l }}" title="우선순위: {{ l }}"{% if v == task.priority %} aria-pressed="true"{% else %} aria-pressed="false"{% endif %}>{{ icon(PRIORITY_ICON.get(v, 'minus')) }}</button>{% endfor %}
+</form>{% endmacro %}

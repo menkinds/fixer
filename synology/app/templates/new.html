@@ -13,6 +13,10 @@
   <select id="triage" name="triage">
     {% for v, l in TRIAGE_CHOICES %}<option value="{{ v }}" {{ 'selected' if form.get('triage', '') == v }}>{{ l }}</option>{% endfor %}
   </select>
+  <label for="priority">우선순위</label>
+  <select id="priority" name="priority">
+    {% for v, l in PRIORITY_CHOICES %}<option value="{{ v }}" {{ 'selected' if form.get('priority', 'normal') == v }}>{{ l }}</option>{% endfor %}
+  </select>
   {% set picked = form.get('repos', []) %}
   <label>저장소 (선택 · 여러 개 고르면 한 작업에서 함께 고치고, PR은 저장소마다 따로 열립니다 · 최대 5개)</label>
   <details class="repo-pick" data-repo-pick {{ 'open' if picked }}>

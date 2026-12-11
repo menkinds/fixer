@@ -6,6 +6,7 @@ Every route has the lane in the URL. A route never reads or writes another lane.
 import re
 from datetime import timedelta, timezone
 from pathlib import Path
+from urllib.parse import urlencode
 
 from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
@@ -53,10 +54,22 @@ SECTIONS = [
     ("archived", "보관", "archive", ("archived",), False),
 ]
 
+# Priority (send order) is not triage (if and when). Stored values: top, normal, low.
+PRIORITY_CHOICES = [("top", "최우선"), ("normal", "보통"), ("low", "낮음")]
+PRIORITY_LABEL = dict(PRIORITY_CHOICES)
+PRIORITY_ICON = {"top": "flame", "low": "arrow-down"}
+# These tabs filter by triage. The tab label is "분류" (same as the create form), not "우선순위".
 PRIORITY_TABS = [("", "전체"), ("now", "바로"), ("later", "나중"), ("prep", "준비 필요"), ("none", "미정")]
 PRIORITY_TABS_KEYS = {k for k, _ in PRIORITY_TABS}
 
-templates.env.globals.update(PRIORITY_TABS=PRIORITY_TABS)
+def inbox_url(l: str = "", p: str = "", pri: str = "", sort: str = "") -> str:
+    """Inbox link that keeps the lane, triage tab, priority filter and sort. Page numbers are dropped on purpose."""
+    q = [(k, v) for k, v in (("l", l), ("p", p), ("pri", pri), ("sort", sort)) if v]
+    return "/inbox" + ("?" + urlencode(q) if q else "")
+
+
+templates.env.globals.update(PRIORITY_TABS=PRIORITY_TABS, PRIORITY_CHOICES=PRIORITY_CHOICES,
+                             PRIORITY_LABEL=PRIORITY_LABEL, PRIORITY_ICON=PRIORITY_ICON, inbox_url=inbox_url)
 templates.env.globals.update(
     TRIAGE_LABEL=dict(TRIAGE_CHOICES), LANE_LABEL=LANE_LABEL, LANE_ICON=LANE_ICON, STATUS_LABEL=STATUS_LABEL, TRIAGE_CHOICES=TRIAGE_CHOICES
 )
@@ -329,11 +342,14 @@ def events_page(request: Request, task: str = "", tag: str = ""):
     return _page(request, "events.html", lane=None, active="events", days=days, task=task, tag=tag, pg=pg)
 
 
-def _inbox_page(request: Request, lane: str | None, p: str):
+def _inbox_page(request: Request, lane: str | None, p: str, pri: str = "", sort: str = ""):
     """Shared list page. `lane` None = personal and company merged. Each section is sliced in SQL, 100 per page."""
     # Priority tab = triage value. "" is all, "none" is tasks without triage.
     if p not in PRIORITY_TABS_KEYS:
         p = ""
+    if pri not in db.PRIORITIES:
+        pri = ""
+    sort = sort if sort == "priority" else ""
     named = tuple(st for sec in SECTIONS for st in sec[3])
     specs = [(key, label, ic, sts, None, opened) for key, label, ic, sts, opened in SECTIONS]
     specs.append(("other", "기타", "ellipsis", None, named, False))
@@ -341,24 +357,24 @@ def _inbox_page(request: Request, lane: str | None, p: str):
     for key, label, ic, sts, excl, opened in specs:
         pname = f"page_{key}"
         raw = request.query_params.get(pname)
-        items, info = db.page_tasks(lane, sts, excl or (), p, raw)
+        items, info = db.page_tasks(lane, sts, excl or (), p, raw, pri, sort)
         pg = paging.build(request, pname, raw, info["total"])
         groups.append((key, label, ic, items, opened or raw is not None, pg))
-    return _page(request, "lane.html", lane=lane, active="inbox", groups=groups, tab=p,
+    return _page(request, "lane.html", lane=lane, active="inbox", groups=groups, tab=p, pri=pri, sort=sort,
                  usage=_usage_view() if lane in (None, "personal") else None)
 
 
 @router.get("/inbox", response_class=HTMLResponse)
-def inbox_page(request: Request, l: str = "", p: str = ""):
+def inbox_page(request: Request, l: str = "", p: str = "", pri: str = "", sort: str = ""):
     """The one inbox. `l` picks personal or company. Empty = both lanes merged."""
-    return _inbox_page(request, l if l in db.LANES else None, p)
+    return _inbox_page(request, l if l in db.LANES else None, p, pri, sort)
 
 
 @router.get("/{lane}", response_class=HTMLResponse)
-def lane_page(request: Request, lane: str, p: str = ""):
+def lane_page(request: Request, lane: str, p: str = "", pri: str = "", sort: str = ""):
     """Lane list (kept for old links). Same page as /inbox?l=<lane>."""
     _lane(lane)
-    return _inbox_page(request, lane, p)
+    return _inbox_page(request, lane, p, pri, sort)
 
 
 @router.get("/{lane}/new", response_class=HTMLResponse)
@@ -370,13 +386,13 @@ def new_form(request: Request, lane: str):
 
 @router.post("/{lane}/tasks")
 async def create(request: Request, lane: str, title: str = Form(""), body: str = Form(""), triage: str = Form(""),
-                 repo: list[str] = Form(default_factory=list), prompt: str = Form(""), timeout_min: str = Form(""),
+                 priority: str = Form(""), repo: list[str] = Form(default_factory=list), prompt: str = Form(""), timeout_min: str = Form(""),
                  base: str = Form(""), images: list[UploadFile] = File(default_factory=list)):
     """One task. Several chosen repositories: the first is the main repo, the rest are changed in the same job."""
     _lane(lane)
     typed = repo[-1].strip() if repo and repo[-1].strip() not in repo[:-1] else ""
     repos = list(dict.fromkeys(r.strip() for r in repo if r.strip()))
-    form = {"title": title, "body": body, "triage": triage, "repos": [r for r in repos if r != typed],
+    form = {"title": title, "body": body, "triage": triage, "priority": priority, "repos": [r for r in repos if r != typed],
             "repo_typed": typed, "prompt": prompt, "timeout_min": timeout_min, "base": base}
     try:
         checked = attachments.validate_many(None, await _read_uploads(images))  # no task before every file passes
@@ -384,7 +400,7 @@ async def create(request: Request, lane: str, title: str = Form(""), body: str =
             picked = repo_pick.pick(lambda: repo_choices(lane), title, body, prompt)
             repos = [picked] if picked else []
         task = db.create_task(lane, title, body, triage, repos[0] if repos else None, prompt, timeout_min, base,
-                              extra_repos=repos[1:])
+                              extra_repos=repos[1:], priority=priority)
         if checked:
             try:
                 attachments.store(task["id"], checked)
@@ -424,6 +440,23 @@ def edit(request: Request, lane: str, task_id: str,
         return _task_page(request, lane, task, e.message, e.code)
     tachikoma.kick()
     return RedirectResponse(f"/{lane}", status_code=303)
+
+
+@router.post("/{lane}/tasks/{task_id}/priority")
+def set_priority(request: Request, lane: str, task_id: str, priority: str = Form(""), next: str = Form("")):
+    """Change only the priority. It does not read or write the body, prompt or triage."""
+    _lane(lane)
+    task = _task(lane, task_id)
+    if priority not in db.PRIORITIES:  # an empty value is not a valid choice here
+        return _task_page(request, lane, task, "우선순위는 최우선, 보통, 낮음만 고를 수 있습니다.", 400)
+    try:
+        db.update_task(task_id, {"priority": priority})
+    except db.TaskError as e:
+        return _task_page(request, lane, task, e.message, e.code)
+    tachikoma.kick()
+    # Go back to where the owner was. Only a local path is accepted (no open redirect).
+    dest = next if next.startswith("/") and not next.startswith("//") and "\\" not in next else f"/{lane}/tasks/{task_id}"
+    return RedirectResponse(dest, status_code=303)
 
 
 @router.post("/{lane}/tasks/{task_id}/attachments")
