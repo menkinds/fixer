@@ -376,7 +376,7 @@ def test_home_has_no_space_picker_but_keeps_agents_and_header_links(client, env)
 
 def test_home_agents_are_circles_and_lanes_share_one_level(client, env):
     svg = _svg(client.get("/").text)
-    assert re.search(r'<circle class="sq" [^>]*/>', svg) and svg.count('class="node t3 agent') >= 8
+    assert re.search(r'<circle class="sq" [^>]*/>', svg) and svg.count('class="node t3 agent') >= 7
     for m in re.finditer(r'<g class="node t3 agent.*?</g>', svg, re.S):
         assert '<circle class="sq"' in m.group(0) and '<rect class="sq"' not in m.group(0)
     # both lanes use the same panel width and x, and both feed the repo spine
@@ -387,7 +387,7 @@ def test_home_agents_are_circles_and_lanes_share_one_level(client, env):
 
 # ---- hierarchy diagram ------------------------------------------------------
 
-FIXED_NAMES = ["라라", "Codex", "탈리아", "키위", "레베카", "모토코", "쿠사나기", "바토"]
+FIXED_NAMES = ["라라", ">V<", "탈리아", "키위", "레베카", "모토코", "바토"]
 
 
 def _svg(html):
@@ -430,7 +430,7 @@ def test_flow_diagram_badges_and_company_pages(client, env, hook, on):
     for path in ("/company", "/company/new", "/questions"):
         html = client.get(path).text
         assert '<svg class="flowsvg"' not in html
-        for name in ("라라", "탈리아", "키위", "레베카", "Codex"):
+        for name in ("라라", "탈리아", "키위", "레베카", "Codex", "쿠사나기"):
             assert f"<h3>{name}</h3>" not in html and f'data-node="' not in html
 
 
@@ -484,7 +484,7 @@ def test_each_clickable_node_has_a_matching_card_and_is_keyboard_ready(client, e
         agents.add(re.search(r'data-agent="([^"]+)"', n).group(1))
     idents = set(re.findall(r'<article class="gcard[^"]*"[^>]*data-ident="([^"]+)"', html))
     assert agents <= idents
-    assert {"lucy", "lara", "tachikoma", "motoko", "codex", "bato"} <= agents
+    assert {"lucy", "lara", "tachikoma", "motoko", "v", "bato"} <= agents
     # tap target at least 48 units wide
     assert all(float(w) >= 48 for w in re.findall(r'<rect class="hit"[^>]*width="([\d.]+)"', html))
 
@@ -590,3 +590,60 @@ def test_home_has_no_app_panel_and_no_zoom(client, env):
 def test_shield_and_layout_grid_icons_exist():
     from app.icons import ICONS
     assert "shield" in ICONS and "layout-grid" in ICONS
+
+
+def _nodes(svg):
+    return re.findall(r'data-node="([^"]+)"', svg)
+
+
+def test_old_and_new_token_names_merge_into_one_node(client, env, gb):
+    names = ["runner", "pantry", "claudia", "kiwi", "V", "Valerie", "krista", "motoko", "tachikoma", "lucy", "Lara", "KUSANAGI"]
+    Gb.reply = json.dumps({"agents": [{"name": n, "group": "company" if n in ("V", "Valerie", "motoko") else "personal"}
+                                      for n in names]}).encode()
+    html = client.get("/").text
+    svg = _svg(html)
+    nodes = _nodes(svg)
+    for key in ("lara", "motoko", "v", "kiwi", "lucy", "tachi"):
+        assert nodes.count(key) == 1, key
+    for gone in ("claudia", "valerie", "kusanagi", "codex", "Valerie", "claudia"):
+        assert f'data-node="{gone}"' not in svg
+    assert "쿠사나기" not in svg and "Codex" not in svg
+    assert 'data-node="runner"' in svg and 'data-node="pantry"' in svg and 'data-node="krista"' in svg
+    # V is a company agent in GBrain: it sits in the company panel, personal agents never do
+    company = svg.split('class="ptitle company"')[1]
+    personal = svg.split('class="ptitle company"')[0]
+    assert 'data-node="v"' in company and 'data-node="v"' not in personal
+    assert 'data-node="lara"' in personal and 'data-node="lara"' not in company
+    assert 'data-node="kiwi"' in personal and 'data-node="kiwi"' not in company
+    cards = client.get("/flow.json").json()["agents"]
+    assert [a["key"] for a in cards].count("lara") == 1 and [a["key"] for a in cards].count("v") == 1
+
+
+def test_lara_and_v_work_before_and_after_the_token_switch(client, env, gb):
+    for names in (["Lara", "V"], ["claudia", "Valerie"], ["lara", "v"]):
+        Gb.reply = json.dumps({"agents": [{"name": n} for n in names]}).encode()
+        flow._cache.update(key=None, at=0.0, agents=None)
+        nodes = _nodes(_svg(client.get("/").text))
+        assert nodes.count("lara") == 1 and nodes.count("v") == 1
+
+
+def test_migration_renames_old_agent_values_and_merges(env):
+    conn = db.connect()
+    conn.execute("INSERT INTO agent_seen (agent, seen_at) VALUES ('claudia', '2026-12-10T10:00:00Z')")
+    conn.execute("INSERT INTO agent_seen (agent, seen_at) VALUES ('lara', '2026-12-09T10:00:00Z')")
+    conn.execute("INSERT INTO agent_seen (agent, seen_at) VALUES ('Kusanagi', '2026-12-08T10:00:00Z')")
+    conn.execute("INSERT INTO agent_seen (agent, seen_at) VALUES ('codex', '2026-12-07T10:00:00Z')")
+    for ag in ("claudia", "lara", "Claudia", "kusanagi"):
+        conn.execute("INSERT INTO agent_usage (agent, percent_used, recorded_at) VALUES (?, 1, 'x')", (ag,))
+    conn.execute("INSERT INTO questions (id, text, agent, lane, created_at, status) VALUES ('q1', 't', 'claudia', 'personal', 'x', 'open')")
+    conn.commit()
+    assert db.migrate_agent_names(conn) > 0
+    assert db.migrate_agent_names(conn) == 0  # idempotent
+    seen = {r[0]: r[1] for r in conn.execute("SELECT agent, seen_at FROM agent_seen")}
+    assert seen["lara"] == "2026-12-10T10:00:00Z" and seen["v"] == "2026-12-07T10:00:00Z" and "motoko" in seen
+    assert not {"claudia", "Kusanagi", "codex"} & set(seen)
+    assert conn.execute("SELECT COUNT(*) FROM agent_usage WHERE agent = 'lara'").fetchone()[0] == 3
+    assert conn.execute("SELECT agent FROM questions WHERE id = 'q1'").fetchone()[0] == "lara"
+    for t, c in (("agent_seen", "agent"), ("agent_usage", "agent"), ("questions", "agent")):
+        assert conn.execute(f"SELECT COUNT(*) FROM {t} WHERE lower({c}) IN ('claudia','kusanagi','codex','valerie')").fetchone()[0] == 0
+    conn.close()

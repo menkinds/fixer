@@ -30,6 +30,34 @@ FALLBACK = (
 )
 ALIASES = {"루시": "lucy", "lucy": "lucy", "라라": "lara", "lara": "lara", "모토코": "motoko", "motoko": "motoko",
            "타치코마": "tachikoma", "tachikoma": "tachikoma"}
+# Old names that GBrain tokens (or old callers) may still send. Accepted only at this boundary, mapped to the current
+# id, with a deprecation warning. No other code keeps an alias. Remove an entry when its token is gone from GBrain.
+LEGACY = {"claudia": "lara", "클라우디아": "lara", "kusanagi": "motoko", "쿠사나기": "motoko",
+          "codex": "v", "코덱스": "v", "valerie": "v"}
+# Names of the agents that FIXER knows by id (fixed nodes). Matched case-insensitively.
+KNOWN = {"탈리아": "talia", "talia": "talia", "키위": "kiwi", "kiwi": "kiwi", "레베카": "rebecca", "rebecca": "rebecca",
+         "바토": "bato", "bato": "bato", "v": "v"}
+DISPLAY = {"lara": "라라", "motoko": "모토코", "v": "V"}
+_warned: set[str] = set()
+
+
+def canon(name: str) -> str | None:
+    """Current agent id for a token or display name (case-insensitive), or None if FIXER has no fixed id for it."""
+    n = " ".join((name or "").split())
+    c = n.casefold()
+    if c in LEGACY:
+        if c not in _warned:
+            _warned.add(c)
+            log.warning("deprecated agent name %r is mapped to %r; rename it in GBrain", n, LEGACY[c])
+        return LEGACY[c]
+    return ALIASES.get(n) or ALIASES.get(c) or KNOWN.get(n) or KNOWN.get(c)
+
+
+def group_of(raw) -> str:
+    """'company' or 'personal' from a GBrain group value. Unknown or empty = personal (the safe side)."""
+    return "company" if isinstance(raw, str) and raw.strip().casefold() in ("company", "회사") else "personal"
+
+
 NO_SAMPLE = {"motoko": "러너 연결 전", "tachikoma": "해당 없음"}
 _cache: dict = {"key": None, "at": 0.0, "agents": None}  # holds a successful list only
 AGENTS_ERROR = "GBrain 에이전트 목록을 불러오지 못해 기본 카드를 보여요."
@@ -62,7 +90,7 @@ def _gbrain_list() -> tuple[list[dict] | None, bool]:
             if not name:
                 raise ValueError("agent without name")
             out.append({"name": name, "profile_summary": _clip(it.get("profile_summary"), 200),
-                        "last_used": _clip(it.get("last_used"), 40)})
+                        "last_used": _clip(it.get("last_used"), 40), "group": group_of(it.get("group"))})
         if not out:
             raise ValueError("empty agent list")
     except Exception as e:  # noqa: BLE001 - fall back to the built-in list, retry on the next load
@@ -317,21 +345,29 @@ def state() -> dict:
         t["agent"] = db.LANE_BOT[t["lane"]]
     running_by = {t["agent"] for t in c["running"]}
     listed, agents_failed = _gbrain_list()
-    base = [{"key": ALIASES.get(a["name"].lower(), ALIASES.get(a["name"], "")), **a} for a in listed] if listed else [
-        {"key": k, "name": n, "profile_summary": p, "last_used": ""} for k, n, p in FALLBACK]
-    agents = []
+    base = [{"key": canon(a["name"]) or "", **a} for a in listed] if listed else [
+        {"key": k, "name": n, "profile_summary": p, "last_used": "", "group": ""} for k, n, p in FALLBACK]
+    agents, by_key = [], {}
     now0 = datetime.now(timezone.utc)
     for i, a in enumerate(base):
         key = a["key"] or f"x{i}"
+        if key in by_key:  # one agent, several tokens (old and new name): one card, newest contact wins
+            m = by_key[key]
+            if (a["last_used"] or "") > (m["last_used"] or ""):
+                m["last_used"], m["last_used_text"] = a["last_used"] or None, _kst(a["last_used"])
+                m.update(contact_info(m["last_seen"], m["last_used"], key in running_by, now0))
+            continue
         last_seen = seen.get(key) if key in db.AGENTS else None
-        agents.append({
-            "key": key, "name": a["name"], "profile_summary": a["profile_summary"],
+        name = DISPLAY.get(key, a["name"]) if a["key"] and a["name"].casefold() in LEGACY else a["name"]
+        by_key[key] = card = {
+            "key": key, "name": name, "profile_summary": a["profile_summary"], "group": a.get("group", ""),
             "active": key in running_by or _fresh(last_seen),
             "last_seen": last_seen, "last_seen_text": _kst(last_seen),
             "last_used": a["last_used"] or None, "last_used_text": _kst(a["last_used"]),
             "usage": _usage(key),
             **contact_info(last_seen, a["last_used"] or None, key in running_by, now0),
-        })
+        }
+        agents.append(card)
     on = {a["key"] for a in agents if a["active"]}
     glow = set()
     if "lara" in running_by:

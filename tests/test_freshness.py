@@ -93,4 +93,4 @@ def test_company_agent_ignores_personal_times(client, env):
     client.get("/flow.json")
     seen(env, "lara", 60)  # personal contact must not brighten the company agent
     html = client.get("/").text
-    assert node_fresh(html, "motoko") == 0.12 and node_fresh(html, "kusanagi") == 0.12
+    assert node_fresh(html, "motoko") == 0.12
