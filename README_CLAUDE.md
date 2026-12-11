@@ -3,6 +3,8 @@
 > 최종 갱신: 2026-12-09
 
 ## 현재 상태
+- 2026-12-11 (PR #135 병합 충돌): `origin/main`을 `claude/hook-20261211-034648-ebe87b`에 병합. main(#132 홈 폰·앱 단계, #138 질문함 탭, `finished_at` 등)과 PR #135(에이전트 노드 합침·`flow.LEGACY`·`migrate_agent_names`) 동작을 모두 유지.
+- 2026-12-11 (홈 에이전트 목록 정리): codex 고정 노드→V, 쿠사나기 제거(모토코로 합침), 옛 이름(claudia·kusanagi·codex·Valerie)은 경계에서만 현재 id로 바꾸고 경고, DB는 `migrate_agent_names`로 한 번 이름 변경·병합, GBrain group대로 패널 배치, lucy·tachikoma는 일꾼 노드에서 제외. 주인이 정할 것은 로그 참고. [[fixer-2026-12-11-agent-list-merge]]
 - 2026-12-11 (질문함 탭 개수): 탭 개수와 목록이 `ui._qfilter` 한 필터를 씀(현재 보기 기준, 링크가 view 유지). 아이콘 탭에 툴팁·aria-label, 빈 탭은 이유+보관함 링크. 질문 관련 테스트 90개 통과, 전체 pytest·브라우저 미확인. [[fixer-2026-12-11-questions-tab-counts]]
 - 2026-12-11 (에르메스 시간·추이 차트): 루시 보류 메모(과제 269c80d4 먼저)에 따라 코드 변경 없이 종료. 머지 후 다시 실행. [[fixer-2026-12-11-runner-hook-20261211-044002-c80067]]
 - 2026-12-11 (완료·종료 정렬): `tasks.finished_at`(트리거로 모든 경로 채움, 다시 열면 비움, 옛 행은 updated_at 보충)로 완료·종료 목록·MCP list_tasks를 완료 최신순 정렬, 카드에 완료 시각. 새 테스트 5개 통과, 전체 pytest·브라우저 확인 미확인. [[fixer-2026-12-11-runner-hook-20261211-041201-26b867]]

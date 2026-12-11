@@ -83,6 +83,7 @@ def init_db() -> None:
         conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_owner_questions_source ON owner_questions (source_task_id)"
                      " WHERE source_task_id IS NOT NULL")
         conn.commit()
+        migrate_agent_names(conn)
     finally:
         conn.close()
     _ready.add(str(path))
@@ -112,6 +113,39 @@ def _ensure_finished_at(conn: sqlite3.Connection) -> None:
     conn.execute("UPDATE tasks SET finished_at = updated_at"
                  " WHERE status IN ('done', 'closed') AND finished_at IS NULL")
     conn.commit()
+
+
+# One-time renames of agent ids (2026-12-11, owner). Run on every start; once done they change nothing.
+AGENT_RENAMES = {"claudia": "lara", "클라우디아": "lara", "kusanagi": "motoko", "쿠사나기": "motoko",
+                 "codex": "v", "코덱스": "v", "valerie": "v"}
+_AGENT_COLUMNS = (("questions", "agent"), ("events", "actor"), ("task_revisions", "actor"), ("tasks", "claimed_by"),
+                  ("lucy_events", "claimed_by"), ("agent_usage", "agent"))
+
+
+def migrate_agent_names(conn: sqlite3.Connection | None = None) -> int:
+    """Change stored old agent names to the current id (case-insensitive). Return how many values changed.
+
+    agent_seen has one row per agent: the old row is merged into the new one with the newest seen_at.
+    Other tables keep every row, so no count is lost."""
+    own = conn is None
+    conn = conn or connect()
+    changed = 0
+    try:
+        for old, new in AGENT_RENAMES.items():
+            for row in conn.execute("SELECT agent, seen_at FROM agent_seen WHERE lower(agent) = ?", (old,)).fetchall():
+                conn.execute("DELETE FROM agent_seen WHERE agent = ?", (row[0],))
+                conn.execute("INSERT INTO agent_seen (agent, seen_at) VALUES (?, ?) ON CONFLICT(agent) DO UPDATE SET"
+                             " seen_at = MAX(seen_at, excluded.seen_at)", (new, row[1]))
+                changed += 1
+            for table, col in _AGENT_COLUMNS:
+                have = {r[1] for r in conn.execute(f"PRAGMA table_info({table})")}
+                if col in have:
+                    changed += conn.execute(f"UPDATE {table} SET {col} = ? WHERE lower({col}) = ?", (new, old)).rowcount
+        conn.commit()
+    finally:
+        if own:
+            conn.close()
+    return changed
 
 
 # One-off move of personal "[확인]" tasks into owner_questions (approved by the owner on 2026-12-06).
