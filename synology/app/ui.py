@@ -208,30 +208,39 @@ def _usage_view() -> dict | None:
     return usage.view(usage.latest())
 
 
-def _questions_ctx(request: Request, to: str) -> dict:
-    """Context of 질문함. Lists are sliced in SQL, 100 per page (?page=N). ?view=archive shows answered and withdrawn ones.
-    Tab hermes: questions Hermes answered (always the archive list). Tab lucy: the ones Lucy answers."""
-    q = request.query_params
-    hermes, owner = to == "hermes", to == "owner"
-    archive_view = hermes or q.get("view") == "archive"
-    open_st = ("open",)
-    if hermes:
+QTAB_NAMES = {"hermes": "에르메스가 답한 질문", "lucy": "루시가 답할 질문", "owner": "용용이 답할 질문"}
+
+
+def _qfilter(to: str, archive: bool):
+    """The one filter of a 질문함 tab. Return (count, page): both use the same statuses and flags.
+    Tab hermes is always the archive list. The tab count and the list come from this function only."""
+    if to == "hermes":
         statuses, extra = ("answered",), {"by_hermes": True}
-    elif owner:
+    elif not archive:
+        statuses, extra = ("open",), {}
+    elif to == "owner":
         statuses, extra = ("answered", "withdrawn"), {}
     else:
         statuses, extra = ("answered", "escalated"), {"by_hermes": False}
-    count = db.count_owner_questions if owner else db.count_questions
-    page = db.page_owner_questions if owner else db.page_questions
-    arch_n = count(statuses, **extra)
-    open_n = arch_n if hermes else count(open_st)
-    pg = paging.build(request, "page", q.get("page"), arch_n if archive_view else open_n)
-    rows, _ = page(statuses if archive_view else open_st, pg["page"], **extra)
-    return dict(lane=None, active="questions", to=to, archive_view=archive_view, rows=rows, pg=pg,
-                archive_count=arch_n,
-                open_count=db.count_questions(open_st),
-                owner_open_count=db.count_owner_questions(open_st),
-                hermes_count=db.count_questions(("answered",), by_hermes=True))
+    count = db.count_owner_questions if to == "owner" else db.count_questions
+    page = db.page_owner_questions if to == "owner" else db.page_questions
+    return (lambda: count(statuses, **extra)), (lambda n: page(statuses, n, **extra))
+
+
+def _questions_ctx(request: Request, to: str) -> dict:
+    """Context of 질문함. Lists are sliced in SQL, 100 per page (?page=N). ?view=archive shows answered and withdrawn ones.
+    Each tab count comes from `_qfilter`, the same filter as the list of that tab, in the current view."""
+    q = request.query_params
+    archive_view = to == "hermes" or q.get("view") == "archive"
+    counts = {t: _qfilter(t, archive_view)[0]() for t in QTAB_NAMES}
+    count, page = _qfilter(to, archive_view)
+    pg = paging.build(request, "page", q.get("page"), counts[to])
+    rows, _ = page(pg["page"])
+    tabs = [dict(key=t, name=QTAB_NAMES[t], count=counts[t], label=f"{QTAB_NAMES[t]} ({counts[t]})",
+                 href=f"/questions?to={t}" + ("&view=archive" if archive_view and t != "hermes" else ""))
+            for t in QTAB_NAMES]
+    return dict(lane=None, active="questions", to=to, archive_view=archive_view, rows=rows, pg=pg, tabs=tabs,
+                archive_count=_qfilter(to, True)[0]() if to != "hermes" else counts[to])
 
 
 @router.get("/questions", response_class=HTMLResponse)
