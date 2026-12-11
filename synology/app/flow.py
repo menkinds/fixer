@@ -22,12 +22,13 @@ GBRAIN_TIMEOUT = 15.0  # auth, then about 10 profile-summary reads
 CACHE_SECONDS = 30
 MAX_AGENTS = 24
 
-FALLBACK = (
-    ("lucy", "루시", "검토, 머지, 질문 답변"),
-    ("lara", "라라", "개인 작업 실행 (claude-hook)"),
-    ("motoko", "모토코", "회사 작업 러너"),
-    ("tachikoma", "타치코마", "작업 분배 (디스패처)"),
+FALLBACK = (  # (key, name, summary, group): only while GBrain cannot be read
+    ("lucy", "루시", "검토, 머지, 질문 답변", ""),
+    ("lara", "라라", "개인 작업 실행 (claude-hook)", ""),
+    ("motoko", "모토코", "회사 작업 러너", "company"),
+    ("tachikoma", "타치코마", "작업 분배 (디스패처)", ""),
 )
+GROUPS = ("", "company", "sub")  # GBrain token group: "" 일반(개인), company 회사, sub 서브 에이전트
 ALIASES = {"루시": "lucy", "lucy": "lucy", "라라": "lara", "lara": "lara", "모토코": "motoko", "motoko": "motoko",
            "타치코마": "tachikoma", "tachikoma": "tachikoma"}
 NO_SAMPLE = {"motoko": "러너 연결 전", "tachikoma": "해당 없음"}
@@ -61,8 +62,9 @@ def _gbrain_list() -> tuple[list[dict] | None, bool]:
             name = _clip(it.get("name"), 40) if isinstance(it, dict) else ""
             if not name:
                 raise ValueError("agent without name")
+            group = it.get("group") if it.get("group") in GROUPS else ""  # unknown or missing: personal
             out.append({"name": name, "profile_summary": _clip(it.get("profile_summary"), 200),
-                        "last_used": _clip(it.get("last_used"), 40)})
+                        "last_used": _clip(it.get("last_used"), 40), "group": group})
         if not out:
             raise ValueError("empty agent list")
     except Exception as e:  # noqa: BLE001 - fall back to the built-in list, retry on the next load
@@ -318,14 +320,14 @@ def state() -> dict:
     running_by = {t["agent"] for t in c["running"]}
     listed, agents_failed = _gbrain_list()
     base = [{"key": ALIASES.get(a["name"].lower(), ALIASES.get(a["name"], "")), **a} for a in listed] if listed else [
-        {"key": k, "name": n, "profile_summary": p, "last_used": ""} for k, n, p in FALLBACK]
+        {"key": k, "name": n, "profile_summary": p, "last_used": "", "group": g} for k, n, p, g in FALLBACK]
     agents = []
     now0 = datetime.now(timezone.utc)
     for i, a in enumerate(base):
         key = a["key"] or f"x{i}"
         last_seen = seen.get(key) if key in db.AGENTS else None
         agents.append({
-            "key": key, "name": a["name"], "profile_summary": a["profile_summary"],
+            "key": key, "name": a["name"], "profile_summary": a["profile_summary"], "group": a.get("group", ""),
             "active": key in running_by or _fresh(last_seen),
             "last_seen": last_seen, "last_seen_text": _kst(last_seen),
             "last_used": a["last_used"] or None, "last_used_text": _kst(a["last_used"]),
