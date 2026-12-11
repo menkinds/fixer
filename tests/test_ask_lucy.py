@@ -61,7 +61,7 @@ def test_question_asked_webhook(client, wh, monkeypatch):
     c = wh.calls[0]
     assert c["auth"] == f"Bearer {WH_SECRET}"
     assert c["body"] == {"event": "question_asked", "question_id": q["id"], "agent": "lara", "lane": "personal",
-                         "task_id": None}
+                         "task_id": None, "event_id": f"question_asked:{q['id']}"}
     client.post("/api/questions", json={"title": "b"}, headers={"Authorization": f"Bearer {MOTOKO}"})
     assert len(wh.calls) == 2 and wh.calls[1]["body"]["lane"] == "company"
 

@@ -1297,6 +1297,22 @@ def close_task_questions(task_id: str, agent: str, answer: str) -> int:
         return cur.rowcount
 
 
+def close_pr_questions(task_id: str, pr_urls: list[str], answer: str) -> int:
+    """Close every open question linked to these PRs (same task, or a question that names the PR). No webhook."""
+    urls = [u for u in pr_urls if u]
+    with immediate() as conn:
+        marks = ",".join("?" for _ in urls) or "NULL"
+        rows = conn.execute(f"SELECT id, task_id FROM questions WHERE status = 'open'"
+                            f" AND (pr_url IN ({marks}) OR (task_id = ? AND pr_url IS NULL AND agent = 'tachikoma'))",
+                            (*urls, task_id)).fetchall()
+        for r in rows:
+            conn.execute("UPDATE questions SET status = 'answered', answer = ?, answered_at = ? WHERE id = ?",
+                         (answer, _now(), r["id"]))
+        for tid in {r["task_id"] for r in rows if r["task_id"]}:
+            _settle(conn, tid)
+        return len(rows)
+
+
 def reserve_follow_up(question_id: str) -> tuple[dict, dict]:
     """Take the running slot for a follow-up job. Return (question, task). The question stays open."""
     with immediate() as conn:
@@ -1360,6 +1376,63 @@ def claim_webhook(job_id: str) -> bool:
     with immediate() as conn:
         cur = conn.execute("INSERT OR IGNORE INTO webhook_posts (job_id, sent_at) VALUES (?, ?)", (job_id, _now()))
         return cur.rowcount == 1
+
+
+def register_lucy_event(event_id: str, kind: str, task_id, job_id, payload: str) -> bool:
+    """Store one Lucy webhook event. True only the first time for this event_id (so it is sent once)."""
+    now = _now()
+    with immediate() as conn:
+        cur = conn.execute(
+            "INSERT OR IGNORE INTO lucy_events (event_id, kind, task_id, job_id, payload, created_at, last_sent_at)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?)", (event_id, kind, task_id, job_id, payload, now, now))
+        return cur.rowcount == 1
+
+
+def get_lucy_event(event_id: str) -> dict | None:
+    conn = connect()
+    try:
+        r = conn.execute("SELECT * FROM lucy_events WHERE event_id = ?", (event_id,)).fetchone()
+    finally:
+        conn.close()
+    return dict(r) if r else None
+
+
+def claim_lucy_event(event_id: str, by: str) -> tuple[bool, dict | None]:
+    """First claim wins. Return (True, row), or (False, row with claimed_by and claimed_at), or (False, None)."""
+    with immediate() as conn:
+        cur = conn.execute("UPDATE lucy_events SET claimed_by = ?, claimed_at = ? WHERE event_id = ?"
+                           " AND claimed_by IS NULL", (by, _now(), event_id))
+        r = conn.execute("SELECT * FROM lucy_events WHERE event_id = ?", (event_id,)).fetchone()
+        return cur.rowcount == 1, (dict(r) if r else None)
+
+
+def due_lucy_events(cutoff: str, max_resends: int) -> list[dict]:
+    """Unclaimed events whose last send is older than cutoff and that may still be sent again."""
+    conn = connect()
+    try:
+        rows = conn.execute(
+            "SELECT * FROM lucy_events WHERE claimed_by IS NULL AND stopped = 0 AND send_count < ?"
+            " AND last_sent_at <= ? ORDER BY created_at", (1 + max_resends, cutoff)).fetchall()
+    finally:
+        conn.close()
+    return [dict(r) for r in rows]
+
+
+def mark_lucy_resend(event_id: str, cutoff: str, max_resends: int, now: str | None = None) -> int:
+    """Count one more send. Return the new send_count, or 0 when it is not due (claimed, used up, too soon)."""
+    with immediate() as conn:
+        cur = conn.execute(
+            "UPDATE lucy_events SET send_count = send_count + 1, last_sent_at = ? WHERE event_id = ?"
+            " AND claimed_by IS NULL AND stopped = 0 AND send_count < ? AND last_sent_at <= ?",
+            (now or _now(), event_id, 1 + max_resends, cutoff))
+        if cur.rowcount != 1:
+            return 0
+        return conn.execute("SELECT send_count FROM lucy_events WHERE event_id = ?", (event_id,)).fetchone()[0]
+
+
+def stop_lucy_event(event_id: str) -> None:
+    with immediate() as conn:
+        conn.execute("UPDATE lucy_events SET stopped = 1 WHERE event_id = ?", (event_id,))
 
 
 def job_questions(task_id: str, job_id: str | None) -> list[dict]:

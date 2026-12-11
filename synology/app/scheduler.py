@@ -230,6 +230,7 @@ def tick() -> None:
         question_route.fallback_pass()
         question_route.owner_fallback_pass()
         poll_once()
+        lucy_webhook.resend_pass()  # an event Lucy did not claim: same event_id again (never raises)
         try:
             automerge.process_all()
         except Exception as e:  # noqa: BLE001 - the pipeline must not stop the tick

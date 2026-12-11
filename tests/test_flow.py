@@ -77,7 +77,7 @@ def test_webhook_done_with_pr_posts_once(client, env, hook, wh, on, monkeypatch)
     assert b["task_id"] == tid and b["lane"] == "personal" and b["job_id"] == "job-1" and b["title"] == "Fix it"
     assert b["questions"] == [] and b["summary"] == "Done. Opened PR."
     assert set(b) == {"event", "task_id", "title", "lane", "job_id", "status", "pr_url", "summary", "questions",
-                    "event_type", "rules_failed", "detail"}
+                    "event_type", "rules_failed", "detail", "event_id"}
     # a second apply for the same job id sends nothing
     task = db.get_task(tid)
     scheduler.apply_job({**task, "job_id": "job-1"}, hook.jobs["job-1"][1], scheduler.load_settings())
