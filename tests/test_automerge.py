@@ -265,6 +265,46 @@ def test_repo_lock_blocks_same_repo_only(client, env, hook, monkeypatch, fake): 
     assert row(env, other)["status"] == "running"
 
 
+A, B, C, D = "menkinds/a", "menkinds/b", "menkinds/c", "menkinds/d"
+
+
+@pytest.mark.parametrize("mine,theirs,blocked", [
+    ((A, None), (A, None), True),
+    ((A, None), (B, None), False),
+    ((A, [B]), (B, None), True),
+    ((B, None), (A, [B]), True),
+    ((A, [B]), (C, [D]), False),
+])
+def test_repo_wait_uses_full_repo_set(env, mine, theirs, blocked):  # noqa: F811
+    run = db.create_task("personal", "run", triage="now", repo=theirs[0], extra_repos=theirs[1])
+    with db.immediate() as conn:
+        conn.execute("UPDATE tasks SET status='running' WHERE id=?", (run["id"],))
+    me = db.create_task("personal", "me", triage="now", repo=mine[0], extra_repos=mine[1])
+    wait = automerge.repo_wait(db.get_task(me["id"]))
+    assert bool(wait) is blocked
+    if blocked:
+        assert wait["task_id"] == run["id"] and "같은 저장소(menkinds/" in wait["reason"]
+
+
+@pytest.mark.parametrize("mine,theirs,blocked", [
+    ((A, None), (A, None), True),
+    ((B, None), (A, [B]), True),
+    ((A, [B]), (B, None), True),
+    ((A, [B]), (C, [D]), False),
+])
+def test_repo_wait_checks_open_pr_stage_by_repo_set(env, mine, theirs, blocked):  # noqa: F811
+    other = db.create_task("personal", "pr", triage="now", repo=theirs[0], extra_repos=theirs[1])
+    with db.immediate() as conn:
+        conn.execute("UPDATE tasks SET status='done', job_id='jz' WHERE id=?", (other["id"],))
+    automerge._open_row(db.get_task(other["id"]), "jz", "x")
+    automerge._upd(other["id"], stage="ci_wait")
+    me = db.create_task("personal", "me", triage="now", repo=mine[0], extra_repos=mine[1])
+    wait = automerge.repo_wait(db.get_task(me["id"]))
+    assert bool(wait) is blocked
+    if blocked:
+        assert wait["stage"] == "ci_wait"
+
+
 def test_review_pr_blocks_until_closed(client, env, fake):  # noqa: F811
     t, _ = task_with_pr(client)
     automerge._open_row(t, "j1", "x")  # stage review, pr open
