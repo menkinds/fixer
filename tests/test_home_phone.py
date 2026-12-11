@@ -108,7 +108,8 @@ def test_phone_svg_has_nothing_outside_400_and_taps_are_big(client, env, monkeyp
             x, w = float(e.get("x")), float(e.get("width"))
             assert -0.5 <= x and x + w <= W + 0.5, e.attrib
             if e.get("class") == "hit":
-                assert w >= 54 and float(e.get("height")) >= 44, e.attrib  # 393 px phone: scale .94
+                # 393 px phone: scale .94. App chips are wide and low (two columns), so 32 high is enough there.
+                assert w >= 54 and float(e.get("height")) >= (32 if w >= 120 else 44), e.attrib
         elif t == "circle":
             assert float(e.get("cx")) - float(e.get("r")) >= -0.5 and float(e.get("cx")) + float(e.get("r")) <= W + 0.5
         elif t == "text" and e.get("class", "").startswith("nlabel") and "transform" not in e.attrib:
@@ -144,3 +145,16 @@ def test_question_route_edges_exist(client, env):
     html = client.get("/").text
     for e in ("edge-review", "edge-you-lucy"):  # Hermes -> Lucy and Lucy -> YongJin
         assert html.count(f'data-edge="{e}"') == 2
+
+
+def test_phone_app_chips_show_whole_names(client, env, monkeypatch):
+    monkeypatch.setenv("FIXER_REPOS", "menkinds/garmin-connect,menkinds/area-checker,menkinds/freellmapi")
+    svg = phone_svg(client.get("/").text)
+    for name in ("garmin-connect", "area-checker", "freellmapi"):
+        assert f">{name}<" in svg
+
+
+def test_latin_names_are_not_split_mid_word():
+    from app import flowsvg
+    assert flowsvg._wrap("claudia", 4) == ["claudia"] and flowsvg._wrap("Valerie", 4) == ["Valerie"]
+    assert len(flowsvg._wrap("averyverylongname", 4)) == 1 and flowsvg._wrap("averyverylongname", 4)[0].endswith("…")
