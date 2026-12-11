@@ -6,6 +6,7 @@
 <p class="muted">작업이 PR을 열면 FIXER가 CI를 기다리고, 규칙을 모두 통과하면 squash 병합·배포·main CI 확인까지 합니다. 예외일 때만 루시를 깨웁니다.
 저장하지 않은 저장소는 기본값입니다(menkinds/fixer, menkinds/parts만 켜짐).
 CI는 기본이 자동입니다: 그 저장소 PR에서 GitHub Actions가 돈 적이 있으면 '있음'으로 봅니다(1시간마다 다시 확인).</p>
+<p class="muted"><a href="/agents">{{ icon('plug') }} 연결된 에이전트 (소유자)</a></p>
 {% if not github_on %}<p class="err">{{ icon('triangle-alert') }} FIXER_GITHUB_TOKEN이 비어 있어 자동 병합이 꺼져 있습니다.</p>{% endif %}
 {% if not runner_on %}<p class="muted">{{ icon('triangle-alert') }} FIXER_NAS_RUNNER_URL/TOKEN이 비어 있어 배포 단계는 건너뜁니다.</p>{% endif %}
 {% for p in rows %}

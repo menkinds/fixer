@@ -400,14 +400,14 @@ def _list_tasks(args: dict, lanes: tuple[str, ...]):
     return {"tasks": out, "total": total, "next_cursor": str(nxt) if nxt < total else None}
 
 
-def _hermes_call(name: str, args: dict, lanes: tuple[str, ...]):
+def _hermes_call(name: str, args: dict, lanes: tuple[str, ...], actor: str = "hermes"):
     """The Hermes role. Allow-list is checked in call_tool. Lanes come from the token (personal only)."""
     if name == "create_task":
         if args.get("triage") not in (None, "", "now"):
             raise ToolFail(403, "hermes may create tasks only with triage now")
         if args.get("priority") not in (None, "", "normal"):
             raise ToolFail(403, "hermes cannot set priority")  # owner decides; Hermes keeps its current rights
-        task = _run(name, {**args, "triage": "now"}, lanes, "hermes", "hermes")
+        task = _run(name, {**args, "triage": "now"}, lanes, actor, "hermes")
         return task  # _run wrote the 문서함 entry with actor hermes
     if name == "list_questions":
         if args.get("to", "lucy") != "lucy":
@@ -421,12 +421,12 @@ def _hermes_call(name: str, args: dict, lanes: tuple[str, ...]):
         q = db.get_question(args["id"]) if isinstance(args.get("id"), str) else None
         if q is not None and q["route_to"] == "lucy":
             raise ToolFail(409, "question is already with Lucy")
-        out = _answer_question({**args, "answer": HERMES_ANSWER_TAG + args["answer"].strip()}, lanes, "hermes")
-        events.record("answer_question", "ok", actor="hermes", task_id=out["question"]["task_id"],
+        out = _answer_question({**args, "answer": HERMES_ANSWER_TAG + args["answer"].strip()}, lanes, actor)
+        events.record("answer_question", "ok", actor=actor, task_id=out["question"]["task_id"],
                       note=f"close: {args['answer'].strip()[:150]}")
         return out
     if name == "report_event":
-        return _report_event(args, lanes, actor="hermes", kinds=HERMES_EVENT_KINDS)
+        return _report_event(args, lanes, actor=actor, kinds=HERMES_EVENT_KINDS)
     if name == "escalate_to_lucy":
         if not isinstance(args.get("id"), str):
             raise ToolFail(400, "id is required")
@@ -440,19 +440,21 @@ def _hermes_call(name: str, args: dict, lanes: tuple[str, ...]):
             moved = question_route.escalate(args["id"], " ".join((args.get("note") or "").split())[:500] or None)
         except db.TaskError as e:
             raise ToolFail(e.code, e.message)
-        events.record("other", "info", actor="hermes", task_id=moved["task_id"], repo=moved["repo"],
+        events.record("other", "info", actor=actor, task_id=moved["task_id"], repo=moved["repo"],
                       note=f"루시에게 올림: {moved['text']}"[:200], notify=False)
         return moved
-    return _run(name, args, lanes, "hermes", "hermes")  # read tools, claim_event, append_note
+    return _run(name, args, lanes, actor, "hermes")  # read tools, claim_event, append_note
 
 
-def call_tool(name: str, args: dict, lanes: tuple[str, ...], role: str | None = None):
-    """Run one tool for the agent found from the token (role). 403 when the agent may not call it."""
+def call_tool(name: str, args: dict, lanes: tuple[str, ...], role: str | None = None, actor: str | None = None):
+    """Run one tool for the agent found from the token. role = tool list, actor = name from the token.
+    403 when the role may not call the tool."""
     if not agents.allowed(role, name):
         raise ToolFail(403, f"agent {role} is not allowed to call tool {name}")
+    actor = actor or role or _actor(lanes)
     if role == "hermes":
-        return _hermes_call(name, args, lanes)
-    return _run(name, args, lanes, role or _actor(lanes), role)
+        return _hermes_call(name, args, lanes, actor)
+    return _run(name, args, lanes, actor, role)
 
 
 def _run(name: str, args: dict, lanes: tuple[str, ...], actor: str, role: str | None):
@@ -631,7 +633,8 @@ def _err(rid, code: int, message: str) -> dict:
     return {"jsonrpc": "2.0", "id": rid, "error": {"code": code, "message": message}}
 
 
-def handle(msg, lanes: tuple[str, ...], scope: str = "write", role: str | None = None) -> dict | None:
+def handle(msg, lanes: tuple[str, ...], scope: str = "write", role: str | None = None,
+           actor: str | None = None) -> dict | None:
     """Handle one JSON-RPC message. Return None for a notification."""
     if not isinstance(msg, dict) or msg.get("jsonrpc") != "2.0" or not isinstance(msg.get("method"), str):
         return _err(msg.get("id") if isinstance(msg, dict) else None, -32600, "invalid request")
@@ -658,7 +661,7 @@ def handle(msg, lanes: tuple[str, ...], scope: str = "write", role: str | None =
         try:
             if scope == "read" and name not in oauth.READ_TOOLS:
                 raise ToolFail(403, "token scope is read only")
-            data = call_tool(name, args, lanes, role)
+            data = call_tool(name, args, lanes, role, actor)
             if name == "get_attachment":
                 return _ok(rid, {"content": data, "isError": False})
             text, is_error = json.dumps(data, ensure_ascii=False), False
@@ -678,16 +681,16 @@ def _version() -> str:
 
 
 @router.post("/mcp")
-async def mcp_post(request: Request, caller: tuple[tuple[str, ...], str, str | None] = Depends(mcp_caller)):
-    lanes, scope, role = caller
+async def mcp_post(request: Request, caller: tuple[tuple[str, ...], str, str | None, str] = Depends(mcp_caller)):
+    lanes, scope, role, actor = caller
     try:
         body = await request.json()
     except ValueError:
         return JSONResponse(_err(None, -32700, "parse error"), status_code=400)
     if isinstance(body, list):
-        out = [r for r in (handle(m, lanes, scope, role) for m in body) if r is not None]
+        out = [r for r in (handle(m, lanes, scope, role, actor) for m in body) if r is not None]
         return JSONResponse(out) if out else Response(status_code=202)
-    out = handle(body, lanes, scope, role)
+    out = handle(body, lanes, scope, role, actor)
     return JSONResponse(out) if out is not None else Response(status_code=202)
 
 

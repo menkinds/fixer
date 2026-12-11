@@ -10,6 +10,7 @@ import hmac
 import html
 import json
 import os
+import re
 import secrets
 import threading
 import time
@@ -20,7 +21,7 @@ from urllib.parse import urlencode, urlsplit
 from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse, JSONResponse
 
-from . import db
+from . import agents, db
 from .icons import icon
 from .logging_setup import get_logger
 
@@ -29,7 +30,9 @@ router = APIRouter()
 
 SCOPES = ("read", "write")
 READ_TOOLS = ("list_tasks", "get_task", "list_questions", "get_attachment")
-TOKEN_DAYS = 90
+ACCESS_HOURS = 24
+REFRESH_DAYS = 90
+AGENT_NAME_RE = re.compile(r"^[a-z][a-z0-9_-]{1,29}$")
 REQUEST_MINUTES = 10
 CODE_MINUTES = 10
 DEFAULT_HOSTS = ("claude.ai", "claude.com", "cursor.com", "www.cursor.com", "grok.com")
@@ -208,7 +211,8 @@ def authorization_server(request: Request):
         "token_endpoint": f"{base}/oauth/token",
         "registration_endpoint": f"{base}/oauth/register",
         "response_types_supported": ["code"],
-        "grant_types_supported": ["authorization_code"],
+        "revocation_endpoint": f"{base}/oauth/revoke",
+        "grant_types_supported": ["authorization_code", "refresh_token"],
         "code_challenge_methods_supported": ["S256"],
         "token_endpoint_auth_methods_supported": ["none"],
         "scopes_supported": list(SCOPES),
@@ -240,7 +244,7 @@ async def register(request: Request):
     log.info("client registered")
     return _json({
         "client_id": client_id, "client_name": name, "redirect_uris": uris,
-        "grant_types": ["authorization_code"], "response_types": ["code"],
+        "grant_types": ["authorization_code", "refresh_token"], "response_types": ["code"],
         "token_endpoint_auth_method": "none",
     }, 201)
 
@@ -258,30 +262,61 @@ def _client(client_id) -> dict | None:
 
 # ---- consent --------------------------------------------------------------
 
-def _email_gate(request: Request) -> HTMLResponse | None:
-    """Return a 403 page when the caller is not a signed-in, allowed user. Never use the email elsewhere."""
+def owner_emails() -> list[str]:
+    return [x.strip().lower() for x in os.environ.get("FIXER_OAUTH_ALLOWED_EMAILS", "").split(",") if x.strip()]
+
+
+def owner_gate(request: Request) -> HTMLResponse | None:
+    """Return a 403 page unless the caller is the FIXER owner: signed in through Access AND listed in
+    FIXER_OAUTH_ALLOWED_EMAILS. An empty list approves nobody. Never use the email elsewhere."""
     email = request.headers.get(EMAIL_HEADER, "").strip().lower()
     if not email:
         return _message_page("먼저 로그인하세요", "Google 로그인(Cloudflare Access) 후에 다시 열어 주세요.", 403)
-    allowed = [x.strip().lower() for x in os.environ.get("FIXER_OAUTH_ALLOWED_EMAILS", "").split(",") if x.strip()]
-    if allowed and email not in allowed:
-        return _message_page("허용되지 않은 계정", "이 계정은 FIXER에 연결할 수 없습니다.", 403)
+    owners = owner_emails()
+    if not owners:
+        return _message_page("소유자 설정 필요", "FIXER_OAUTH_ALLOWED_EMAILS에 소유자 이메일이 없어 아무도 승인할 수 없습니다.", 403)
+    if email not in owners:
+        return _message_page("소유자만 가능", "이 계정은 FIXER 에이전트를 승인할 수 없습니다.", 403)
     return None
 
 
+def same_origin(request: Request) -> bool:
+    """A form POST from another site is refused. A missing Origin header (old clients) is allowed."""
+    origin = request.headers.get("origin")
+    if not origin:
+        return True
+    host = request.headers.get("host", "")
+    return urlsplit(origin).netloc == host or origin.rstrip("/") == base_url(request)
+
+
 def _consent_page(request_id: str, client_name: str) -> HTMLResponse:
+    role_opts = "".join(
+        f'<option value="{html.escape(a.name, quote=True)}"{" selected" if a.name == "hermes" else ""}>'
+        f"{html.escape(a.name)} · {'모든 도구' if a.tools is None else str(len(a.tools)) + '개 도구'}</option>"
+        for a in agents.AGENTS)
+    name_opts = "".join(f'<option value="{html.escape(a.name, quote=True)}">' for a in agents.AGENTS)
     return _page(
         f'<main class="gate"><p class="brand">FIXER</p>'
         f'<h1>{icon("plug")} 연결 요청</h1>'
         f'<p class="muted">{html.escape(client_name)} 앱이 FIXER에 연결하려고 합니다. '
-        "이 연결은 소유자 lane(personal, company) 전체를 쓸 수 있습니다.</p>"
-        '<p class="flash">소유자만 연결할 수 있습니다.</p>'
+        "아래에서 이 에이전트의 이름, 역할, 쓸 수 있는 lane을 정하세요.</p>"
+        '<p class="flash">소유자만 승인할 수 있습니다.</p>'
         '<form class="stack" method="post" action="/oauth/authorize">'
         f'<input type="hidden" name="request_id" value="{html.escape(request_id, quote=True)}">'
+        '<label for="agent">에이전트 이름 (소문자·숫자·-_, 2~30자)</label>'
+        '<input id="agent" name="agent" list="agent-names" required maxlength="30" autocomplete="off" '
+        'placeholder="lucy, muse, hermes 또는 새 이름">'
+        f'<datalist id="agent-names">{name_opts}</datalist>'
+        '<label for="role">역할 (쓸 수 있는 도구)</label>'
+        f'<select id="role" name="role">{role_opts}</select>'
+        '<p class="muted">lucy·muse·hermes처럼 이미 있는 이름은 같은 이름의 역할만 고를 수 있습니다.</p>'
+        '<span>lane</span>'
+        '<label class="check"><input type="checkbox" name="lane" value="personal" checked> personal</label>'
+        '<label class="check"><input type="checkbox" name="lane" value="company"> company (직접 체크해야 열림)</label>'
         '<label for="scope">권한</label>'
         '<select id="scope" name="scope">'
-        '<option value="write" selected>쓰기: 모든 도구</option>'
-        '<option value="read">읽기 전용: list_tasks, get_task</option>'
+        '<option value="write" selected>쓰기: 역할이 허용한 모든 도구</option>'
+        '<option value="read">읽기 전용: list_tasks, get_task, list_questions, get_attachment</option>'
         "</select>"
         '<div class="inline">'
         '<button class="primary" type="submit" name="decision" value="allow">연결 허용</button>'
@@ -289,10 +324,29 @@ def _consent_page(request_id: str, client_name: str) -> HTMLResponse:
         "</div></form></main>")
 
 
+def parse_grant(form) -> tuple[str, str, tuple[str, ...]] | str:
+    """Return (agent, role, lanes) from the consent form, or an error text."""
+    name = form.get("agent")
+    name = name.strip().lower() if isinstance(name, str) else ""
+    role = form.get("role")
+    if not AGENT_NAME_RE.match(name):
+        return "에이전트 이름은 소문자로 시작하는 2~30자(소문자·숫자·-_)여야 합니다."
+    if name in agents.RESERVED:
+        return "이 이름은 FIXER가 이미 쓰고 있습니다."
+    if role not in agents.BY_NAME:
+        return "역할을 목록에서 고르세요."
+    if name in agents.BY_NAME and role != name:
+        return f"{name} 이름은 {name} 역할로만 연결할 수 있습니다."
+    picked = set(form.getlist("lane")) if hasattr(form, "getlist") else set()
+    if not picked or not picked <= set(db.LANES):
+        return "lane을 하나 이상 고르세요."
+    return name, role, tuple(l for l in db.LANES if l in picked)
+
+
 @router.get("/oauth/authorize")
 def authorize_get(request: Request):
     q = request.query_params
-    if (blocked := _email_gate(request)) is not None:
+    if (blocked := owner_gate(request)) is not None:
         return blocked
     client = _client(q.get("client_id"))
     redirect_uri = q.get("redirect_uri", "")
@@ -315,12 +369,21 @@ def authorize_get(request: Request):
 
 @router.post("/oauth/authorize")
 async def authorize_post(request: Request):
-    if (blocked := _email_gate(request)) is not None:
+    if (blocked := owner_gate(request)) is not None:
         return blocked
+    if not same_origin(request):
+        return _message_page("잘못된 요청", "다른 사이트에서 보낸 요청입니다.", 403)
     form = await request.form()
     request_id, decision, scope = form.get("request_id"), form.get("decision"), form.get("scope")
     if not isinstance(request_id, str) or decision not in ("allow", "deny") or scope not in SCOPES:
         return _message_page("잘못된 요청", "요청을 다시 시작하세요.", 400)
+    grant = parse_grant(form) if decision == "allow" else None
+    if isinstance(grant, str):  # a bad choice: keep the request so the owner can fix it
+        with db.connect() as conn:
+            r = conn.execute("SELECT * FROM oauth_requests WHERE id = ?", (request_id,)).fetchone()
+        if r is None or _expired(r["expires_at"]):
+            return _message_page("요청이 만료됨", "처음부터 다시 연결하세요.", 400)
+        return _message_page("선택을 확인하세요", grant + " 뒤로 가서 다시 고르세요.", 400)
     with db.immediate() as conn:
         r = conn.execute("SELECT * FROM oauth_requests WHERE id = ?", (request_id,)).fetchone()
         if r is not None:
@@ -328,17 +391,19 @@ async def authorize_post(request: Request):
     if r is None or _expired(r["expires_at"]):
         return _message_page("요청이 만료됨", "처음부터 다시 연결하세요.", 400)
     state = {"state": r["state"]} if r["state"] else {}
-    if decision == "deny":
+    if grant is None:
         return _result_page("연결을 거절했습니다", "토큰은 발급되지 않았습니다.",
                             _with_query(r["redirect_uri"], {"error": "access_denied", **state}))
+    agent, role, lanes = grant
     code = secrets.token_urlsafe(32)
     with db.connect() as conn:
         conn.execute("DELETE FROM oauth_codes WHERE expires_at <= ?", (_iso(_now()),))
         conn.execute(
-            "INSERT INTO oauth_codes (code_hash, client_id, redirect_uri, code_challenge, scope, expires_at)"
-            " VALUES (?, ?, ?, ?, ?, ?)",
+            "INSERT INTO oauth_codes (code_hash, client_id, redirect_uri, code_challenge, scope, expires_at,"
+            " agent, role, lanes) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (sha256(code), r["client_id"], r["redirect_uri"], r["code_challenge"], scope,
-             _iso(_now() + timedelta(minutes=CODE_MINUTES))))
+             _iso(_now() + timedelta(minutes=CODE_MINUTES)), agent, role, ",".join(lanes)))
+    log.info("consent approved")
     return _result_page("연결을 허용했습니다", "아래 링크로 앱에 돌아가세요.",
                         _with_query(r["redirect_uri"], {"code": code, **state}))
 
@@ -351,6 +416,15 @@ def _pkce_ok(verifier: str, challenge: str) -> bool:
     return hmac.compare_digest(expected.encode(), challenge.encode())
 
 
+def _new_pair() -> tuple[str, str]:
+    return "fxo_" + secrets.token_urlsafe(32), "fxr_" + secrets.token_urlsafe(32)
+
+
+def _token_body(access: str, refresh: str, scope: str) -> JSONResponse:
+    return _json({"access_token": access, "token_type": "Bearer", "expires_in": ACCESS_HOURS * 3600,
+                  "refresh_token": refresh, "scope": scope})
+
+
 @router.post("/oauth/token")
 async def token(request: Request):
     if not TOKEN_LIMIT.allow(client_ip(request)):
@@ -359,10 +433,13 @@ async def token(request: Request):
         form = await request.form()
     except Exception:
         return _oauth_error("invalid_grant")
+    grant_type = form.get("grant_type")
+    if grant_type == "refresh_token":
+        return _refresh(form)
     f = {k: form.get(k) for k in ("grant_type", "code", "code_verifier", "client_id", "redirect_uri")}
-    if f["grant_type"] != "authorization_code" or not all(isinstance(v, str) and v for v in f.values()):
+    if grant_type != "authorization_code" or not all(isinstance(v, str) and v for v in f.values()):
         return _oauth_error("invalid_grant")
-    raw = "fxo_" + secrets.token_urlsafe(32)
+    access, refresh = _new_pair()
     with db.immediate() as conn:
         r = conn.execute("SELECT * FROM oauth_codes WHERE code_hash = ?", (sha256(f["code"]),)).fetchone()
         if r is None or r["used_at"]:
@@ -374,18 +451,60 @@ async def token(request: Request):
         client = conn.execute("SELECT client_name FROM oauth_clients WHERE client_id = ?", (r["client_id"],)).fetchone()
         now = _now()
         conn.execute(
-            "INSERT INTO oauth_tokens (token_hash, client_id, client_name, scope, created_at, expires_at)"
-            " VALUES (?, ?, ?, ?, ?, ?)",
-            (sha256(raw), r["client_id"], client["client_name"] if client else "client", r["scope"], _iso(now),
-             _iso(now + timedelta(days=TOKEN_DAYS))))
+            "INSERT INTO oauth_tokens (token_hash, client_id, client_name, scope, created_at, expires_at,"
+            " agent, role, lanes, refresh_hash, refresh_expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (sha256(access), r["client_id"], client["client_name"] if client else "client", r["scope"], _iso(now),
+             _iso(now + timedelta(hours=ACCESS_HOURS)), r["agent"], r["role"], r["lanes"],
+             sha256(refresh), _iso(now + timedelta(days=REFRESH_DAYS))))
     log.info("token issued")
-    return _json({"access_token": raw, "token_type": "Bearer", "expires_in": TOKEN_DAYS * 86400, "scope": r["scope"]})
+    return _token_body(access, refresh, r["scope"])
+
+
+def _refresh(form) -> JSONResponse:
+    """Swap a refresh token for a new pair. The old refresh token stops working (rotation)."""
+    raw, client_id = form.get("refresh_token"), form.get("client_id")
+    if not isinstance(raw, str) or not raw.startswith("fxr_") or not isinstance(client_id, str):
+        return _oauth_error("invalid_grant")
+    access, refresh = _new_pair()
+    with db.immediate() as conn:
+        r = conn.execute("SELECT * FROM oauth_tokens WHERE refresh_hash = ?", (sha256(raw),)).fetchone()
+        if (r is None or r["client_id"] != client_id or r["revoked_at"] or not r["refresh_expires_at"]
+                or _expired(r["refresh_expires_at"])):
+            return _oauth_error("invalid_grant")
+        now = _now()
+        conn.execute(
+            "UPDATE oauth_tokens SET token_hash = ?, expires_at = ?, refresh_hash = ?, refresh_expires_at = ? WHERE id = ?",
+            (sha256(access), _iso(now + timedelta(hours=ACCESS_HOURS)), sha256(refresh),
+             _iso(now + timedelta(days=REFRESH_DAYS)), r["id"]))
+    log.info("token refreshed")
+    return _token_body(access, refresh, r["scope"])
+
+
+@router.post("/oauth/revoke")
+async def revoke(request: Request):
+    """RFC 7009. The client sends an access or refresh token it holds. The answer is 200 either way."""
+    if not TOKEN_LIMIT.allow(client_ip(request)):
+        return _oauth_error("too_many_requests", "try again later", 429)
+    try:
+        form = await request.form()
+    except Exception:
+        return _json({})
+    raw = form.get("token")
+    if isinstance(raw, str) and raw:
+        digest = sha256(raw)
+        with db.connect() as conn:
+            conn.execute("UPDATE oauth_tokens SET revoked_at = ? WHERE revoked_at IS NULL AND"
+                         " (token_hash = ? OR refresh_hash = ?)", (_iso(_now()), digest, digest))
+        log.info("revoke requested")
+    return _json({})
 
 
 # ---- bearer check (used by auth.py) ----------------------------------------
 
-def lookup_token(raw: str) -> str | None:
-    """Return the scope of a valid OAuth access token, else None. Touch last_used_at."""
+def lookup_token(raw: str) -> dict | None:
+    """Return {id, scope, agent, role, lanes} of a valid OAuth access token, else None. Touch last_used_at.
+
+    A token made before agents were added has no role: it keeps its old rights (Lucy, both lanes)."""
     if not raw.startswith("fxo_"):
         return None
     digest = sha256(raw)
@@ -398,7 +517,9 @@ def lookup_token(raw: str) -> str | None:
             return None
         conn.execute("UPDATE oauth_tokens SET last_used_at = ? WHERE id = ?", (_iso(_now()), r["id"]))
         conn.commit()
-        return r["scope"]
+        role = r["role"] if r["role"] in agents.BY_NAME else "lucy"
+        lanes = tuple(l for l in db.LANES if l in (r["lanes"] or "").split(",")) or db.LANES
+        return {"id": r["id"], "scope": r["scope"], "agent": r["agent"] or "lucy", "role": role, "lanes": lanes}
     finally:
         conn.close()
 
@@ -407,10 +528,41 @@ def list_tokens() -> list[dict]:
     conn = db.connect()
     try:
         rows = conn.execute(
-            "SELECT id, client_name, scope, created_at, last_used_at, revoked_at FROM oauth_tokens ORDER BY id").fetchall()
+            "SELECT id, client_name, agent, role, lanes, scope, created_at, last_used_at, revoked_at"
+            " FROM oauth_tokens ORDER BY id").fetchall()
     finally:
         conn.close()
     return [dict(r) for r in rows]
+
+
+_LIVE = "revoked_at IS NULL AND MAX(expires_at, COALESCE(refresh_expires_at, '')) > ?"
+
+
+def count_connections() -> int:
+    conn = db.connect()
+    try:
+        return conn.execute(f"SELECT COUNT(*) FROM oauth_tokens WHERE {_LIVE}", (_iso(_now()),)).fetchone()[0]
+    finally:
+        conn.close()
+
+
+def list_connections(offset: int, limit: int) -> list[dict]:
+    """Connected agents (not revoked, not expired), newest first. Never returns a token or a hash."""
+    conn = db.connect()
+    try:
+        rows = conn.execute(
+            "SELECT id, client_name, agent, role, lanes, scope, created_at, last_used_at FROM oauth_tokens"
+            f" WHERE {_LIVE} ORDER BY id DESC LIMIT ? OFFSET ?", (_iso(_now()), limit, offset)).fetchall()
+    finally:
+        conn.close()
+    out = []
+    for r in rows:
+        d = dict(r)
+        d["agent"] = d["agent"] or "lucy"
+        d["role"] = d["role"] if d["role"] in agents.BY_NAME else "lucy"
+        d["lanes"] = [l for l in db.LANES if l in (d["lanes"] or "").split(",")] or list(db.LANES)
+        out.append(d)
+    return out
 
 
 def revoke_token(token_id: int) -> bool:
