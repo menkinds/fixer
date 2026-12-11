@@ -31,6 +31,8 @@ _PRIORITY = {"type": "string", "enum": ["", *db.PRIORITIES],
              "description": "Send order: top (최우선) first, then normal (보통, default), then low (낮음). Does not change triage."}
 _TASK_FIELDS = {"title": _S, "body": _S, "triage": _TRIAGE, "priority": _PRIORITY, "repo": _S, "prompt": _S,
                 "timeout_min": {"type": ["integer", "string"]}, "base": _S,
+                "fix_pr": {"type": ["integer", "string"],
+                           "description": "PR number or URL this task fixes. If it is the open PR that blocks the repo, the task does not wait for it."},
                 "extra_repos": {"type": "array", "items": _S, "maxItems": 4,
                                 "description": "Other repositories changed in the same job as repo (one branch name, one PR each). Not auto-merged."}}
 
@@ -458,7 +460,7 @@ def call_tool(name: str, args: dict, lanes: tuple[str, ...], role: str | None = 
         checked = attachments.validate_many(None, _att_items(args))  # reject before any row exists
         task = db.create_task(lane, args.get("title"), args.get("body"), args.get("triage"),
                               args.get("repo"), args.get("prompt"), args.get("timeout_min"), args.get("base"),
-                              args.get("extra_repos"), args.get("priority"))
+                              args.get("extra_repos"), args.get("priority"), args.get("fix_pr"))
         if checked:
             try:
                 attachments.store(task["id"], checked)

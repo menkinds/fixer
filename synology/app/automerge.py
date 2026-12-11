@@ -280,12 +280,12 @@ def repo_wait(task: dict) -> dict | None:
         stages = ACTIVE + (("review",) if github.enabled() else ())
         found = None
         for r in conn.execute(
-                "SELECT t.id, t.lane, t.title, t.extra_repos, p.repo, p.stage, p.stage_since FROM task_pipeline p"
+                "SELECT t.id, t.lane, t.title, t.extra_repos, p.repo, p.stage, p.stage_since, p.pr_url FROM task_pipeline p"
                 " JOIN tasks t ON t.id = p.task_id WHERE p.task_id != ?"
                 f" AND p.stage IN ({','.join('?' * len(stages))}) AND (p.stage != 'review' OR p.pr_state = 'open')"
                 " AND t.status NOT IN ('closed', 'archived')", (task["id"], *stages)):
             shared = sorted(mine & repo_set(dict(r)))
-            if shared:
+            if shared and not _fixes_pr(task, r["pr_url"]):  # a task that fixes this very PR must not wait for it
                 found = (dict(r), shared[0])
                 break
     finally:
@@ -297,6 +297,38 @@ def repo_wait(task: dict) -> dict | None:
     return {"reason": f"같은 저장소({repo})의 PR이 아직 열려 있어 기다립니다: {r['title'][:60]}",
             "task_id": r["id"], "lane": r["lane"], "title": r["title"], "stage": r["stage"],
             "until": _plus(r["stage_since"], limit * _timeout_seconds()) if limit else None}
+
+
+def _fixes_pr(task: dict, pr_url: str | None) -> bool:
+    """True when task.fix_pr names this PR. A bare number needs a PR URL in one of the task repos."""
+    fix = (task.get("fix_pr") or "").strip()
+    pr = github.parse_pr_url(pr_url)
+    if not fix or not pr:
+        return False
+    target = github.parse_pr_url(fix)
+    if target:
+        return target == pr
+    return fix.isdigit() and int(fix) == pr[1] and pr[0] in repo_set(task)
+
+
+def fix_skip(task: dict) -> dict | None:
+    """The open PR stage this task skips the repo wait for (it fixes that PR), or None. Keys: task_id, lane, title, pr_url."""
+    if not task.get("fix_pr"):
+        return None
+    mine = repo_set(task)
+    stages = ACTIVE + (("review",) if github.enabled() else ())
+    conn = db.connect()
+    try:
+        for r in conn.execute(
+                "SELECT t.id, t.lane, t.title, t.extra_repos, p.repo, p.pr_url FROM task_pipeline p"
+                " JOIN tasks t ON t.id = p.task_id WHERE p.task_id != ?"
+                f" AND p.stage IN ({','.join('?' * len(stages))}) AND (p.stage != 'review' OR p.pr_state = 'open')"
+                " AND t.status NOT IN ('closed', 'archived')", (task["id"], *stages)):
+            if mine & repo_set(dict(r)) and _fixes_pr(task, r["pr_url"]):
+                return {"task_id": r["id"], "lane": r["lane"], "title": r["title"], "pr_url": r["pr_url"]}
+    finally:
+        conn.close()
+    return None
 
 
 def repo_set(task: dict) -> set[str]:

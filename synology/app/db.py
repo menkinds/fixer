@@ -31,7 +31,7 @@ NEW_COLUMNS = (
     ("next_attempt_at", "TEXT"), ("resume_status", "TEXT"),
     ("due", "TEXT"), ("timeout_min", "INTEGER"), ("base", "TEXT"), ("sent_prompt", "TEXT"),
     ("job_branch", "TEXT"), ("job_result", "TEXT"), ("extra_repos", "TEXT"), ("extra_prs", "TEXT"),
-    ("priority", "TEXT"), ("finished_at", "TEXT"),
+    ("priority", "TEXT"), ("finished_at", "TEXT"), ("fix_pr", "TEXT"),
 )
 MAX_EXTRA_REPOS = 4  # the runner takes at most 4 repositories besides the main one
 MAX_SENDS = 3
@@ -360,7 +360,7 @@ def _row(r: sqlite3.Row) -> dict:
     keys = ("id", "lane", "title", "body", "status", "triage", "created_at", "updated_at", "repo", "prompt",
             "job_id", "dispatch_status", "dispatched_at", "dispatch_note", "retry_count", "claimed_by",
             "pr_url", "result_note", "next_attempt_at", "resume_status", "source_key", "due",
-            "timeout_min", "base", "sent_prompt", "job_branch", "job_result", "extra_repos", "finished_at")
+            "timeout_min", "base", "sent_prompt", "job_branch", "job_result", "extra_repos", "finished_at", "fix_pr")
     out = {k: r[k] for k in keys}
     out["priority"] = r["priority"] if r["priority"] in PRIORITY_RANK else "normal"  # NULL = normal
     try:
@@ -453,6 +453,26 @@ def norm_timeout(value) -> int | None:
     return minutes
 
 
+def norm_fix_pr(value) -> str | None:
+    """The PR this task fixes: a number (139, "#139") or a GitHub PR URL. Empty means none."""
+    from . import github
+
+    if value is None or value == "":
+        return None
+    if isinstance(value, int) and not isinstance(value, bool):
+        value = str(value)
+    if not isinstance(value, str):
+        raise TaskError("fix_pr must be a PR number or URL", 400)
+    value = value.strip().lstrip("#")
+    if not value:
+        return None
+    if value.isdigit() and int(value) > 0:
+        return str(int(value))
+    if github.parse_pr_url(value):
+        return value
+    raise TaskError("fix_pr must be a PR number or a GitHub PR URL", 400)
+
+
 def norm_base(value) -> str | None:
     """Base branch name. Empty means: use main."""
     if value is None:
@@ -474,7 +494,7 @@ def _status_after_triage(status: str, triage: str | None) -> str:
 
 
 def create_task(lane: str, title, body=None, triage=None, repo=None, prompt=None, timeout_min=None,
-                base=None, extra_repos=None, priority=None) -> dict:
+                base=None, extra_repos=None, priority=None, fix_pr=None) -> dict:
     if lane not in LANES:
         raise TaskError("lane must be personal or company", 400)
     title, body, triage = norm_title(title), norm_body(body), norm_triage(triage)
@@ -482,15 +502,16 @@ def create_task(lane: str, title, body=None, triage=None, repo=None, prompt=None
     extra_repos = norm_extra_repos(extra_repos, repo)
     timeout_min, base = norm_timeout(timeout_min), norm_base(base)
     priority = norm_priority(priority)
+    fix_pr = norm_fix_pr(fix_pr)
     now = _now()
     task_id = uuid.uuid4().hex
     status = _status_after_triage("new", triage)
     with connect() as conn:
         conn.execute(
             "INSERT INTO tasks (id, lane, title, body, status, triage, created_at, updated_at, repo, prompt,"
-            " timeout_min, base, extra_repos, priority) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            " timeout_min, base, extra_repos, priority, fix_pr) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (task_id, lane, title, body or None, status, triage, now, now, repo, prompt, timeout_min, base,
-             extra_repos, priority),
+             extra_repos, priority, fix_pr),
         )
     return get_task(task_id)  # type: ignore[return-value]
 
@@ -641,6 +662,9 @@ def update_task(task_id: str, fields: dict, actor: str = "owner", append_note: s
         timeout_min = norm_timeout(fields["timeout_min"])
     if "base" in fields:
         base = norm_base(fields["base"])
+    fix_pr = task["fix_pr"]
+    if "fix_pr" in fields:
+        fix_pr = norm_fix_pr(fields["fix_pr"])
     # A changed spec input makes an old sent_prompt stale: drop it so the next send builds a new one.
     stale = (title, body, repo, extra_repos, prompt, base) != (
         task["title"], task["body"], task["repo"], task["extra_repos"], task["prompt"], task["base"])
@@ -648,9 +672,9 @@ def update_task(task_id: str, fields: dict, actor: str = "owner", append_note: s
     with connect() as conn:
         conn.execute(
             "UPDATE tasks SET title = ?, body = ?, triage = ?, status = ?, repo = ?, prompt = ?,"
-            " timeout_min = ?, base = ?, extra_repos = ?, priority = ?, sent_prompt = CASE WHEN ? THEN NULL ELSE sent_prompt END,"
+            " timeout_min = ?, base = ?, extra_repos = ?, priority = ?, fix_pr = ?, sent_prompt = CASE WHEN ? THEN NULL ELSE sent_prompt END,"
             " updated_at = ? WHERE id = ?",
-            (title, body, triage, status, repo, prompt, timeout_min, base, extra_repos, priority, stale, now, task_id),
+            (title, body, triage, status, repo, prompt, timeout_min, base, extra_repos, priority, fix_pr, stale, now, task_id),
         )
         new = {"title": title, "body": body, "prompt": prompt, "repo": repo, "triage": triage,
                "extra_repos": extra_repos, "priority": priority}

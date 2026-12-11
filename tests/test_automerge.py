@@ -636,3 +636,46 @@ def test_open_conflict_follow_up_is_still_sent(client, env, hook, monkeypatch, f
     f = [t for t in db.list_tasks("personal") if t["id"] != tid][0]
     tachikoma.run_pass()
     assert row(env, f["id"])["status"] == "running"
+
+
+def _open_pr_task(env, pr_url):  # noqa: F811
+    other = db.create_task("personal", "blocker", triage="now", repo=A)
+    with db.immediate() as conn:
+        conn.execute("UPDATE tasks SET status='done', job_id='jz', pr_url=? WHERE id=?", (pr_url, other["id"]))
+    automerge._open_row(db.get_task(other["id"]), "jz", "x")
+    automerge._upd(other["id"], stage="ci_wait")
+    return other
+
+
+@pytest.mark.parametrize("fix_pr,waits", [
+    (None, True),                                   # normal task: still waits
+    ("139", False), ("#139", False),                # number of the blocking PR
+    ("https://github.com/menkinds/a/pull/139", False),
+    ("140", True),                                  # other PR: still waits
+    ("https://github.com/menkinds/b/pull/139", True),
+])
+def test_fix_pr_skips_only_the_blocking_pr(env, fix_pr, waits):  # noqa: F811
+    _open_pr_task(env, "https://github.com/menkinds/a/pull/139")
+    me = db.create_task("personal", "fix", triage="now", repo=A, fix_pr=fix_pr)
+    task = db.get_task(me["id"])
+    assert bool(automerge.repo_wait(task)) is waits
+    assert bool(automerge.fix_skip(task)) is (not waits and fix_pr is not None)
+
+
+def test_fix_pr_task_is_dispatched_but_one_job_per_repo(env):  # noqa: F811
+    _open_pr_task(env, "https://github.com/menkinds/a/pull/139")
+    me = db.create_task("personal", "fix", triage="now", repo=A, fix_pr=139)
+    assert automerge.repo_blocker(db.get_task(me["id"])) is None
+    with db.immediate() as conn:
+        conn.execute("UPDATE tasks SET status='running' WHERE id=?", (me["id"],))
+    twin = db.create_task("personal", "fix2", triage="now", repo=A, fix_pr=139)
+    wait = automerge.repo_wait(db.get_task(twin["id"]))
+    assert wait and wait["stage"] == "running"  # only one fix job at a time
+
+
+def test_fix_pr_validation_and_update(env):  # noqa: F811
+    with pytest.raises(db.TaskError):
+        db.create_task("personal", "x", repo=A, fix_pr="abc")
+    t = db.create_task("personal", "x", repo=A)
+    assert db.update_task(t["id"], {"fix_pr": "#7"})["fix_pr"] == "7"
+    assert db.update_task(t["id"], {"fix_pr": ""})["fix_pr"] is None
