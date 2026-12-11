@@ -157,7 +157,9 @@ def test_page_usage_line(client, env, hook, on):
     p = client.get("/personal").text
     assert "19%" in p and "55%" in p and 'data-lucide="gauge"' in p and "KST" in p
     c = client.get("/company").text
-    assert "gauge" not in c and "사용량" not in c
+    assert "회사 사용량 기록 없음" in c and "사용량 5시간" not in c
+    banner = c.split('class="muted usage"')[1].split("</p>")[0]
+    assert "19%" not in banner and "55%" not in banner
     assert "<button" not in p.split("사용량")[1].split("</p>")[0]
 
 
@@ -250,3 +252,17 @@ def test_usage_reset_and_spike_marks(client, env, hook, on):
     assert t.count("data-spike") == 1 and "급증 +50p" in t
     assert 'data-card="lucy"' in t and "60%" in t
     assert "var(--neon-magenta)" in t
+def test_company_tab_usage_banner(client, env):  # noqa: F811
+    r = client.get("/inbox?l=company")
+    assert "회사 사용량 기록 없음" in r.text
+    db.record_agent_usage("motoko", 42, "주간")
+    r = client.get("/inbox?l=company")
+    assert "회사 사용량 42%" in r.text and "기록 없음" not in r.text
+
+
+def test_company_tab_never_shows_personal_usage(client, env):  # noqa: F811
+    usage.record({"five_util": 0.77, "five_reset": None, "seven_util": 0.66, "seven_reset": None}, None)
+    assert "사용량 5시간 77" in client.get("/inbox?l=personal").text
+    r = client.get("/inbox?l=company").text
+    assert "회사 사용량 기록 없음" in r
+    assert "사용량 5시간" not in r and "77%" not in r and "66%" not in r

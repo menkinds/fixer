@@ -1,7 +1,9 @@
 {% extends "base.html" %}
 {% from "_pager.html" import pager with context %}
 {% from "_priority.html" import badge as pri_badge, menu as pri_menu with context %}
-{% block title %}인박스{% endblock %}
+{% block title %}인박스<style>.sumbar{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}.sumbar a,.sumbar span{display:inline-flex;gap:6px;align-items:center;padding:6px 12px;border:1px solid var(--line);border-radius:99px;font-size:.88rem;text-decoration:none;color:var(--text)}.sumbar a:hover,.sumbar a:focus-visible{border-color:var(--brand);color:var(--brand)}.sumbar .zero{color:var(--muted)}</style>
+<script>document.querySelectorAll('[data-open-sec]').forEach(function(a){a.addEventListener('click',function(e){var d=document.getElementById(a.dataset.openSec);if(!d)return;e.preventDefault();d.open=true;var r=matchMedia('(prefers-reduced-motion: reduce)').matches;d.scrollIntoView({behavior:r?'auto':'smooth',block:'start'})})})</script>
+{% endblock %}
 {% block main %}
 <h1>{{ icon('inbox') }} 인박스{% if lane %} · {{ LANE_LABEL[lane] }}{% endif %}</h1>
 <nav class="qtabs" aria-label="개인·회사" data-lane-select>
@@ -9,10 +11,12 @@
 {% for k in ('personal', 'company') %}<a href="{{ inbox_url(k, tab, pri, sort) }}"{% if lane == k %} class="on" aria-current="page"{% endif %}>{{ icon(LANE_ICON[k]) }} {{ LANE_LABEL[k] }}</a>{% endfor %}
 </nav>
 {% if usage %}<p class="muted usage">{{ icon('gauge') }} 사용량 5시간 {{ usage.five_pct }}%{% if usage.five_reset %} (리셋 {{ usage.five_reset }}){% endif %} · 7일 {{ usage.seven_pct }}%{% if usage.seven_reset %} (리셋 {{ usage.seven_reset }}){% endif %}</p>{% endif %}
+{% if company_usage %}<p class="muted usage">{{ icon('gauge') }} {{ company_usage.text }}</p>{% endif %}
 {% if lane %}<a class="btn" href="/{{ lane }}/new">{{ icon('plus') }} 새 작업</a>{% else %}<a class="btn" href="/personal/new">{{ icon('plus') }} 개인 새 작업</a> <a class="btn" href="/company/new">{{ icon('plus') }} 회사 새 작업</a>{% endif %}
 <nav class="tabs" aria-label="분류">{% for key, label in PRIORITY_TABS %}<a href="{{ inbox_url(lane or '', key, pri, sort) }}"{% if key == tab %} class="on" aria-current="page"{% endif %}>{{ label }}</a>{% endfor %}</nav>
 <nav class="tabs" aria-label="우선순위 필터">{% for key, label in [('', '모든 우선순위')] + PRIORITY_CHOICES %}<a href="{{ inbox_url(lane or '', tab, key, sort) }}"{% if key == pri %} class="on" aria-current="page"{% endif %}>{% if key in PRIORITY_ICON %}{{ icon(PRIORITY_ICON[key]) }} {% endif %}{{ label }}</a>{% endfor %}
 <a href="{{ inbox_url(lane or '', tab, pri, '' if sort else 'priority') }}"{% if sort %} class="on" aria-current="true"{% endif %}>우선순위순</a></nav>
+<nav class="sumbar" aria-label="작업함 요약">{% for label, ic, n, target in summary %}{% if target %}<a href="#sec-{{ target }}" data-open-sec="sec-{{ target }}">{{ icon(ic) }} {{ label }} <b>{{ n }}</b></a>{% else %}<span class="zero">{{ icon(ic) }} {{ label }} <b>{{ n }}</b></span>{% endif %}{% endfor %}</nav>
 {% for key, label, ic, items, opened, pg in groups %}{% if items or pg.total or key == 'inbox' %}
 <details class="sec" id="sec-{{ key }}"{% if opened %} open{% endif %}><summary>{{ icon(ic) }} {{ label }} ({{ pg.total }})</summary>
 {% for t in items %}
@@ -29,7 +33,7 @@
   {% if t.status in ('done', 'closed') and (t.finished_at or t.updated_at) %}<span class="muted" data-finished>{{ icon('check') }} {{ (t.finished_at or t.updated_at)|kst }}</span>{% endif %}
   {% if t.triage %}<span class="badge">{{ TRIAGE_LABEL[t.triage] }}</span>{% endif %}
 </a>{{ pri_menu(t, request.url.path ~ ('?' ~ request.url.query if request.url.query else '')) }}</div>
-{% else %}<p class="muted">비어 있음</p>{% endfor %}
+{% else %}<div class="empty-state" role="status">{{ icon(ic) }}<p>{{ label }}에 작업이 없습니다</p></div>{% endfor %}
 {{ pager(pg) }}
 </details>
 {% endif %}{% endfor %}

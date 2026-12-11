@@ -1,12 +1,12 @@
 {% extends "base.html" %}
 {% from "_pager.html" import pager with context %}
 {% block title %}질문함{% endblock %}
+{% macro qempty(reason) %}<div class="empty-state" role="status">{{ icon('archive') }}<p>{{ reason }}</p>{% if not archive_view and to != 'hermes' %}<a href="/questions?to={{ to }}&view=archive">{{ icon('archive') }} 보관함 보기 ({{ archive_count }})</a>{% elif archive_view and to != 'hermes' %}<a href="/questions?to={{ to }}">{{ icon('circle-help') }} 열린 질문 보기</a>{% endif %}</div>{% endmacro %}
 {% block main %}
 <h1>{{ icon('circle-help') }} 질문함</h1>
 <nav class="qtabs" aria-label="질문 종류">
-  <a href="/questions?to=hermes" class="{{ 'on' if to == 'hermes' }}" title="에르메스가 답한 질문 ({{ hermes_count }})" aria-label="에르메스가 답한 질문 ({{ hermes_count }})">{{ icon('bot-message-square') }} {{ hermes_count }}</a>
-  <a href="/questions?to=lucy" class="{{ 'on' if to == 'lucy' }}" title="루시가 답할 질문 ({{ open_count }})" aria-label="루시가 답할 질문 ({{ open_count }})">{{ icon('bot') }} {{ open_count }}</a>
-  <a href="/questions?to=owner" class="{{ 'on' if to == 'owner' }}" title="용용이 답할 질문 ({{ owner_open_count }})" aria-label="용용이 답할 질문 ({{ owner_open_count }})">{{ icon('user-round-check') }} {{ owner_open_count }}</a>
+  {% set ticons = {'hermes': 'bot-message-square', 'lucy': 'bot', 'owner': 'user-round-check'} %}
+  {% for t in tabs %}<a href="{{ t.href }}" class="{{ 'on' if to == t.key }}" data-tip="{{ t.label }}" aria-label="{{ t.label }}"{% if to == t.key %} aria-current="page"{% endif %}>{{ icon(ticons[t.key]) }} <span class="qn">{{ t.count }}</span></a>{% endfor %}
 </nav>
 {% if error %}<p class="err">{{ icon('triangle-alert') }} {{ error }}</p>{% endif %}
 {% if to != 'hermes' %}<p class="qview">{% if archive_view %}<a href="/questions?to={{ to }}">{{ icon('circle-help') }} 열린 질문 보기</a>{% else %}<a href="/questions?to={{ to }}&view=archive">{{ icon('archive') }} 보관함 보기 ({{ archive_count }}) · 답변 완료·거둔 질문</a>{% endif %}</p>{% endif %}
@@ -22,7 +22,7 @@
   <p><span class="badge">{{ icon('bot-message-square') }} 답변 완료</span>{% if q.answered_at %} <span class="muted">{{ q.answered_at|kst }}</span>{% endif %}</p>
   {% if q.answer %}<p class="answer">{{ icon('message-square') }} {{ q.answer }}</p>{% endif %}
 </div>
-{% else %}<p class="muted">에르메스가 답한 질문이 없습니다.</p>{% endfor %}
+{% else %}{{ qempty('답한 질문 없음') }}{% endfor %}
 {% elif to == 'lucy' %}
 {% if not archive_view %}<p class="muted">모든 에이전트가 루시에게 남긴 열린 질문입니다. 답변은 Lucy가 MCP로 합니다. Lucy가 쉬는 동안에는 '내가 대신 답하기'로 직접 답하거나 닫을 수 있습니다. 용진이 정해야 하는 것만 Lucy가 용진에게 넘깁니다.</p>{% endif %}
 {% for q in rows %}
@@ -46,7 +46,7 @@
   </details>
   {% endif %}
 </div>
-{% else %}<p class="muted">{{ '보관된 질문이 없습니다.' if archive_view else '열린 질문이 없습니다.' }}</p>{% endfor %}
+{% else %}{{ qempty('보관된 질문 없음' if archive_view else '열린 질문 없음') }}{% endfor %}
 {% else %}
 {% if not archive_view %}<p class="muted">용용이 답할 질문입니다. Lucy가 혼자 정할 수 없어 남겼습니다(머지 OK, 권한·데이터 삭제, NAS 수동 작업 등). 답을 적으면 보관함으로 가고 Lucy에게 전달됩니다.</p>{% endif %}
 {% for q in rows %}
@@ -69,7 +69,7 @@
   </form>
   {% endif %}
 </div>
-{% else %}<p class="muted">{{ '보관된 질문이 없습니다.' if archive_view else '열린 질문이 없습니다.' }}</p>{% endfor %}
+{% else %}{{ qempty('보관된 질문 없음' if archive_view else '열린 질문 없음') }}{% endfor %}
 {% endif %}
 {{ pager(pg) }}
 {% endblock %}

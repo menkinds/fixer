@@ -45,3 +45,38 @@ def test_trouble_section_below_active(client):
     assert "T-ESC" not in sec("finished") and "T-FAIL" not in sec("finished")
     assert "T-DONE" in sec("finished")
     assert html.index('id="sec-active"') < html.index('id="sec-trouble"') < html.index('id="sec-finished"')
+
+
+def _set(t, st):
+    conn = db.connect()
+    with conn:
+        conn.execute("UPDATE tasks SET status = ? WHERE id = ?", (st, t["id"]))
+
+
+def test_first_nonempty_work_section_open_and_summary(client):
+    r = db.create_task("personal", "S-RUN", "", "", None, "", "", "")
+    h = db.create_task("personal", "S-HELD", "", "", None, "", "", "")
+    d = db.create_task("personal", "S-DONE", "", "", None, "", "", "")
+    _set(r, "running"); _set(h, "held"); _set(d, "done")
+    html = client.get("/inbox").text
+    assert re.search(r'<details class="sec" id="sec-active" open>', html)
+    assert not re.search(r'id="sec-(held|finished)" open', html)
+    assert re.search(r'진행중 <b>1</b>', html) and re.search(r'보류 <b>1</b>', html)
+    assert re.search(r'완료·종료 <b>1</b>', html) and re.search(r'상위 전달·실패 <b>0</b>', html)
+    assert 'href="#sec-held"' in html
+
+
+def test_company_inbox_summary_has_no_personal(client):
+    p = db.create_task("personal", "S-PERS", "", "", None, "", "", "")
+    db.create_task("company", "S-COMP", "", "", None, "", "", "")
+    _set(p, "held")
+    html = client.get("/inbox?l=company").text
+    assert "S-PERS" not in html and "보류 <b>0</b>" in html
+
+
+def test_section_paging_100(client):
+    for i in range(101):
+        db.create_task("personal", f"PG-{i}", "", "", None, "", "", "")
+    html = client.get("/inbox").text
+    assert "인박스 (101)" in html and len(_cards(html)) == 100
+    assert len(_cards(client.get("/inbox?page_inbox=2").text)) == 1

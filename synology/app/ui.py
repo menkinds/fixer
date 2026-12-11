@@ -5,6 +5,7 @@ Every route has the lane in the URL. A route never reads or writes another lane.
 
 import re
 from datetime import datetime, timedelta, timezone
+import os
 from pathlib import Path
 from urllib.parse import urlencode
 
@@ -76,6 +77,16 @@ SECTIONS = [
     ("held", "보류", "pause", ("held",), False),
     ("finished", "완료·종료", "check", ("done", "closed"), False),
     ("archived", "보관", "archive", ("archived",), False),
+]
+
+# Sections that open by default (first non-empty one only), and the top summary bar.
+WORK_KEYS = ("inbox", "answer", "ready", "active", "trouble")
+SUMMARY = [
+    ("진행중", "play", ("active",)),
+    ("대기", "clock", ("inbox", "answer", "ready")),
+    ("상위 전달·실패", "triangle-alert", ("trouble",)),
+    ("보류", "pause", ("held",)),
+    ("완료·종료", "check", ("finished",)),
 ]
 
 # Priority (send order) is not triage (if and when). Stored values: top, normal, low.
@@ -202,7 +213,7 @@ def _task_page(request: Request, lane: str, task: dict, error, status_code: int 
     return _page(request, "task.html", status_code, lane=lane, task=task, error=error, repos=repo_choices(lane),
                  pipeline=automerge.get_row(task["id"]),
                  wait=automerge.repo_wait(task) if task.get("dispatch_status") == "waiting_repo" else None,
-                 now_utc=db._now(),
+                 now_utc=db._now(), fix_skip=automerge.fix_skip(task),
                  can_approve_merge=automerge.can_approve(task, automerge.get_row(task["id"])), revisions=revs, rpg=rpg,
                  files=attachments.list_for_task(task["id"]), max_count=attachments.max_count(),
                  links=db.task_links(task["id"]))
@@ -217,7 +228,7 @@ def home(request: Request):
     st = flow.state()
     idents = {a["key"]: flowsvg._ident(a["name"]) for a in st["agents"]}
     return _page(request, "home.html", lane=None, st=st, flow_svg=flowsvg.render(st), idents=idents,
-                 fresh_none=flow.FRESH_NONE)
+                 stubs=flowsvg.stub_cards(st), fresh_none=flow.FRESH_NONE)
 
 
 @router.get("/flow.json")
@@ -226,36 +237,55 @@ def flow_json():
     return JSONResponse(flow.state(), headers={"Cache-Control": "no-store"})
 
 
+def _company_usage_view() -> dict:
+    """Company lane only: Motoko's own report. Never reads personal (Lara) data."""
+    s = db.latest_agent_usage("motoko")
+    if not s or s.get("percent_used") is None:
+        return {"text": "회사 사용량 기록 없음"}
+    pct = s["percent_used"]
+    note = f" · {s['plan_note']}" if s.get("plan_note") else ""
+    return {"text": f"회사 사용량 {pct:g}%{note}"}
+
+
 def _usage_view() -> dict | None:
     from . import usage
 
     return usage.view(usage.latest())
 
 
-def _questions_ctx(request: Request, to: str) -> dict:
-    """Context of 질문함. Lists are sliced in SQL, 100 per page (?page=N). ?view=archive shows answered and withdrawn ones.
-    Tab hermes: questions Hermes answered (always the archive list). Tab lucy: the ones Lucy answers."""
-    q = request.query_params
-    hermes, owner = to == "hermes", to == "owner"
-    archive_view = hermes or q.get("view") == "archive"
-    open_st = ("open",)
-    if hermes:
+QTAB_NAMES = {"hermes": "에르메스가 답한 질문", "lucy": "루시가 답할 질문", "owner": "용용이 답할 질문"}
+
+
+def _qfilter(to: str, archive: bool):
+    """The one filter of a 질문함 tab. Return (count, page): both use the same statuses and flags.
+    Tab hermes is always the archive list. The tab count and the list come from this function only."""
+    if to == "hermes":
         statuses, extra = ("answered",), {"by_hermes": True}
-    elif owner:
+    elif not archive:
+        statuses, extra = ("open",), {}
+    elif to == "owner":
         statuses, extra = ("answered", "withdrawn"), {}
     else:
         statuses, extra = ("answered", "escalated"), {"by_hermes": False}
-    count = db.count_owner_questions if owner else db.count_questions
-    page = db.page_owner_questions if owner else db.page_questions
-    arch_n = count(statuses, **extra)
-    open_n = arch_n if hermes else count(open_st)
-    pg = paging.build(request, "page", q.get("page"), arch_n if archive_view else open_n)
-    rows, _ = page(statuses if archive_view else open_st, pg["page"], **extra)
-    return dict(lane=None, active="questions", to=to, archive_view=archive_view, rows=rows, pg=pg,
-                archive_count=arch_n,
-                open_count=db.count_questions(open_st),
-                owner_open_count=db.count_owner_questions(open_st),
-                hermes_count=db.count_questions(("answered",), by_hermes=True))
+    count = db.count_owner_questions if to == "owner" else db.count_questions
+    page = db.page_owner_questions if to == "owner" else db.page_questions
+    return (lambda: count(statuses, **extra)), (lambda n: page(statuses, n, **extra))
+
+
+def _questions_ctx(request: Request, to: str) -> dict:
+    """Context of 질문함. Lists are sliced in SQL, 100 per page (?page=N). ?view=archive shows answered and withdrawn ones.
+    Each tab count comes from `_qfilter`, the same filter as the list of that tab, in the current view."""
+    q = request.query_params
+    archive_view = to == "hermes" or q.get("view") == "archive"
+    counts = {t: _qfilter(t, archive_view)[0]() for t in QTAB_NAMES}
+    count, page = _qfilter(to, archive_view)
+    pg = paging.build(request, "page", q.get("page"), counts[to])
+    rows, _ = page(pg["page"])
+    tabs = [dict(key=t, name=QTAB_NAMES[t], count=counts[t], label=f"{QTAB_NAMES[t]} ({counts[t]})",
+                 href=f"/questions?to={t}" + ("&view=archive" if archive_view and t != "hermes" else ""))
+            for t in QTAB_NAMES]
+    return dict(lane=None, active="questions", to=to, archive_view=archive_view, rows=rows, pg=pg, tabs=tabs,
+                archive_count=_qfilter(to, True)[0]() if to != "hermes" else counts[to])
 
 
 @router.get("/questions", response_class=HTMLResponse)
@@ -315,6 +345,31 @@ def hermes_page(request: Request):
     return _page(request, "hermes.html", lane=None, active="hermes", h=hermes_status.fetch())
 
 
+@router.get("/agents", response_class=HTMLResponse)
+def agents_page(request: Request):
+    """Owner page: agents connected with OAuth (name, role, lanes, last used) with a revoke button. 100 per page (?page=N)."""
+    from . import auth, oauth
+
+    if (blocked := oauth.owner_gate(request)) is not None:
+        return blocked
+    pg = paging.build(request, "page", request.query_params.get("page"), oauth.count_connections())
+    legacy = [name for env, name in auth.AGENT_NAME.items() if os.environ.get(env)]
+    return _page(request, "agents.html", lane=None, active="agents", rows=oauth.list_connections(pg["offset"], pg["limit"]),
+                 pg=pg, legacy=legacy)
+
+
+@router.post("/agents/{token_id}/revoke")
+def agents_revoke(request: Request, token_id: int):
+    from . import oauth
+
+    if (blocked := oauth.owner_gate(request)) is not None:
+        return blocked
+    if not oauth.same_origin(request):
+        return HTMLResponse("잘못된 요청", status_code=403)
+    oauth.revoke_token(token_id)
+    return RedirectResponse("/agents", status_code=303)
+
+
 @router.get("/usage", response_class=HTMLResponse)
 def usage_page(request: Request, range: str = "7"):
     """Usage trend: Lara hook windows and Lucy/Motoko self-reports, with axes, resets and spikes."""
@@ -371,14 +426,27 @@ def _inbox_page(request: Request, lane: str | None, p: str, pri: str = "", sort:
     specs = [(key, label, ic, sts, None, opened) for key, label, ic, sts, opened in SECTIONS]
     specs.append(("other", "기타", "ellipsis", None, named, False))
     groups = []
+    totals = {}
     for key, label, ic, sts, excl, opened in specs:
         pname = f"page_{key}"
         raw = request.query_params.get(pname)
         items, info = db.page_tasks(lane, sts, excl or (), p, raw, pri, sort)
         pg = paging.build(request, pname, raw, info["total"])
-        groups.append((key, label, ic, items, opened or raw is not None, pg))
-    return _page(request, "lane.html", lane=lane, active="inbox", groups=groups, tab=p, pri=pri, sort=sort,
-                 usage=_usage_view() if lane in (None, "personal") else None)
+        totals[key] = info["total"]
+        groups.append([key, label, ic, items, opened or raw is not None, pg])
+    # Only the first non-empty working section opens. Hold and finished stay shut (unless paged).
+    first = next((k for k in WORK_KEYS if totals.get(k)), "inbox")
+    for g in groups:
+        if g[0] in WORK_KEYS:
+            g[4] = g[0] == first or request.query_params.get(f"page_{g[0]}") is not None
+    summary = []
+    for label, ic, keys in SUMMARY:
+        n = sum(totals.get(k, 0) for k in keys)
+        target = next((k for k in keys if totals.get(k)), None)
+        summary.append((label, ic, n, target))
+    return _page(request, "lane.html", lane=lane, active="inbox", groups=groups, summary=summary, tab=p, pri=pri, sort=sort,
+                 usage=_usage_view() if lane in (None, "personal") else None,
+                 company_usage=_company_usage_view() if lane == "company" else None)
 
 
 @router.get("/inbox", response_class=HTMLResponse)

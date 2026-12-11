@@ -5,20 +5,15 @@ import os
 
 from fastapi import Header, HTTPException, Request
 
-from . import db
+from . import agents, db
 from .db import LANES
 
-# token env name -> lanes the token may use
-AGENT_NAME = {"FIXER_LUCY_TOKEN": "lucy", "FIXER_LARA_TOKEN": "lara", "FIXER_MOTOKO_TOKEN": "motoko",
-              "FIXER_HERMES_TOKEN": "hermes"}
-AGENT_LANES: dict[str, tuple[str, ...]] = {
-    "FIXER_LUCY_TOKEN": LANES,
-    "FIXER_LARA_TOKEN": ("personal",),
-    "FIXER_MOTOKO_TOKEN": ("company",),
-    "FIXER_HERMES_TOKEN": ("personal",),  # Hermes never sees company tasks
-}
-# The Hermes token works only on /mcp, where the tool list is limited on the server. It is not valid on /api/.
-MCP_ONLY = ("hermes",)
+# token env name -> lanes / agent name, from the one agent table in agents.py
+# (legacy fixed tokens only; an OAuth agent has no env key)
+AGENT_NAME = {a.token_env: a.name for a in agents.AGENTS if a.token_env}
+AGENT_LANES: dict[str, tuple[str, ...]] = {a.token_env: a.lanes for a in agents.AGENTS if a.token_env}
+# These tokens work only on /mcp, where the tool list is limited on the server. They are not valid on /api/.
+MCP_ONLY = tuple(a.name for a in agents.AGENTS if a.mcp_only)
 
 
 def _identify(authorization: str | None) -> tuple[tuple[str, ...], str] | None:
@@ -59,22 +54,25 @@ def require_lane(lanes: tuple[str, ...], lane: str) -> None:
         raise HTTPException(status_code=403, detail="lane not allowed for this token")
 
 
-def mcp_caller(request: Request, authorization: str | None = Header(default=None)) -> tuple[tuple[str, ...], str, str | None]:
-    """Return (lanes, scope, role) for /mcp. Lane tokens first, then OAuth access tokens. Raise 401 otherwise.
+def mcp_caller(request: Request, authorization: str | None = Header(default=None)) -> tuple[tuple[str, ...], str, str | None, str]:
+    """Return (lanes, scope, role, actor) for /mcp. Legacy lane tokens first, then OAuth access tokens. Raise 401 otherwise.
 
-    role is the agent name of a lane token (lucy, lara, motoko, hermes), or None for an OAuth token.
+    role picks the tool list in agents.AGENTS. actor is the agent name recorded on every write. A legacy token has
+    role = actor = its agent name. An OAuth token has the name, role and lanes the owner chose on the consent screen.
     """
     found = _identify(authorization)
     if found is not None:
         _touch(found[1])
-        return found[0], "write", found[1]
+        return found[0], "write", found[1], found[1]
     scheme, _, token = (authorization or "").partition(" ")
     if scheme.lower() == "bearer" and token.strip():
         from . import oauth
 
-        scope = oauth.lookup_token(token.strip())
-        if scope is not None:
-            return LANES, scope, None  # same lanes as FIXER_LUCY_TOKEN
+        t = oauth.lookup_token(token.strip())
+        if t is not None:
+            if t["agent"] in agents.BY_NAME:  # the home page shows when a known agent was last seen
+                _touch(t["agent"])
+            return t["lanes"], t["scope"], t["role"], t["agent"]
     raise HTTPException(
         status_code=401, detail="invalid token",
         headers={"WWW-Authenticate": f'Bearer realm="fixer", resource_metadata="{_meta_url(request)}"'})

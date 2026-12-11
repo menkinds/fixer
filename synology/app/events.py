@@ -3,6 +3,8 @@
 record() writes one row. It sends a Telegram line only for kinds in TELEGRAM_KINDS. It never raises.
 """
 
+import re
+
 from . import db, telegram
 from .logging_setup import get_logger
 
@@ -73,6 +75,47 @@ def record(kind: str, result: str, *, actor: str = "lucy", task_id=None, repo=No
     if notify and kind in TELEGRAM_KINDS:
         telegram.send(line(ev))
     return ev
+
+
+WEEKLY_USAGE_RE = re.compile(r"주간 사용량\s*([0-9]+(?:\.[0-9]+)?)\s*%")
+
+
+def parse_weekly_usage(note) -> float | None:
+    """Weekly usage percent written at the end of a note ("주간 사용량 41.5%"), or None. Last match wins."""
+    found = WEEKLY_USAGE_RE.findall(note or "")
+    if not found:
+        return None
+    n = float(found[-1])
+    return n if 0 <= n <= 100 else None
+
+
+def usage_from_event(ev: dict, conn=None) -> bool:
+    """Store one Lucy usage sample for a Lucy event whose note has a weekly usage. Once per event id."""
+    if ev.get("actor") != "lucy":
+        return False
+    n = parse_weekly_usage(ev.get("note"))
+    if n is None:
+        return False
+    sql = ("INSERT OR IGNORE INTO agent_usage (agent, percent_used, plan_note, recorded_at, event_id)"
+           " VALUES ('lucy', ?, ?, ?, ?)")
+    args = (n, "문서함 기록", ev["created_at"], ev["id"])
+    if conn is not None:
+        return conn.execute(sql, args).rowcount > 0
+    with db.immediate() as c:
+        return c.execute(sql, args).rowcount > 0
+
+
+def backfill_usage(conn) -> int:
+    """Read every stored Lucy event once at start. Idempotent (event_id is unique). Never raises."""
+    n = 0
+    try:
+        for r in conn.execute("SELECT id, actor, note, created_at FROM events WHERE actor = 'lucy'"
+                              " AND note LIKE '%주간 사용량%' ORDER BY id").fetchall():
+            n += usage_from_event({"id": r[0], "actor": r[1], "note": r[2], "created_at": r[3]}, conn)
+        conn.commit()
+    except Exception as e:  # noqa: BLE001
+        log.warning("usage backfill failed: %s", type(e).__name__)
+    return n
 
 
 def last_reported_at(actor: str = "lucy") -> str | None:

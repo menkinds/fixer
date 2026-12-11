@@ -31,7 +31,7 @@ NEW_COLUMNS = (
     ("next_attempt_at", "TEXT"), ("resume_status", "TEXT"),
     ("due", "TEXT"), ("timeout_min", "INTEGER"), ("base", "TEXT"), ("sent_prompt", "TEXT"),
     ("job_branch", "TEXT"), ("job_result", "TEXT"), ("extra_repos", "TEXT"), ("extra_prs", "TEXT"),
-    ("priority", "TEXT"), ("finished_at", "TEXT"),
+    ("priority", "TEXT"), ("finished_at", "TEXT"), ("fix_pr", "TEXT"),
 )
 MAX_EXTRA_REPOS = 4  # the runner takes at most 4 repositories besides the main one
 MAX_SENDS = 3
@@ -80,9 +80,25 @@ def init_db() -> None:
             conn.execute("ALTER TABLE owner_questions ADD COLUMN source_task_id TEXT")
         if "tags" not in {r[1] for r in conn.execute("PRAGMA table_info(events)")}:
             conn.execute("ALTER TABLE events ADD COLUMN tags TEXT")  # added in PR #95
+        if "event_id" not in {r[1] for r in conn.execute("PRAGMA table_info(agent_usage)")}:
+            conn.execute("ALTER TABLE agent_usage ADD COLUMN event_id INTEGER")  # sample parsed from a 문서함 event
+        for table, cols in (("oauth_codes", ("agent", "role", "lanes")),
+                            ("oauth_tokens", ("agent", "role", "lanes", "refresh_hash", "refresh_expires_at"))):
+            have_cols = {r[1] for r in conn.execute(f"PRAGMA table_info({table})")}  # added with OAuth agents
+            for col in cols:
+                if col not in have_cols:
+                    conn.execute(f"ALTER TABLE {table} ADD COLUMN {col} TEXT")
+        conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_oauth_refresh ON oauth_tokens (refresh_hash)"
+                     " WHERE refresh_hash IS NOT NULL")
+        conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_agent_usage_event ON agent_usage (event_id)"
+                     " WHERE event_id IS NOT NULL")
         conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_owner_questions_source ON owner_questions (source_task_id)"
                      " WHERE source_task_id IS NOT NULL")
         conn.commit()
+        migrate_agent_names(conn)
+        from . import events  # late import: events imports db
+
+        events.backfill_usage(conn)
     finally:
         conn.close()
     _ready.add(str(path))
@@ -112,6 +128,39 @@ def _ensure_finished_at(conn: sqlite3.Connection) -> None:
     conn.execute("UPDATE tasks SET finished_at = updated_at"
                  " WHERE status IN ('done', 'closed') AND finished_at IS NULL")
     conn.commit()
+
+
+# One-time renames of agent ids (2026-12-11, owner). Run on every start; once done they change nothing.
+AGENT_RENAMES = {"claudia": "lara", "클라우디아": "lara", "kusanagi": "motoko", "쿠사나기": "motoko",
+                 "codex": "v", "코덱스": "v", "valerie": "v"}
+_AGENT_COLUMNS = (("questions", "agent"), ("events", "actor"), ("task_revisions", "actor"), ("tasks", "claimed_by"),
+                  ("lucy_events", "claimed_by"), ("agent_usage", "agent"))
+
+
+def migrate_agent_names(conn: sqlite3.Connection | None = None) -> int:
+    """Change stored old agent names to the current id (case-insensitive). Return how many values changed.
+
+    agent_seen has one row per agent: the old row is merged into the new one with the newest seen_at.
+    Other tables keep every row, so no count is lost."""
+    own = conn is None
+    conn = conn or connect()
+    changed = 0
+    try:
+        for old, new in AGENT_RENAMES.items():
+            for row in conn.execute("SELECT agent, seen_at FROM agent_seen WHERE lower(agent) = ?", (old,)).fetchall():
+                conn.execute("DELETE FROM agent_seen WHERE agent = ?", (row[0],))
+                conn.execute("INSERT INTO agent_seen (agent, seen_at) VALUES (?, ?) ON CONFLICT(agent) DO UPDATE SET"
+                             " seen_at = MAX(seen_at, excluded.seen_at)", (new, row[1]))
+                changed += 1
+            for table, col in _AGENT_COLUMNS:
+                have = {r[1] for r in conn.execute(f"PRAGMA table_info({table})")}
+                if col in have:
+                    changed += conn.execute(f"UPDATE {table} SET {col} = ? WHERE lower({col}) = ?", (new, old)).rowcount
+        conn.commit()
+    finally:
+        if own:
+            conn.close()
+    return changed
 
 
 # One-off move of personal "[확인]" tasks into owner_questions (approved by the owner on 2026-12-06).
@@ -326,7 +375,7 @@ def _row(r: sqlite3.Row) -> dict:
     keys = ("id", "lane", "title", "body", "status", "triage", "created_at", "updated_at", "repo", "prompt",
             "job_id", "dispatch_status", "dispatched_at", "dispatch_note", "retry_count", "claimed_by",
             "pr_url", "result_note", "next_attempt_at", "resume_status", "source_key", "due",
-            "timeout_min", "base", "sent_prompt", "job_branch", "job_result", "extra_repos", "finished_at")
+            "timeout_min", "base", "sent_prompt", "job_branch", "job_result", "extra_repos", "finished_at", "fix_pr")
     out = {k: r[k] for k in keys}
     out["priority"] = r["priority"] if r["priority"] in PRIORITY_RANK else "normal"  # NULL = normal
     try:
@@ -419,6 +468,26 @@ def norm_timeout(value) -> int | None:
     return minutes
 
 
+def norm_fix_pr(value) -> str | None:
+    """The PR this task fixes: a number (139, "#139") or a GitHub PR URL. Empty means none."""
+    from . import github
+
+    if value is None or value == "":
+        return None
+    if isinstance(value, int) and not isinstance(value, bool):
+        value = str(value)
+    if not isinstance(value, str):
+        raise TaskError("fix_pr must be a PR number or URL", 400)
+    value = value.strip().lstrip("#")
+    if not value:
+        return None
+    if value.isdigit() and int(value) > 0:
+        return str(int(value))
+    if github.parse_pr_url(value):
+        return value
+    raise TaskError("fix_pr must be a PR number or a GitHub PR URL", 400)
+
+
 def norm_base(value) -> str | None:
     """Base branch name. Empty means: use main."""
     if value is None:
@@ -440,7 +509,7 @@ def _status_after_triage(status: str, triage: str | None) -> str:
 
 
 def create_task(lane: str, title, body=None, triage=None, repo=None, prompt=None, timeout_min=None,
-                base=None, extra_repos=None, priority=None) -> dict:
+                base=None, extra_repos=None, priority=None, fix_pr=None) -> dict:
     if lane not in LANES:
         raise TaskError("lane must be personal or company", 400)
     title, body, triage = norm_title(title), norm_body(body), norm_triage(triage)
@@ -448,15 +517,16 @@ def create_task(lane: str, title, body=None, triage=None, repo=None, prompt=None
     extra_repos = norm_extra_repos(extra_repos, repo)
     timeout_min, base = norm_timeout(timeout_min), norm_base(base)
     priority = norm_priority(priority)
+    fix_pr = norm_fix_pr(fix_pr)
     now = _now()
     task_id = uuid.uuid4().hex
     status = _status_after_triage("new", triage)
     with connect() as conn:
         conn.execute(
             "INSERT INTO tasks (id, lane, title, body, status, triage, created_at, updated_at, repo, prompt,"
-            " timeout_min, base, extra_repos, priority) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            " timeout_min, base, extra_repos, priority, fix_pr) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (task_id, lane, title, body or None, status, triage, now, now, repo, prompt, timeout_min, base,
-             extra_repos, priority),
+             extra_repos, priority, fix_pr),
         )
     return get_task(task_id)  # type: ignore[return-value]
 
@@ -607,6 +677,9 @@ def update_task(task_id: str, fields: dict, actor: str = "owner", append_note: s
         timeout_min = norm_timeout(fields["timeout_min"])
     if "base" in fields:
         base = norm_base(fields["base"])
+    fix_pr = task["fix_pr"]
+    if "fix_pr" in fields:
+        fix_pr = norm_fix_pr(fields["fix_pr"])
     # A changed spec input makes an old sent_prompt stale: drop it so the next send builds a new one.
     stale = (title, body, repo, extra_repos, prompt, base) != (
         task["title"], task["body"], task["repo"], task["extra_repos"], task["prompt"], task["base"])
@@ -614,9 +687,9 @@ def update_task(task_id: str, fields: dict, actor: str = "owner", append_note: s
     with connect() as conn:
         conn.execute(
             "UPDATE tasks SET title = ?, body = ?, triage = ?, status = ?, repo = ?, prompt = ?,"
-            " timeout_min = ?, base = ?, extra_repos = ?, priority = ?, sent_prompt = CASE WHEN ? THEN NULL ELSE sent_prompt END,"
+            " timeout_min = ?, base = ?, extra_repos = ?, priority = ?, fix_pr = ?, sent_prompt = CASE WHEN ? THEN NULL ELSE sent_prompt END,"
             " updated_at = ? WHERE id = ?",
-            (title, body, triage, status, repo, prompt, timeout_min, base, extra_repos, priority, stale, now, task_id),
+            (title, body, triage, status, repo, prompt, timeout_min, base, extra_repos, priority, fix_pr, stale, now, task_id),
         )
         new = {"title": title, "body": body, "prompt": prompt, "repo": repo, "triage": triage,
                "extra_repos": extra_repos, "priority": priority}

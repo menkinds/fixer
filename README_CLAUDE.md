@@ -1,9 +1,23 @@
 # README_CLAUDE (/save)
 
-> 최종 갱신: 2026-12-09
+> 최종 갱신: 2026-12-11
 
 ## 현재 상태
 - 2026-12-11 (에르메스 시간·추이 차트): 에르메스 시각 KST 변환·제목 60자 통일, 추이 차트 축·격자·리셋·급증 표시·요약 카드·기록 없음 범례. 관련 테스트 통과, 전체 pytest·브라우저 확인 미확인. [[fixer-2026-12-11-runner-hook-20261211-044002-c80067-2]]
+- 2026-12-11 (MCP 에이전트 OAuth 승인): 에이전트는 이제 OAuth 승인 화면으로 연결(소유자가 이름·역할·lane·읽기/쓰기 선택, 리프레시·revoke, `/agents` 소유자 화면). `FIXER_MUSE_TOKEN` 제거(아래 옛 Muse 안내 ①②는 무효), LUCY/LARA/MOTOKO/HERMES 토큰은 legacy로 유지. (logs/sessions/2026-12-11-oauth-agents.md)
+  - **용진이 NAS에서 할 일**: ① FIXER `.env`의 `FIXER_OAUTH_ALLOWED_EMAILS`에 소유자 이메일 넣기(**비면 아무도 승인 못 함**) 및 `FIXER_MUSE_TOKEN` 줄 지우기 ② FIXER 컨테이너 다시 만들기(.env 반영 + DB 열 추가 자동) ③ Cloudflare Access에서 `/oauth/revoke`가 `/oauth/token`과 같은 우회 규칙에 들어가는지 확인(내가 설정은 안 건드림).
+  - **새 에이전트 연결법**: 에이전트의 MCP 설정에 `https://<FIXER 주소>/mcp`만 넣기(토큰 값 없음) → 에이전트가 열어 주는 승인 화면에서 소유자 계정으로 로그인 → 이름(예 muse)·역할·lane(company는 직접 체크)·권한 고르고 "연결 허용". 끊기: `/agents`(저장소 설정 화면 링크)의 X 버튼. Hermes는 지금 .env 토큰 그대로 두고, 나중에 OAuth로 옮기려면 같은 방식으로 이름 hermes·역할 hermes로 연결.
+- 2026-12-11 (에이전트 신원·권한 표): 새 `agents.py` 표(lucy·lara·motoko·hermes·muse: 토큰 env, 레인, 허용 도구) 한 곳. MCP 호출마다 토큰으로 에이전트를 찾고 허용 안 된 도구는 403(`agent X is not allowed to call tool Y`), actor는 토큰에서 자동. 새 도구 append_note, muse 역할, 문서함에 actor 아이콘. 체인 로직은 아직 없음. (logs/sessions/2026-12-11-agent-identity-roles.md)
+  - **용진이 NAS에서 할 일**: ① Muse 토큰 값을 직접 새로 만들기(다른 토큰과 겹치지 않게, 길고 무작위) ② FIXER `.env`에 `FIXER_MUSE_TOKEN=<값>` 넣기(비워 두면 Muse 꺼짐) ③ FIXER 컨테이너 다시 만들기(.env는 재생성해야 반영) ④ Hermes `data/config.yaml`의 MCP include 목록에 get_task_history, get_attachment, claim_event, append_note 추가(저장소 `deploy/hermes/config.yaml` 참고) 후 Hermes 재시작 ⑤ Muse 쪽 MCP 설정에 같은 토큰을 Bearer로. 토큰 값은 어디에도 커밋하지 말 것.
+- 2026-12-11 (루시 사용량 선을 문서함에서): report_event 메모의 "주간 사용량 n%"를 루시 표본으로 저장(event_id로 중복 방지), 시작 때 backfill, 범례 "문서함 기록". 새 테스트 통과, 전체 pytest·브라우저 미확인. (logs/sessions/2026-12-11-usage-from-events.md)
+- 2026-12-11 (PR 수정 작업은 저장소 대기 건너뜀): 새 `tasks.fix_pr`(번호/URL)가 막고 있는 열린 PR이면 `waiting_repo`를 건너뜀(실행 중 작업 잠금은 유지). MCP create/update_task·작업 화면 안내 추가. 새 테스트는 test_automerge.py. (logs/sessions/2026-12-11-fix-pr-skips-repo-wait.md)
+- 2026-12-11 (저장소 집합 잠금): `repo_wait`가 repo+extra_repos 집합 교집합으로 실행·전송 중 작업과 열린 PR 단계를 막음(양방향). 새 테스트 9개 + 기존 repo_lock/review_pr 테스트 통과(test_automerge -k 11개). test_automerge·scheduler·mcp_dispatch·priority 합계 121개 통과. 전체 pytest는 미확인. (logs/sessions/2026-12-11-repo-set-lock.md)
+- 2026-12-11 (회사 탭 사용량 배너): 회사 탭에 모토코 기록만으로 배너, 없으면 "회사 사용량 기록 없음", 개인 숫자 안 나옴. test_usage.py 18개 통과, 전체 pytest·브라우저 미확인. main 이미 최신. [[2026-12-11-company-usage-banner]]
+- 2026-12-11 (PR #139 병합·pytest): `origin/main`(a3cf6b9, PR #135 에이전트 목록)을 `claude/hook-20261211-050712-b009aa`에 병합. README_CLAUDE.md 충돌만 양쪽 상태 줄 유지. 실패 1건은 `test_ui_html_features`의 `<script>` 개수(인박스 요약줄 스크립트 2개) — 기대값을 `len(pages)+3`으로 수정. 전체 pytest 614 passed. 브라우저 미확인.
+- 2026-12-11 (작업함 실제 작업 먼저): 첫 비어 있지 않은 작업 구역만 열고, 위에 개수 요약줄(클릭 시 열고 스크롤) 추가. 새 테스트 3개 포함 inbox/gtasks/header 테스트 통과, 전체 pytest·브라우저 미확인. [[2026-12-11-inbox-real-work-first]] (logs/sessions/2026-12-11-inbox-real-work-first.md)
+- 2026-12-11 (PR #135 병합 충돌): `origin/main`을 `claude/hook-20261211-034648-ebe87b`에 병합. main(#132 홈 폰·앱 단계, #138 질문함 탭, `finished_at` 등)과 PR #135(에이전트 노드 합침·`flow.LEGACY`·`migrate_agent_names`) 동작을 모두 유지.
+- 2026-12-11 (홈 에이전트 목록 정리): codex 고정 노드→V, 쿠사나기 제거(모토코로 합침), 옛 이름(claudia·kusanagi·codex·Valerie)은 경계에서만 현재 id로 바꾸고 경고, DB는 `migrate_agent_names`로 한 번 이름 변경·병합, GBrain group대로 패널 배치, lucy·tachikoma는 일꾼 노드에서 제외. 주인이 정할 것은 로그 참고. [[fixer-2026-12-11-agent-list-merge]]
+- 2026-12-11 (질문함 탭 개수): 탭 개수와 목록이 `ui._qfilter` 한 필터를 씀(현재 보기 기준, 링크가 view 유지). 아이콘 탭에 툴팁·aria-label, 빈 탭은 이유+보관함 링크. 질문 관련 테스트 90개 통과, 전체 pytest·브라우저 미확인. [[fixer-2026-12-11-questions-tab-counts]]
 - 2026-12-11 (에르메스 시간·추이 차트): 루시 보류 메모(과제 269c80d4 먼저)에 따라 코드 변경 없이 종료. 머지 후 다시 실행. [[fixer-2026-12-11-runner-hook-20261211-044002-c80067]]
 - 2026-12-11 (완료·종료 정렬): `tasks.finished_at`(트리거로 모든 경로 채움, 다시 열면 비움, 옛 행은 updated_at 보충)로 완료·종료 목록·MCP list_tasks를 완료 최신순 정렬, 카드에 완료 시각. 새 테스트 5개 통과, 전체 pytest·브라우저 확인 미확인. [[fixer-2026-12-11-runner-hook-20261211-041201-26b867]]
 - 2026-12-11 (홈 폰 레이아웃·앱 단계): 폰용 두 번째 SVG(400폭, 같은 state), 앱 칩 단계를 GitHub–PR 사이로(GitHub 목록 1회 캐시, `FIXER_APP_LINKS`, `/flow.json` apps), 제목줄·범례·앱 패널·서랍 제거, 터치에서 툴팁 끔. 브라우저 없어 스크린샷·실측 못 함(DOM 테스트만). [[fixer-2026-12-11-home-phone-apps-stage]]

@@ -2,7 +2,7 @@
 {% block title %}사용량{% endblock %}
 {% block main %}
 <h1>{{ icon('chart-line') }} 사용량 추이</h1>
-<p class="muted">라라 구독 한도 사용률(%)과 루시·모토코 자기 보고입니다. 시각은 모두 KST입니다.</p>
+<p class="muted">라라 구독 한도 사용률(%)과 루시(문서함 기록)·모토코 기록입니다. 시각은 모두 KST입니다.</p>
 <nav class="segmented" aria-label="기간">
 {% for r in ranges %}<a href="/usage?range={{ r }}" class="{{ 'on' if r == range }}" {% if r == range %}aria-current="page"{% endif %}>{{ r }}일</a>{% endfor %}
 </nav>
@@ -62,7 +62,7 @@
 })();
 </script>
 {% endif %}
-{% if lucy %}<p class="muted">루시(자기 보고): {{ lucy.percent_used|round|int }}%{% if lucy.plan_note %} · {{ lucy.plan_note }}{% endif %} · {{ lucy.recorded_at|kst }}</p>{% endif %}
+{% if lucy %}<p class="muted">루시(문서함 기록): {{ lucy.percent_used|round|int }}%{% if lucy.plan_note %} · {{ lucy.plan_note }}{% endif %} · {{ lucy.recorded_at|kst }}</p>{% endif %}
 <style>
 table[data-peaks]{width:100%;border-collapse:collapse}table[data-peaks] td,table[data-peaks] th{padding:6px 8px;border-bottom:1px solid var(--line);text-align:left}
 .chart-wrap{position:relative}.chart{height:auto;max-height:320px}.chart .axis{fill:var(--muted);font-size:11px;font-family:var(--mono)}

@@ -117,7 +117,10 @@ CREATE TABLE IF NOT EXISTS oauth_codes (
     code_challenge TEXT NOT NULL,
     scope          TEXT NOT NULL,
     expires_at     TEXT NOT NULL,
-    used_at        TEXT
+    used_at        TEXT,
+    agent          TEXT,
+    role           TEXT,
+    lanes          TEXT
 );
 CREATE TABLE IF NOT EXISTS oauth_tokens (
     id           INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -128,7 +131,12 @@ CREATE TABLE IF NOT EXISTS oauth_tokens (
     created_at   TEXT NOT NULL,
     expires_at   TEXT NOT NULL,
     last_used_at TEXT,
-    revoked_at   TEXT
+    revoked_at   TEXT,
+    agent        TEXT,
+    role         TEXT,
+    lanes        TEXT,
+    refresh_hash TEXT,
+    refresh_expires_at TEXT
 );
 
 CREATE TABLE IF NOT EXISTS telegram_alerts (
@@ -181,7 +189,8 @@ CREATE TABLE IF NOT EXISTS agent_usage (
     agent        TEXT NOT NULL,
     percent_used REAL NOT NULL,
     plan_note    TEXT,
-    recorded_at  TEXT NOT NULL
+    recorded_at  TEXT NOT NULL,
+    event_id     INTEGER
 );
 CREATE INDEX IF NOT EXISTS agent_usage_agent ON agent_usage (agent, id);
 

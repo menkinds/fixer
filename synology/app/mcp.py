@@ -9,7 +9,7 @@ import json
 from fastapi import APIRouter, Depends, Request, Response
 from fastapi.responses import JSONResponse
 
-from . import attachments, db, events, oauth, question_route, tachikoma
+from . import agents, attachments, db, events, oauth, question_route, tachikoma
 from .auth import mcp_caller
 from .logging_setup import get_logger
 
@@ -31,6 +31,8 @@ _PRIORITY = {"type": "string", "enum": ["", *db.PRIORITIES],
              "description": "Send order: top (최우선) first, then normal (보통, default), then low (낮음). Does not change triage."}
 _TASK_FIELDS = {"title": _S, "body": _S, "triage": _TRIAGE, "priority": _PRIORITY, "repo": _S, "prompt": _S,
                 "timeout_min": {"type": ["integer", "string"]}, "base": _S,
+                "fix_pr": {"type": ["integer", "string"],
+                           "description": "PR number or URL this task fixes. If it is the open PR that blocks the repo, the task does not wait for it."},
                 "extra_repos": {"type": "array", "items": _S, "maxItems": 4,
                                 "description": "Other repositories changed in the same job as repo (one branch name, one PR each). Not auto-merged."}}
 
@@ -58,6 +60,8 @@ TOOLS = [
               "append_note": {"type": "string", "description": "Text to add to the end of the body as a new paragraph. Use this instead of body."},
               "replace_body_confirm": {"type": "boolean", "description": "Needed with body. The new body must contain the old body."},
               "attachments": _ATT_IN, "remove_attachment_ids": {"type": "array", "items": _S}}, ["id"])),
+    ("append_note", "Add text to the end of a task body as a new paragraph, under a [agent date KST] header. The agent name comes from the token.",
+     _schema({"id": _S, "note": _S}, ["id", "note"])),
     ("get_task_history", "Read-only change history of a task (body, prompt, title, repo, extra_repos, triage, priority), newest first. "
      "Without limit/offset returns up to 100 rows.",
      _schema({"id": _S, "limit": {"type": "integer", "minimum": 1, "maximum": 200}, "offset": {"type": "integer", "minimum": 0}}, ["id"])),
@@ -122,9 +126,8 @@ TOOLS = [
 ]
 ANSWER_MAX = 5000
 
-# The Hermes token (first-line worker) may call only these tools. call_tool enforces this on the server.
-HERMES_TOOLS = ("list_tasks", "get_task", "create_task", "list_questions", "answer_question", "report_event",
-                "escalate_to_lucy")
+# Which tools each agent may call is set in agents.py (one table). call_tool enforces it on the server.
+HERMES_TOOLS = agents.HERMES_TOOLS
 # report_event kinds that Hermes may write. Merge, deploy, repo and Cloudflare events stay with Lucy.
 HERMES_EVENT_KINDS = ("ci", "question_answered", "routine_failed", "other")
 HERMES_ANSWER_TAG = "(Hermes) "
@@ -206,7 +209,7 @@ def _get_attachment(args: dict, lanes: tuple[str, ...]):
             {"type": "image", "data": base64.b64encode(data).decode(), "mimeType": att["mime"]}]
 
 
-def _answer_question(args: dict, lanes: tuple[str, ...]) -> dict:
+def _answer_question(args: dict, lanes: tuple[str, ...], actor: str | None = None) -> dict:
     qid, action, answer = args.get("id"), args.get("action"), args.get("answer")
     if not isinstance(qid, str):
         raise ToolFail(400, "id is required")
@@ -233,15 +236,17 @@ def _answer_question(args: dict, lanes: tuple[str, ...]) -> dict:
     else:
         oq = db.escalate_question(qid, answer)
         out["owner_question"] = oq
-        events.record("ask_owner", "info", actor=_actor(lanes), task_id=oq["task_id"], repo=oq["repo"], pr=oq["pr"],
-                      note=oq["title"])  # one Telegram line, like ask_owner
+        events.record("ask_owner", "info", actor=actor or _actor(lanes), task_id=oq["task_id"], repo=oq["repo"],
+                      pr=oq["pr"], note=oq["title"])  # one Telegram line, like ask_owner
     out["question"] = db.get_question(qid)
     out.setdefault("task", db.get_task(q["task_id"]) if q["task_id"] else None)
     return out
 
 
-def ask_lucy(args: dict, lanes: tuple[str, ...]) -> dict:
-    """Create one question for Lucy. Shared by the MCP tool and POST /api/questions."""
+def ask_lucy(args: dict, lanes: tuple[str, ...], actor: str | None = None) -> dict:
+    """Create one question for Lucy. Shared by the MCP tool and POST /api/questions.
+
+    actor (agent name from the token) overrides the agent field, so a worker cannot ask in another name."""
     for k in ("title", "body", "agent", "task_id", "repo", "pr"):
         if args.get(k) is not None and not isinstance(args[k], str):
             raise ToolFail(400, f"{k} must be text")
@@ -252,7 +257,7 @@ def ask_lucy(args: dict, lanes: tuple[str, ...]) -> dict:
         task = db.get_task(task_id) if task_id else None
         lane = task["lane"] if task else "personal"
     try:
-        q = db.create_lucy_question(lane, args.get("agent") or _actor(lanes), args.get("title"), args.get("body"),  # type: ignore[arg-type]
+        q = db.create_lucy_question(lane, actor or args.get("agent") or _actor(lanes), args.get("title"), args.get("body"),  # type: ignore[arg-type]
                                     task_id, args.get("repo"), args.get("pr"))
     except db.TaskError as e:
         raise ToolFail(e.code, e.message)
@@ -313,10 +318,14 @@ def _report_event(args: dict, lanes: tuple[str, ...], actor: str = "lucy",
                        note=args.get("note"))
     if ev is None:
         raise ToolFail(500, "event could not be stored")
+    try:
+        events.usage_from_event(ev)  # weekly usage in the note -> Lucy line of the chart
+    except Exception:  # noqa: BLE001 - the event is stored; a sample failure must not fail the call
+        pass
     return ev
 
 
-def _ask_owner(args: dict, lanes: tuple[str, ...]) -> dict:
+def _ask_owner(args: dict, lanes: tuple[str, ...], actor: str | None = None) -> dict:
     if not set(db.LANES) <= set(lanes):
         raise ToolFail(403, "ask_owner needs a token with both lanes")
     for k in ("title", "body", "task_id", "repo", "pr"):
@@ -324,7 +333,7 @@ def _ask_owner(args: dict, lanes: tuple[str, ...]) -> dict:
             raise ToolFail(400, f"{k} must be text")
     q = db.create_owner_question(args.get("title"), args.get("body"), args.get("task_id"), args.get("repo"),  # type: ignore[arg-type]
                                  args.get("pr"))
-    events.record("ask_owner", "info", actor=_actor(lanes), task_id=q["task_id"], repo=q["repo"], pr=q["pr"],
+    events.record("ask_owner", "info", actor=actor or _actor(lanes), task_id=q["task_id"], repo=q["repo"], pr=q["pr"],
                   note=q["title"])  # one Telegram line
     return q
 
@@ -391,19 +400,15 @@ def _list_tasks(args: dict, lanes: tuple[str, ...]):
     return {"tasks": out, "total": total, "next_cursor": str(nxt) if nxt < total else None}
 
 
-def _hermes_call(name: str, args: dict, lanes: tuple[str, ...]):
-    """The Hermes role. Allow-list first. Lanes come from the token (personal only), so company data is not visible."""
-    if name not in HERMES_TOOLS:
-        raise ToolFail(403, f"{name} is not allowed for the hermes token")
+def _hermes_call(name: str, args: dict, lanes: tuple[str, ...], actor: str = "hermes"):
+    """The Hermes role. Allow-list is checked in call_tool. Lanes come from the token (personal only)."""
     if name == "create_task":
         if args.get("triage") not in (None, "", "now"):
             raise ToolFail(403, "hermes may create tasks only with triage now")
         if args.get("priority") not in (None, "", "normal"):
             raise ToolFail(403, "hermes cannot set priority")  # owner decides; Hermes keeps its current rights
-        task = call_tool(name, {**args, "triage": "now"}, lanes)
-        events.record("other", "info", actor="hermes", task_id=task["id"], repo=task["repo"],
-                      note=f"새 후속 작업: {task['title']}", notify=False)
-        return task
+        task = _run(name, {**args, "triage": "now"}, lanes, actor, "hermes")
+        return task  # _run wrote the 문서함 entry with actor hermes
     if name == "list_questions":
         if args.get("to", "lucy") != "lucy":
             raise ToolFail(403, "hermes reads only the questions for Lucy (to=lucy)")
@@ -416,12 +421,12 @@ def _hermes_call(name: str, args: dict, lanes: tuple[str, ...]):
         q = db.get_question(args["id"]) if isinstance(args.get("id"), str) else None
         if q is not None and q["route_to"] == "lucy":
             raise ToolFail(409, "question is already with Lucy")
-        out = _answer_question({**args, "answer": HERMES_ANSWER_TAG + args["answer"].strip()}, lanes)
-        events.record("answer_question", "ok", actor="hermes", task_id=out["question"]["task_id"],
+        out = _answer_question({**args, "answer": HERMES_ANSWER_TAG + args["answer"].strip()}, lanes, actor)
+        events.record("answer_question", "ok", actor=actor, task_id=out["question"]["task_id"],
                       note=f"close: {args['answer'].strip()[:150]}")
         return out
     if name == "report_event":
-        return _report_event(args, lanes, actor="hermes", kinds=HERMES_EVENT_KINDS)
+        return _report_event(args, lanes, actor=actor, kinds=HERMES_EVENT_KINDS)
     if name == "escalate_to_lucy":
         if not isinstance(args.get("id"), str):
             raise ToolFail(400, "id is required")
@@ -435,15 +440,25 @@ def _hermes_call(name: str, args: dict, lanes: tuple[str, ...]):
             moved = question_route.escalate(args["id"], " ".join((args.get("note") or "").split())[:500] or None)
         except db.TaskError as e:
             raise ToolFail(e.code, e.message)
-        events.record("other", "info", actor="hermes", task_id=moved["task_id"], repo=moved["repo"],
+        events.record("other", "info", actor=actor, task_id=moved["task_id"], repo=moved["repo"],
                       note=f"루시에게 올림: {moved['text']}"[:200], notify=False)
         return moved
-    return call_tool(name, args, lanes)  # list_tasks, get_task
+    return _run(name, args, lanes, actor, "hermes")  # read tools, claim_event, append_note
 
 
-def call_tool(name: str, args: dict, lanes: tuple[str, ...], role: str | None = None):
+def call_tool(name: str, args: dict, lanes: tuple[str, ...], role: str | None = None, actor: str | None = None):
+    """Run one tool for the agent found from the token. role = tool list, actor = name from the token.
+    403 when the role may not call the tool."""
+    if not agents.allowed(role, name):
+        raise ToolFail(403, f"agent {role} is not allowed to call tool {name}")
+    actor = actor or role or _actor(lanes)
     if role == "hermes":
-        return _hermes_call(name, args, lanes)
+        return _hermes_call(name, args, lanes, actor)
+    return _run(name, args, lanes, actor, role)
+
+
+def _run(name: str, args: dict, lanes: tuple[str, ...], actor: str, role: str | None):
+    """actor is always the agent name from the token (or the lane bot for an OAuth token); the caller cannot set it."""
     if name == "escalate_to_lucy":
         raise ToolFail(403, "escalate_to_lucy is only for the hermes token")
     if name == "list_tasks":
@@ -458,18 +473,32 @@ def call_tool(name: str, args: dict, lanes: tuple[str, ...], role: str | None = 
         checked = attachments.validate_many(None, _att_items(args))  # reject before any row exists
         task = db.create_task(lane, args.get("title"), args.get("body"), args.get("triage"),
                               args.get("repo"), args.get("prompt"), args.get("timeout_min"), args.get("base"),
-                              args.get("extra_repos"), args.get("priority"))
+                              args.get("extra_repos"), args.get("priority"), args.get("fix_pr"))
         if checked:
             try:
                 attachments.store(task["id"], checked)
             except Exception:
                 attachments.discard_task(task["id"])
                 raise
+        if role in agents.FIXED_NAME and agents.BY_NAME[role].audit_create:
+            events.record("other", "info", actor=actor, task_id=task["id"], repo=task["repo"],
+                          note=f"새 작업: {task['title']}", notify=False)
         tachikoma.kick()
         return _with_attachments(task) if checked else task
+    if name == "append_note":
+        task = _task_for(args, lanes)
+        note = args.get("note")
+        if not isinstance(note, str) or not note.strip():
+            raise ToolFail(400, "note is required")
+        task = db.update_task(task["id"], {}, actor=actor, append_note=note)
+        events.record("other", "info", actor=actor, task_id=task["id"], repo=task["repo"],
+                      note=f"메모 추가: {' '.join(note.split())[:150]}", notify=False)
+        return task
     if name == "update_task":
         if "lane" in args:
             raise ToolFail(400, "lane cannot change")
+        if role == "muse" and ("body" in args or "replace_body_confirm" in args):
+            raise ToolFail(403, f"agent {role} may not change the body (use append_note)")
         _task_for(args, lanes)
         new = _att_items(args)
         remove = args.get("remove_attachment_ids")
@@ -491,11 +520,11 @@ def call_tool(name: str, args: dict, lanes: tuple[str, ...], role: str | None = 
         note = args.get("append_note")
         _check_overwrite(args, fields, before)
         try:
-            task = db.update_task(args["id"], fields, actor=_actor(lanes), append_note=note)
+            task = db.update_task(args["id"], fields, actor=actor, append_note=note)
         except db.TaskError as e:
             raise ToolFail(e.code, e.message)
         if before and before["status"] != task["status"]:
-            events.record("status_change", "info", actor=_actor(lanes), task_id=task["id"],
+            events.record("status_change", "info", actor=actor, task_id=task["id"],
                           note=f"{before['status']} -> {task['status']}", notify=False)
         for r in remove:
             attachments.delete(args["id"], r)
@@ -520,8 +549,8 @@ def call_tool(name: str, args: dict, lanes: tuple[str, ...], role: str | None = 
             raise ToolFail(e.code, e.message)
         note = " ".join(str(args.get("note") or "").split())[:200]
         if note:  # keep the reason on the task too (the 문서함 entry stays)
-            task = db.update_task(task["id"], {}, actor=_actor(lanes), append_note=note)
-        events.record("task_closed", "info", actor=_actor(lanes), task_id=task["id"], repo=task["repo"],
+            task = db.update_task(task["id"], {}, actor=actor, append_note=note)
+        events.record("task_closed", "info", actor=actor, task_id=task["id"], repo=task["repo"],
                       note=f"{'reopen' if status == 'new' else status}: {before} -> {task['status']}"
                            + (f" · {note}" if note else ""), notify=False)
         tachikoma.kick()
@@ -532,7 +561,7 @@ def call_tool(name: str, args: dict, lanes: tuple[str, ...], role: str | None = 
             task, before = db.resend_task(args["id"])
         except db.TaskError as e:
             raise ToolFail(e.code, e.message)
-        events.record("other", "info", actor=_actor(lanes), task_id=task["id"], repo=task["repo"],
+        events.record("other", "info", actor=actor, task_id=task["id"], repo=task["repo"],
                       note=f"다시 보내기: {before} -> {task['status']} · {task['title']}", notify=False)
         tachikoma.kick()
         return task
@@ -541,7 +570,7 @@ def call_tool(name: str, args: dict, lanes: tuple[str, ...], role: str | None = 
     if name == "approve_plan":
         _task_for(args, lanes)
         task = db.approve_task(args["id"])
-        events.record("approve_plan", "ok", actor=_actor(lanes), task_id=task["id"], note=task["title"])
+        events.record("approve_plan", "ok", actor=actor, task_id=task["id"], note=task["title"])
         tachikoma.kick()
         return task
     if name == "claim_task":
@@ -551,9 +580,9 @@ def call_tool(name: str, args: dict, lanes: tuple[str, ...], role: str | None = 
         eid = args.get("event_id")
         if not isinstance(eid, str) or not eid.strip():
             raise ToolFail(400, "event_id is required")
-        if not set(db.LANES) <= set(lanes):
-            raise ToolFail(403, "claim_event needs Lucy's token")
-        ok, row = db.claim_lucy_event(eid.strip(), _actor(lanes))
+        if role in ("lara", "motoko"):
+            raise ToolFail(403, f"agent {role} is not allowed to call tool {name}")
+        ok, row = db.claim_lucy_event(eid.strip(), actor)
         if row is None:
             raise ToolFail(404, "event not found")
         if not ok:
@@ -563,7 +592,7 @@ def call_tool(name: str, args: dict, lanes: tuple[str, ...], role: str | None = 
     if name == "report_result":
         task = _task_for(args, lanes)
         out = db.report_result(task["id"], args.get("result"), args.get("job_id"), args.get("pr_url"), args.get("note"))
-        events.record("report_result", "ok" if out["status"] == "done" else "fail", actor=_actor(lanes),
+        events.record("report_result", "ok" if out["status"] == "done" else "fail", actor=actor,
                       task_id=out["id"], pr=out.get("pr_url"), note=f"{out['title']}: {out.get('result_note') or ''}")
         return out
     if name == "list_questions":
@@ -576,20 +605,22 @@ def call_tool(name: str, args: dict, lanes: tuple[str, ...], role: str | None = 
             raise ToolFail(400, "to must be lucy or owner")
         return db.list_questions(args.get("status", "open"), lanes)
     if name == "ask_owner":
-        return _ask_owner(args, lanes)
+        return _ask_owner(args, lanes, actor)
     if name == "ask_lucy":
-        return ask_lucy(args, lanes)
+        return ask_lucy(args, lanes, actor if role in agents.FIXED_NAME else None)
     if name == "withdraw_owner_question":
         return _withdraw_owner_question(args, lanes)
     if name == "answer_question":
-        out = _answer_question(args, lanes)
+        out = _answer_question(args, lanes, actor)
         q = out["question"]
-        events.record("answer_question", "ok", actor=_actor(lanes), task_id=q["task_id"],
+        events.record("answer_question", "ok", actor=actor, task_id=q["task_id"],
                       note=f"{args['action']}: {(args.get('answer') or '')[:150]}")
         return out
     if name == "report_usage":
         return _report_usage(args, lanes)
     if name == "report_event":
+        if role in agents.FIXED_NAME:  # muse: its own name, limited kinds
+            return _report_event(args, lanes, actor=actor, kinds=HERMES_EVENT_KINDS)
         return _report_event(args, lanes)
     raise KeyError(name)
 
@@ -602,7 +633,8 @@ def _err(rid, code: int, message: str) -> dict:
     return {"jsonrpc": "2.0", "id": rid, "error": {"code": code, "message": message}}
 
 
-def handle(msg, lanes: tuple[str, ...], scope: str = "write", role: str | None = None) -> dict | None:
+def handle(msg, lanes: tuple[str, ...], scope: str = "write", role: str | None = None,
+           actor: str | None = None) -> dict | None:
     """Handle one JSON-RPC message. Return None for a notification."""
     if not isinstance(msg, dict) or msg.get("jsonrpc") != "2.0" or not isinstance(msg.get("method"), str):
         return _err(msg.get("id") if isinstance(msg, dict) else None, -32600, "invalid request")
@@ -620,7 +652,7 @@ def handle(msg, lanes: tuple[str, ...], scope: str = "write", role: str | None =
         return _ok(rid, {})
     if method == "tools/list":
         return _ok(rid, {"tools": [{"name": n, "description": d, "inputSchema": s} for n, d, s in TOOLS
-                                   if role != "hermes" or n in HERMES_TOOLS]})
+                                   if agents.allowed(role, n)]})
     if method == "tools/call":
         name = params.get("name") if isinstance(params, dict) else None
         args = params.get("arguments") or {}
@@ -629,7 +661,7 @@ def handle(msg, lanes: tuple[str, ...], scope: str = "write", role: str | None =
         try:
             if scope == "read" and name not in oauth.READ_TOOLS:
                 raise ToolFail(403, "token scope is read only")
-            data = call_tool(name, args, lanes, role)
+            data = call_tool(name, args, lanes, role, actor)
             if name == "get_attachment":
                 return _ok(rid, {"content": data, "isError": False})
             text, is_error = json.dumps(data, ensure_ascii=False), False
@@ -649,16 +681,16 @@ def _version() -> str:
 
 
 @router.post("/mcp")
-async def mcp_post(request: Request, caller: tuple[tuple[str, ...], str, str | None] = Depends(mcp_caller)):
-    lanes, scope, role = caller
+async def mcp_post(request: Request, caller: tuple[tuple[str, ...], str, str | None, str] = Depends(mcp_caller)):
+    lanes, scope, role, actor = caller
     try:
         body = await request.json()
     except ValueError:
         return JSONResponse(_err(None, -32700, "parse error"), status_code=400)
     if isinstance(body, list):
-        out = [r for r in (handle(m, lanes, scope, role) for m in body) if r is not None]
+        out = [r for r in (handle(m, lanes, scope, role, actor) for m in body) if r is not None]
         return JSONResponse(out) if out else Response(status_code=202)
-    out = handle(body, lanes, scope, role)
+    out = handle(body, lanes, scope, role, actor)
     return JSONResponse(out) if out is not None else Response(status_code=202)
 
 
