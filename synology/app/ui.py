@@ -4,7 +4,7 @@ Every route has the lane in the URL. A route never reads or writes another lane.
 """
 
 import re
-from datetime import timedelta, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import urlencode
 
@@ -12,7 +12,7 @@ from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 
-from . import attachments, automerge, db, events, flow, flowsvg, lucy_webhook, paging, repo_pick, tachikoma
+from . import attachments, automerge, db, events, flow, flowsvg, hermes_status, lucy_webhook, paging, repo_pick, tachikoma
 from .config import load_settings
 from .icons import NAV_ICONS, icon
 from .logging_setup import get_logger
@@ -23,15 +23,39 @@ templates.env.globals["NAV_ICONS"] = NAV_ICONS
 log = get_logger("fixer.ui")
 
 
-def kst(ts: str | None) -> str:
-    """UTC ISO time as `MM-DD HH:MM KST`."""
+def kst(ts: str | None, fmt: str = "%m-%d %H:%M KST") -> str:
+    """UTC ISO time as `MM-DD HH:MM KST`. Empty text when the value is bad."""
     dt = db.parse_ts(ts)
     if dt is None:
         return ""
-    return dt.astimezone(timezone(timedelta(hours=9))).strftime("%m-%d %H:%M KST")
+    return dt.astimezone(timezone(timedelta(hours=9))).strftime(fmt)
+
+
+def when_kst(value, now: datetime | None = None) -> dict:
+    """Show an epoch (int or float, also as text) or an ISO time as `12/10 21:05 KST`.
+
+    Return {"text", "iso", "rel"}. A bad value gives text `—` and empty iso and rel."""
+    iso = hermes_status.to_iso(value)
+    text = kst(iso, "%m/%d %H:%M KST") if iso else ""
+    if not text:
+        return {"text": "—", "iso": "", "rel": ""}
+    dt = db.parse_ts(iso)
+    secs = int(((now or datetime.now(timezone.utc)) - dt).total_seconds())
+    if secs < 0:
+        rel = "방금"
+    elif secs < 90:
+        rel = "방금"
+    elif secs < 3600:
+        rel = f"{secs // 60}분 전"
+    elif secs < 86400:
+        rel = f"{secs // 3600}시간 전"
+    else:
+        rel = f"{secs // 86400}일 전"
+    return {"text": text, "iso": iso, "rel": rel}
 
 
 templates.env.filters["kst"] = kst
+templates.env.filters["when_kst"] = when_kst
 
 LANE_LABEL = {"personal": "개인", "company": "회사"}
 LANE_ICON = {"personal": "user", "company": "building-2"}
@@ -288,26 +312,19 @@ def owner_answers_lucy(request: Request, qid: str, answer: str = Form(""), actio
 @router.get("/hermes", response_class=HTMLResponse)
 def hermes_page(request: Request):
     """Hermes status (read only): health from the API server, recent sessions when a key is set."""
-    from . import hermes_status
-
     return _page(request, "hermes.html", lane=None, active="hermes", h=hermes_status.fetch())
 
 
 @router.get("/usage", response_class=HTMLResponse)
 def usage_page(request: Request, range: str = "7"):
-    """Token usage trend: Lara hook subscription windows (5 hours, weekly) from stored samples."""
+    """Usage trend: Lara hook windows and Lucy/Motoko self-reports, with axes, resets and spikes."""
     from . import usage
 
     key = range if range in usage.RANGES else "7"
-    pts = usage.series(usage.RANGES[key])
-    lucy_pts = usage.lucy_series(usage.RANGES[key])
-    times = [p["t"] for p in pts + lucy_pts]
-    span = (min(times), max(times)) if times else None
+    days = usage.RANGES[key]
+    pts = usage.series(days)
     return _page(request, "usage.html", lane=None, active="usage", range=key, ranges=list(usage.RANGES),
-                 n=len(pts) + len(lucy_pts), five_line=usage.chart_points(pts, "five", span),
-                 seven_line=usage.chart_points(pts, "seven", span), lucy_line=usage.chart_points(lucy_pts, "lucy", span),
-                 lucy_n=len(lucy_pts),
-                 peaks=usage.daily_peaks(pts), now=usage.view(usage.latest()), w=usage.CHART_W, h=usage.CHART_H,
+                 chart=usage.chart_model(days), peaks=usage.daily_peaks(pts), now=usage.view(usage.latest()),
                  lucy=db.latest_agent_usage("lucy"))
 
 

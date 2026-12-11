@@ -33,3 +33,22 @@
 @keyframes skel{to{background-position:-200% 0}}
 @media(prefers-reduced-motion:reduce){.skeleton{animation:none}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important}}
+/* tooltip part, adapted: data-tip text on hover and focus, neon line, no motion needed */
+.tip{position:relative;cursor:help}
+.tip::after{content:attr(data-tip);position:absolute;left:0;bottom:calc(100% + 4px);white-space:nowrap;padding:3px 8px;border:1px solid var(--neon-cyan);border-radius:8px;background:var(--surface);color:var(--text);font-size:.76rem;box-shadow:var(--glow-cyan);pointer-events:none;opacity:0;visibility:hidden;transition:opacity var(--dur-fast)}
+.tip:hover::after,.tip:focus-visible::after{opacity:1;visibility:visible}
+@media (prefers-reduced-motion:reduce){.tip::after{transition:none}}
+/* stat-card part, adapted */
+.stat-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:10px 0}
+.stat-card{background:var(--surface);border:1px solid var(--line);border-left:3px solid var(--sc,var(--neon-cyan));border-radius:10px;padding:8px 12px}
+.stat-card h3{margin:0 0 4px;font-size:.85rem;color:var(--sc,var(--neon-cyan))}
+.stat-card dl{margin:0;display:grid;grid-template-columns:auto 1fr;gap:2px 10px;font-size:.82rem}
+.stat-card dt{color:var(--muted)}.stat-card dd{margin:0;text-align:right;font-family:var(--mono)}
+/* segmented-control part, adapted */
+.segmented{display:inline-flex;border:1px solid var(--line);border-radius:12px;overflow:hidden;background:var(--surface)}
+.segmented a{padding:8px 16px;min-height:44px;box-sizing:border-box;display:inline-flex;align-items:center;text-decoration:none;color:var(--muted)}
+.segmented a+a{border-left:1px solid var(--line)}
+.segmented a.on{background:color-mix(in srgb,var(--neon-cyan) 18%,transparent);color:var(--neon-cyan);box-shadow:inset 0 -2px 0 var(--neon-cyan)}
+/* empty-state part, adapted */
+.empty-state{text-align:center;padding:28px 12px;color:var(--muted);border:1px dashed var(--line);border-radius:12px}
+.empty-state .icon{width:32px;height:32px;color:var(--neon-cyan)}

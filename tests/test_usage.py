@@ -170,7 +170,7 @@ def test_usage_page_trend(client, env, hook, on):
     c.commit()
     c.close()
     r = client.get("/usage")
-    assert r.status_code == 200 and 'data-series="seven"' in r.text
+    assert r.status_code == 200 and 'data-series="lara-seven"' in r.text
     assert r.text.count("<tr><td>") >= 1 and "60%" in r.text
     peaks = lambda t: t.split("data-peaks")[1]  # noqa: E731
     assert "90%" not in peaks(r.text)  # 20 days old: outside 7 days
@@ -198,10 +198,55 @@ def test_usage_page_lucy_series(client, env, hook, on):
     c.close()
     r = client.get("/usage")
     assert 'data-series="lucy"' in r.text and "data-empty" not in r.text
-    line = r.text.split('data-series="lucy" points="')[1].split('"')[0]
-    assert len(line.split()) == 3  # 20-day-old and other-agent rows left out
-    assert len(client.get("/usage?range=30").text.split('data-series="lucy" points="')[1].split('"')[0].split()) == 4
+    line = r.text.split('data-series="lucy" d="')[1].split('"')[0]
+    assert line.count(",") == 3  # 20-day-old and other-agent rows left out
+    assert client.get("/usage?range=30").text.split('data-series="lucy" d="')[1].split('"')[0].count(",") == 4
 
 
 def test_chart_points_shared_span():
     assert usage.chart_points([{"t": 5, "lucy": 100}], "lucy", (0, 10)) == "320,0"
+
+
+def _agent(env, agent, rows):
+    c = sqlite3.connect(env / "fixer.db")
+    for pct, ago in rows:
+        c.execute("INSERT INTO agent_usage (agent, percent_used, recorded_at) VALUES (?, ?, ?)", (agent, pct, db.ts_after(ago)))
+    c.commit()
+    c.close()
+
+
+def test_usage_empty_series_hidden_and_muted(client, env, hook, on):
+    sent(client, env, hook, on)
+    add_old(env, "seven_day", [0.2, 0.4], hours=1)
+    t = client.get("/usage").text
+    assert 'data-series="lara-seven"' in t
+    for k in ("lucy", "motoko", "lara-five"):
+        assert f'data-series="{k}"' not in t
+        assert f'data-legend-item="{k}" data-muted' in t
+    assert t.count("기록 없음") == 3
+    assert 'data-card="lucy"' not in t and 'data-card="lara-seven"' in t
+    svg = t.split("data-chart")[1].split("</svg>")[0]  # the chart only, not the icons
+    assert svg.count("<path") == 1 and "<polyline" not in svg
+
+
+def test_usage_axis_labels_by_range(client, env, hook, on):
+    sent(client, env, hook, on)
+    add_old(env, "seven_day", [0.2], hours=1)
+    for rng, lab in (("1", "시</text>"), ("7", "/")):
+        t = client.get(f"/usage?range={rng}").text
+        x = t.split("data-x-axis")[1].split("</g>")[0]
+        assert lab in x and "<text" in x
+        y = t.split("data-y-axis")[1].split("</g>")[0]
+        assert all(f">{v}%</text>" in y for v in (0, 25, 50, 75, 100))
+    import re
+    assert re.search(r">\d\d/\d\d</text>", client.get("/usage?range=7").text)
+
+
+def test_usage_reset_and_spike_marks(client, env, hook, on):
+    sent(client, env, hook, on)
+    _agent(env, "lucy", [(10.0, -3600 * 5), (60.0, -3600 * 4), (5.0, -3600 * 3)])
+    t = client.get("/usage").text
+    assert t.count("<g data-reset>") == 1 and "리셋</text>" in t
+    assert t.count("data-spike") == 1 and "급증 +50p" in t
+    assert 'data-card="lucy"' in t and "60%" in t
+    assert "var(--neon-magenta)" in t
