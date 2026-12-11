@@ -367,6 +367,8 @@ def _list_tasks(args: dict, lanes: tuple[str, ...]):
     rows.sort(key=lambda t: t["created_at"], reverse=True)
     if status:
         rows = [t for t in rows if t["status"] == status]
+        if status in ("done", "closed"):  # same order as the UI lists: newest finish first
+            rows.sort(key=lambda t: (t["finished_at"] or t["updated_at"], t["created_at"]), reverse=True)
     if triage:
         rows = [t for t in rows if (t["triage"] or "none") == triage]
     if priority:

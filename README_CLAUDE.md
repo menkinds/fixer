@@ -3,7 +3,11 @@
 > 최종 갱신: 2026-12-09
 
 ## 현재 상태
+- 2026-12-11 (PR #135 병합 충돌): `origin/main`을 `claude/hook-20261211-034648-ebe87b`에 병합. main(#132 홈 폰·앱 단계, #138 질문함 탭, `finished_at` 등)과 PR #135(에이전트 노드 합침·`flow.LEGACY`·`migrate_agent_names`) 동작을 모두 유지.
 - 2026-12-11 (홈 에이전트 목록 정리): codex 고정 노드→V, 쿠사나기 제거(모토코로 합침), 옛 이름(claudia·kusanagi·codex·Valerie)은 경계에서만 현재 id로 바꾸고 경고, DB는 `migrate_agent_names`로 한 번 이름 변경·병합, GBrain group대로 패널 배치, lucy·tachikoma는 일꾼 노드에서 제외. 주인이 정할 것은 로그 참고. [[fixer-2026-12-11-agent-list-merge]]
+- 2026-12-11 (질문함 탭 개수): 탭 개수와 목록이 `ui._qfilter` 한 필터를 씀(현재 보기 기준, 링크가 view 유지). 아이콘 탭에 툴팁·aria-label, 빈 탭은 이유+보관함 링크. 질문 관련 테스트 90개 통과, 전체 pytest·브라우저 미확인. [[fixer-2026-12-11-questions-tab-counts]]
+- 2026-12-11 (에르메스 시간·추이 차트): 루시 보류 메모(과제 269c80d4 먼저)에 따라 코드 변경 없이 종료. 머지 후 다시 실행. [[fixer-2026-12-11-runner-hook-20261211-044002-c80067]]
+- 2026-12-11 (완료·종료 정렬): `tasks.finished_at`(트리거로 모든 경로 채움, 다시 열면 비움, 옛 행은 updated_at 보충)로 완료·종료 목록·MCP list_tasks를 완료 최신순 정렬, 카드에 완료 시각. 새 테스트 5개 통과, 전체 pytest·브라우저 확인 미확인. [[fixer-2026-12-11-runner-hook-20261211-041201-26b867]]
 - 2026-12-11 (홈 폰 레이아웃·앱 단계): 폰용 두 번째 SVG(400폭, 같은 state), 앱 칩 단계를 GitHub–PR 사이로(GitHub 목록 1회 캐시, `FIXER_APP_LINKS`, `/flow.json` apps), 제목줄·범례·앱 패널·서랍 제거, 터치에서 툴팁 끔. 브라우저 없어 스크린샷·실측 못 함(DOM 테스트만). [[fixer-2026-12-11-home-phone-apps-stage]]
 - 2026-12-11 (저장 버튼 통일): 작업 수정 화면의 저장 버튼 둘(위 우선순위·아래 본문)을 오른쪽 상단 하나로 합치고 우선순위를 수정 폼에 넣음. 폼 밖 버튼도 저장 중 잠금. 관련 테스트 통과, 전체 pytest·브라우저 확인 미확인. [[fixer-2026-12-11-runner-hook-20261211-013246-5a882c]]
 - 2026-12-11 (루시 웹훅 한 번만): 'PR 병합 확인 필요' 질문 제거(PR 신호는 job_ended 하나), 깨우는 사건은 `lucy_webhook.wakes_lucy`/`WAKE_KINDS` 한 곳, 모든 웹훅에 `event_id`(`lucy_events` 표로 중복 차단), MCP `claim_event`, 안 맡은 사건은 `FIXER_LUCY_RESEND_MIN`(기본 30분)마다 최대 2번 같은 id로 다시 보냄, PR 병합·닫힘 시 연결 질문 자동 닫기. Lara 질문 작업은 job_ended+question_asked 둘 다 유지(주인이 정할 것). 루시 쪽에서 깨어나면 claim_event부터 부르도록 맞춰야 함. [[fixer-2026-12-11-lucy-wake-once]]

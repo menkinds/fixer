@@ -96,4 +96,4 @@ def test_events_log_ask_and_answer(client, tg, on):
 
 def test_old_questions_tab_still_works(client):
     page = client.get("/questions?to=junk").text
-    assert "루시가 답할 질문" in page and "열린 질문이 없습니다" in page
+    assert "루시가 답할 질문" in page and "열린 질문 없음" in page

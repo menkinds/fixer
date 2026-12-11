@@ -415,12 +415,20 @@ def test_flow_diagram_tiers_and_nodes(client, env):
 
 def test_flow_diagram_uses_agent_data_source_without_duplicates(client, env, gb):
     Gb.reply = json.dumps({"agents": [{"name": "Lucy"}, {"name": "Lara"}, {"name": "탈리아"}, {"name": "Runner"},
-                                      {"name": "krista"}, {"name": "Motoko"}]}).encode()
+                                      {"name": "krista", "group": "sub"}, {"name": "Motoko", "group": "company"},
+                                      {"name": "바토", "group": "company"}, {"name": "Odd", "group": "weird"}]}).encode()
     svg = _svg(client.get("/").text)
     assert "Runner" in svg and "krista" in svg
-    for key in ("lara", "talia", "motoko"):
+    for key in ("lara", "talia", "motoko", "bato"):
         assert svg.count(f'data-node="{key}"') == 1
     assert svg.count("data-node=\"lucy\"") == 1
+    # legacy names stay out; fixed nodes (키위 등) may still show. company group -> 회사 panel, else 개인
+    assert "쿠사나기" not in svg and "Codex" not in svg
+    split = svg.index('class="ptitle company"')
+    for key in ("lara", "talia", "runner", "krista", "odd"):
+        assert svg.index(f'data-node="{key}"') < split
+    for key in ("motoko", "bato"):
+        assert svg.index(f'data-node="{key}"') > split
 
 
 def test_flow_diagram_badges_and_company_pages(client, env, hook, on):
