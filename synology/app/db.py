@@ -80,10 +80,17 @@ def init_db() -> None:
             conn.execute("ALTER TABLE owner_questions ADD COLUMN source_task_id TEXT")
         if "tags" not in {r[1] for r in conn.execute("PRAGMA table_info(events)")}:
             conn.execute("ALTER TABLE events ADD COLUMN tags TEXT")  # added in PR #95
+        if "event_id" not in {r[1] for r in conn.execute("PRAGMA table_info(agent_usage)")}:
+            conn.execute("ALTER TABLE agent_usage ADD COLUMN event_id INTEGER")  # sample parsed from a 문서함 event
+        conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_agent_usage_event ON agent_usage (event_id)"
+                     " WHERE event_id IS NOT NULL")
         conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_owner_questions_source ON owner_questions (source_task_id)"
                      " WHERE source_task_id IS NOT NULL")
         conn.commit()
         migrate_agent_names(conn)
+        from . import events  # late import: events imports db
+
+        events.backfill_usage(conn)
     finally:
         conn.close()
     _ready.add(str(path))
