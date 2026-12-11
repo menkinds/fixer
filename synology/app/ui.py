@@ -188,7 +188,7 @@ def _task_page(request: Request, lane: str, task: dict, error, status_code: int 
     return _page(request, "task.html", status_code, lane=lane, task=task, error=error, repos=repo_choices(lane),
                  pipeline=automerge.get_row(task["id"]),
                  wait=automerge.repo_wait(task) if task.get("dispatch_status") == "waiting_repo" else None,
-                 now_utc=db._now(),
+                 now_utc=db._now(), fix_skip=automerge.fix_skip(task),
                  can_approve_merge=automerge.can_approve(task, automerge.get_row(task["id"])), revisions=revs, rpg=rpg,
                  files=attachments.list_for_task(task["id"]), max_count=attachments.max_count(),
                  links=db.task_links(task["id"]))
