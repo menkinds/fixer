@@ -8,7 +8,7 @@
 <h2>{{ day }}</h2>
 {% for e in evs %}
 <div class="card">
-  <p><strong>{{ e.kind }}</strong> · {{ e.result }} · {{ e.actor }}{% if e.repo %} · {{ e.repo }}{% endif %}
+  <p><strong>{{ e.kind }}</strong> · {{ e.result }} · <span class="actor" title="실행한 에이전트">{{ icon('bot') }} {{ e.actor }}</span>{% if e.repo %} · {{ e.repo }}{% endif %}
   {% if e.pr %} · {% if e.pr.startswith("https://") %}<a href="{{ e.pr }}" rel="noopener">{{ e.pr }}</a>{% else %}{{ e.pr }}{% endif %}{% endif %}</p>
   {% if e.note %}<p>{{ e.note }}</p>{% endif %}
   {% if e.tags %}<p>{% for t in e.tags.split(",") %}<a class="badge" href="/events?tag={{ t|urlencode }}">#{{ t }}</a> {% endfor %}</p>{% endif %}

@@ -5,20 +5,14 @@ import os
 
 from fastapi import Header, HTTPException, Request
 
-from . import db
+from . import agents, db
 from .db import LANES
 
-# token env name -> lanes the token may use
-AGENT_NAME = {"FIXER_LUCY_TOKEN": "lucy", "FIXER_LARA_TOKEN": "lara", "FIXER_MOTOKO_TOKEN": "motoko",
-              "FIXER_HERMES_TOKEN": "hermes"}
-AGENT_LANES: dict[str, tuple[str, ...]] = {
-    "FIXER_LUCY_TOKEN": LANES,
-    "FIXER_LARA_TOKEN": ("personal",),
-    "FIXER_MOTOKO_TOKEN": ("company",),
-    "FIXER_HERMES_TOKEN": ("personal",),  # Hermes never sees company tasks
-}
-# The Hermes token works only on /mcp, where the tool list is limited on the server. It is not valid on /api/.
-MCP_ONLY = ("hermes",)
+# token env name -> lanes / agent name, from the one agent table in agents.py
+AGENT_NAME = {a.token_env: a.name for a in agents.AGENTS}
+AGENT_LANES: dict[str, tuple[str, ...]] = {a.token_env: a.lanes for a in agents.AGENTS}
+# These tokens work only on /mcp, where the tool list is limited on the server. They are not valid on /api/.
+MCP_ONLY = tuple(a.name for a in agents.AGENTS if a.mcp_only)
 
 
 def _identify(authorization: str | None) -> tuple[tuple[str, ...], str] | None:

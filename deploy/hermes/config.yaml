@@ -45,6 +45,10 @@ mcp_servers:
         - answer_question
         - report_event
         - escalate_to_lucy
+        - get_task_history
+        - get_attachment
+        - claim_event
+        - append_note
       prompts: false
       resources: false
 
