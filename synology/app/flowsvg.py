@@ -77,12 +77,16 @@ def _icon(name: str, cx: float, cy: float, size: float, color: str = "currentCol
 
 
 def _wrap(label: str, per: int = 6) -> list[str]:
-    """Split an agent name into at most 2 lines. Hangul counts 1, other letters .6. Only a very long name gets an ellipsis."""
+    """Split an agent name into at most 2 lines. Hangul counts 1, other letters .6. One Latin word stays on one line
+    (a little wider than per, or cut with an ellipsis). Only a very long name gets an ellipsis."""
     def w(t: str) -> float:
         return sum(1 if ord(c) > 0x2E80 else .6 for c in t)
     if w(label) <= per:
         return [label]
     words = label.split()
+    if len(words) == 1 and all(ord(c) <= 0x2E80 for c in label):  # one Latin word: never split it mid-word
+        lim = per * 1.25
+        return [label] if w(label) <= lim else [label[:int(lim / .6) - 1] + "…"]
     if len(words) > 1:
         for k in range(1, len(words)):
             a, b = " ".join(words[:k]), " ".join(words[k:])
@@ -197,9 +201,9 @@ NO_CONTACT = {"freshness": flow.FRESH_NONE, "contact_none": True, "last_contact_
 
 def _group(svg: _Svg, x: float, y: float, w: float, rows: int, title: str, cls: str, items: list[tuple], href: str = "",
            contacts: dict | None = None, *, cols: int = COLS_PER_ROW, pitch: float = PITCH, row_h: float = ROW_H,
-           head: float = 40, size: float = 52, dy: float = 28, phone: bool = False) -> None:
+           head: float = 40, size: float = 52, dy: float = 28, phone: bool = False, h: float = 0) -> None:
     """One agent panel. Desktop and phone differ only by the numbers (cols, pitch, row_h, head, size, dy)."""
-    h = head + rows * row_h
+    h = h or head + rows * row_h
     svg.panel(x, y, w, h, title, "user" if cls == "personal" else "building-2", cls, href)
     x0 = x + (w - cols * pitch) / 2 + pitch / 2
     for i, (ident, label, role) in enumerate(items):
@@ -398,34 +402,41 @@ def _layout_phone(state: dict, glow: set[str], subs: dict[str, str]) -> str:
     svg.tier(3)
     py = fy + fh + 22
     cp, cc = _phone_cols(len(personal), len(company))
-    rows = max(1, -(-len(personal) // cp), -(-len(company) // cc))
-    ph = max(30 + rows * P_ROW, 150)
+    head = 40  # room for the count badge of the first row under the panel title
+    rp, rc = max(1, -(-len(personal) // cp)), max(1, -(-len(company) // cc))
+    php, phc = head + rp * P_ROW, head + rc * P_ROW  # each panel only as tall as its own rows
+    cap = 50                                         # one-way caption under the company panel
+    ph = max(php, phc + cap)
     wp, wc = cp * P_PITCH + 16, cc * P_PITCH + 16
     x0 = (PW - wp - wc - P_DIV) / 2
     px2 = x0 + wp + P_DIV
     pcx, ccx = x0 + wp / 2, px2 + wc / 2
+    cex = px2 + wc - 16  # the company line leaves at the right, clear of the caption
     svg.edge("edge-tachi-personal", f"M{pcx:g},{fy + fh} V{py}", "lane-personal", arrow=True, cls="personal")
     svg.edge("edge-tachi-company", f"M{ccx:g},{fy + fh} V{py}", "lane-company", arrow=True, cls="company")
-    kw = dict(row_h=P_ROW, head=30, size=40, dy=22, pitch=P_PITCH, phone=True)
-    _group(svg, x0, py, wp, rows, "개인", "personal", personal, "/inbox?l=personal", contacts, cols=cp, **kw)
-    _group(svg, px2, py, wc, rows, "회사", "company", company, "/inbox?l=company", contacts, cols=cc, **kw)
+    kw = dict(row_h=P_ROW, head=head, size=40, dy=22, pitch=P_PITCH, phone=True)
+    _group(svg, x0, py, wp, rp, "개인", "personal", personal, "/inbox?l=personal", contacts, cols=cp, h=php, **kw)
+    _group(svg, px2, py, wc, rc, "회사", "company", company, "/inbox?l=company", contacts, cols=cc, h=phc, **kw)
     dx = x0 + wp + P_DIV / 2
-    shield = _icon("shield", dx, py + 40, 18, "currentColor").replace("<g ", '<g class="shield" ', 1)
+    tx, ty = px2 + (wc - 16) / 2 - 2, py + phc + 18  # caption: shield + two short lines, left of the company line
+    shield = _icon("shield", tx - 40, ty + 2, 16, "currentColor").replace("<g ", '<g class="shield" ', 1)
     svg.body.append(f'<g class="oneway"><title>회사 → 개인 열람 불가 · 회사 쪽에서는 개인 작업·저장소를 볼 수 없음</title>'
-                    f'<line class="vdiv" x1="{dx:g}" y1="{py + 8}" x2="{dx:g}" y2="{py + ph - 8}"/>{shield}'
-                    f'<text class="owlabel" transform="translate({dx + 4:g},{py + ph / 2 + 36:g}) rotate(-90)" text-anchor="middle">'
-                    f'회사→개인 불가</text></g>')
+                    f'<line class="vdiv" x1="{dx:g}" y1="{py + 8}" x2="{dx:g}" y2="{py + php - 8}"/>{shield}'
+                    f'<text class="owlabel" x="{tx:g}" y="{ty:g}" text-anchor="middle">회사→개인</text>'
+                    f'<text class="owlabel" x="{tx:g}" y="{ty + 15:g}" text-anchor="middle">열람 불가</text></g>')
     # tier 4: GitHub -> 앱 -> PR -> 배포. GitHub left of the apps panel, PR and 배포 under it.
     svg.tier(4)
     ay = py + ph + 30
     all_apps = state.get("apps", [])
     shown = min(len(all_apps), APPS_SHOW["phone"]) + (1 if len(all_apps) > APPS_SHOW["phone"] else 0)
-    ah = 30 + max(1, -(-shown // 3)) * 52 + 4
+    ah = 30 + max(1, -(-shown // 2)) * 34 + 4
     gy, gx = ay + 56, cx
-    svg.edge("edge-agents-repo", f"M{pcx:g},{py + ph} V{ay - 14} H{gx} V{gy - 24}", "lane-personal", arrow=True, cls="personal")
-    svg.edge("edge-agents-repo-company", f"M{ccx:g},{py + ph} V{ay - 14} H{gx}", "lane-company", cls="company")
+    svg.edge("edge-agents-repo", f"M{pcx:g},{py + php} V{ay - 14} H{gx} V{gy - 24}", "lane-personal", arrow=True, cls="personal")
+    # the company line joins the personal one where it turns, so the two never lie on top of each other
+    svg.edge("edge-agents-repo-company", f"M{cex:g},{py + phc} V{ay - 14} H{pcx:g}", "lane-company", cls="company")
     svg.node("repo", gx, gy, 44, NAV_ICONS["repo"], "GitHub", 4, tip="GitHub 레포 · 저장소 설정 열기", kind="repo", href=LINKS["repo"], hw=60, hh=76)
-    apps_chips(svg, state, 92, ay, 300, cols=3, cw=92, pitch=52, ch=36, head=30, show=APPS_SHOW["phone"], clip=9)
+    # two columns of low chips: whole repo names fit, the panel stays about as tall as three columns of tall chips
+    apps_chips(svg, state, 92, ay, 300, cols=2, cw=140, pitch=34, ch=26, head=30, show=APPS_SHOW["phone"], clip=17)
     svg.edge("edge-repo-app", f"M{gx + 24},{gy} H90", "neon-cyan", arrow=True)
     pry = ay + ah + 38
     prx, dpx = 150, 280

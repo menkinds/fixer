@@ -121,6 +121,9 @@ html:has(body.noscroll),body.noscroll{overflow:hidden;height:100%;overscroll-beh
 #flow-note{font-size:.72rem}
 .flowsvg.phone .nlabel{font-size:13px}.flowsvg.phone .nlabel.big{font-size:17px}.flowsvg.phone .nsub,.flowsvg.phone .owlabel{font-size:13px}
 .flowsvg.phone .sub text{font-size:13px}.flowsvg.phone .ptitle{font-size:14px}
+.flowsvg.phone .owlabel{font-size:11px}
+/* the legend sits above the gesture / navigation bar */
+body.noscroll main{padding-bottom:max(24px,calc(10px + env(safe-area-inset-bottom,0px)))}
 }
 /* apps stage: --app-active is 1 (running task or open PR) or 0 (idle). Same idea as --fresh of the agents. */
 .flowsvg .node.app{--app-active:0;opacity:calc(.45 + .55 * var(--app-active));transition:opacity var(--dur-slow,600ms) var(--ease-out)}
@@ -128,7 +131,7 @@ html:has(body.noscroll),body.noscroll{overflow:hidden;height:100%;overscroll-beh
 .flowsvg .node.app .adot{fill:color-mix(in srgb,var(--neon-cyan) calc(var(--app-active) * 100%),var(--muted))}
 .flowsvg .node.app.live .lift{filter:drop-shadow(0 0 6px color-mix(in srgb,var(--neon-cyan) 70%,transparent))}
 .flowsvg .node.app.more{opacity:.9}
-.flowsvg .nlabel.app{font-size:12px}.flowsvg.phone .nlabel.app{font-size:13px}
+.flowsvg .nlabel.app{font-size:12px}.flowsvg.phone .nlabel.app{font-size:12px}
 .flowsvg .panel.apps{stroke:var(--neon-cyan);stroke-opacity:.35}
 .flowsvg .ptitle.apps{fill:var(--neon-cyan)}.flowsvg .pic.apps{color:var(--neon-cyan);stroke:var(--neon-cyan)}
 .flowsvg .node.clickable{cursor:pointer;outline:none}.flowsvg .node.clickable:focus-visible .sq,.flowsvg .node.clickable.sel .sq{stroke:var(--neon-cyan);stroke-width:2.5;stroke-opacity:1}
@@ -179,9 +182,9 @@ html:has(body.noscroll),body.noscroll{overflow:hidden;height:100%;overscroll-beh
 .flowsvg .t3.personal{--lc:var(--lane-personal)}.flowsvg .t3.company{--lc:var(--lane-company)}
 @property --fresh{syntax:"<number>";inherits:true;initial-value:.12}
 .flowsvg .node.agent{transition:--fresh var(--dur-slow,600ms) var(--ease-out)}
-.flowsvg .t3.agent .sq{stroke:color-mix(in srgb,var(--lc) calc(var(--fresh) * 100%),var(--muted));stroke-opacity:calc(.3 + .7 * var(--fresh))}
+.flowsvg .t3.agent .sq{stroke:color-mix(in srgb,var(--lc) calc(var(--fresh) * 100%),var(--muted));stroke-opacity:calc(.45 + .55 * var(--fresh))}
 .flowsvg .t3.agent .lift{filter:drop-shadow(0 0 calc(8px * var(--fresh)) color-mix(in srgb,var(--lc) calc(var(--fresh) * 70%),transparent))}
-.flowsvg .node.agent .aic{opacity:calc(.25 + .75 * var(--fresh));transition:opacity var(--dur-slow,600ms) var(--ease-out)}
+.flowsvg .node.agent .aic{opacity:calc(.45 + .55 * var(--fresh));transition:opacity var(--dur-slow,600ms) var(--ease-out)}
 .flowsvg .node.agent.nofresh .sq{stroke-dasharray:3 3}
 .flegend.fresh{margin-top:4px}.flegend .fbar{width:120px;height:8px;border-radius:99px;border:1px solid var(--line);background:linear-gradient(90deg,var(--neon-cyan),color-mix(in srgb,var(--neon-cyan) 20%,var(--muted)))}
 .fbadge{font-family:var(--mono);font-size:.72rem}.pill.fresh{border-color:color-mix(in srgb,var(--neon-cyan) calc(var(--fresh) * 100%),var(--line));color:color-mix(in srgb,var(--neon-cyan) calc(var(--fresh) * 100%),var(--muted))}
