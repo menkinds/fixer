@@ -212,6 +212,16 @@ def flow_json():
     return JSONResponse(flow.state(), headers={"Cache-Control": "no-store"})
 
 
+def _company_usage_view() -> dict:
+    """Company lane only: Motoko's own report. Never reads personal (Lara) data."""
+    s = db.latest_agent_usage("motoko")
+    if not s or s.get("percent_used") is None:
+        return {"text": "회사 사용량 기록 없음"}
+    pct = s["percent_used"]
+    note = f" · {s['plan_note']}" if s.get("plan_note") else ""
+    return {"text": f"회사 사용량 {pct:g}%{note}"}
+
+
 def _usage_view() -> dict | None:
     from . import usage
 
@@ -392,7 +402,8 @@ def _inbox_page(request: Request, lane: str | None, p: str, pri: str = "", sort:
         target = next((k for k in keys if totals.get(k)), None)
         summary.append((label, ic, n, target))
     return _page(request, "lane.html", lane=lane, active="inbox", groups=groups, summary=summary, tab=p, pri=pri, sort=sort,
-                 usage=_usage_view() if lane in (None, "personal") else None)
+                 usage=_usage_view() if lane in (None, "personal") else None,
+                 company_usage=_company_usage_view() if lane == "company" else None)
 
 
 @router.get("/inbox", response_class=HTMLResponse)
