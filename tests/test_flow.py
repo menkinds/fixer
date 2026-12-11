@@ -376,7 +376,7 @@ def test_home_has_no_space_picker_but_keeps_agents_and_header_links(client, env)
 
 def test_home_agents_are_circles_and_lanes_share_one_level(client, env):
     svg = _svg(client.get("/").text)
-    assert re.search(r'<circle class="sq" [^>]*/>', svg) and svg.count('class="node t3 agent') >= 8
+    assert re.search(r'<circle class="sq" [^>]*/>', svg) and svg.count('class="node t3 agent') >= 2  # 라라, 모토코 (built-in cards)
     for m in re.finditer(r'<g class="node t3 agent.*?</g>', svg, re.S):
         assert '<circle class="sq"' in m.group(0) and '<rect class="sq"' not in m.group(0)
     # both lanes use the same panel width and x, and both feed the repo spine
@@ -387,7 +387,7 @@ def test_home_agents_are_circles_and_lanes_share_one_level(client, env):
 
 # ---- hierarchy diagram ------------------------------------------------------
 
-FIXED_NAMES = ["라라", "Codex", "탈리아", "키위", "레베카", "모토코", "쿠사나기", "바토"]
+FIXED_NAMES = ["라라", "모토코"]  # the built-in cards while GBrain is not set up (no fixed diagram list any more)
 
 
 def _svg(html):
@@ -415,12 +415,20 @@ def test_flow_diagram_tiers_and_nodes(client, env):
 
 def test_flow_diagram_uses_agent_data_source_without_duplicates(client, env, gb):
     Gb.reply = json.dumps({"agents": [{"name": "Lucy"}, {"name": "Lara"}, {"name": "탈리아"}, {"name": "Runner"},
-                                      {"name": "krista"}, {"name": "Motoko"}]}).encode()
+                                      {"name": "krista", "group": "sub"}, {"name": "Motoko", "group": "company"},
+                                      {"name": "바토", "group": "company"}, {"name": "Odd", "group": "weird"}]}).encode()
     svg = _svg(client.get("/").text)
     assert "Runner" in svg and "krista" in svg
-    for key in ("lara", "talia", "motoko"):
+    for key in ("lara", "탈리아", "motoko", "바토"):
         assert svg.count(f'data-node="{key}"') == 1
     assert svg.count("data-node=\"lucy\"") == 1
+    # no fixed list: only what GBrain sends. company group -> 회사 panel, everything else -> 개인 panel
+    assert "쿠사나기" not in svg and "키위" not in svg and "Codex" not in svg
+    split = svg.index('class="ptitle company"')
+    for key in ("lara", "탈리아", "runner", "krista", "odd"):
+        assert svg.index(f'data-node="{key}"') < split
+    for key in ("motoko", "바토"):
+        assert svg.index(f'data-node="{key}"') > split
 
 
 def test_flow_diagram_badges_and_company_pages(client, env, hook, on):
@@ -484,7 +492,7 @@ def test_each_clickable_node_has_a_matching_card_and_is_keyboard_ready(client, e
         agents.add(re.search(r'data-agent="([^"]+)"', n).group(1))
     idents = set(re.findall(r'<article class="gcard[^"]*"[^>]*data-ident="([^"]+)"', html))
     assert agents <= idents
-    assert {"lucy", "lara", "tachikoma", "motoko", "codex", "bato"} <= agents
+    assert {"lucy", "lara", "tachikoma", "motoko"} <= agents
     # tap target at least 48 units wide
     assert all(float(w) >= 48 for w in re.findall(r'<rect class="hit"[^>]*width="([\d.]+)"', html))
 

@@ -70,9 +70,6 @@ def test_svg_fresh_values_and_flow_json(client, env):
     assert "KST" in d["lara"]["last_contact_text"]
     html = client.get("/").text
     assert node_fresh(html, "lara") > node_fresh(html, "motoko") > 0.2
-    # no record: 0.12, dashed ring class
-    assert node_fresh(html, "kiwi") == 0.12
-    assert re.search(r'class="node t3 agent personal nofresh[^"]*clickable" data-node="kiwi"', html)
     assert not re.search(r'nofresh[^"]*" data-node="lara"', html)
     # tooltip: name, role, KST time
     tip = re.search(r"<title>(루시|라라)\n[^<]*\n마지막 접속[^<]*KST\)</title>", html)
@@ -93,4 +90,6 @@ def test_company_agent_ignores_personal_times(client, env):
     client.get("/flow.json")
     seen(env, "lara", 60)  # personal contact must not brighten the company agent
     html = client.get("/").text
-    assert node_fresh(html, "motoko") == 0.12 and node_fresh(html, "kusanagi") == 0.12
+    assert node_fresh(html, "motoko") == 0.12
+    # no record: 0.12, dashed ring class
+    assert re.search(r'class="node t3 agent company nofresh[^"]*clickable" data-node="motoko"', html)

@@ -117,7 +117,7 @@ def test_phone_svg_has_nothing_outside_400_and_taps_are_big(client, env, monkeyp
             w, x = _w(e.text or "", fs), float(e.get("x"))
             lo = x - w / 2 if e.get("text-anchor") == "middle" else x
             assert lo >= -0.5 and lo + w <= W + 0.5, (e.text, lo, w)
-    for fixed in ("라라", "탈리아", "키위", "레베카", "모토코", "쿠사나기", "바토", "GitHub", "타치코마", "에르메스"):
+    for fixed in ("라라", "모토코", "GitHub", "타치코마", "에르메스"):
         assert f">{fixed}<" in phone_svg(html)
 
 
@@ -131,7 +131,7 @@ def test_phone_hierarchy_and_order(client, env):
           for k in ("you", "lucy", "tasks", "lara", "repo", "pr")}
     assert ys["you"] < ys["lucy"] < ys["tasks"] < ys["lara"] < ys["repo"] < ys["pr"]
     assert 'class="shield"' in svg and "회사 → 개인 열람 불가" in svg and 'data-node="deploy"' in svg
-    assert svg.count('data-agent="') >= 9
+    assert svg.count('data-agent="') >= 4  # 루시, 타치코마, 라라, 모토코
 
 
 def test_phone_css_no_forced_width_and_no_touch_tooltip(client, env):

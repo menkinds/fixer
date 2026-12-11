@@ -4,7 +4,7 @@ The apps stage sits in the pipeline: GitHub -> 앱 -> PR -> 배포.
 
 Top to bottom is rank: 주인 -> 대장 -> 운영 -> 에이전트 -> 저장소·배포.
 Questions go 에르메스 (1차, in FIXER) -> 루시 -> 용용; a PR the merge rules hold back becomes such a question.
-Agents = the fixed list below + every agent of the home cards (same data source), deduplicated by name.
+Agents = the agents of the home cards (GBrain /api/agents), split by their GBrain group: company -> 회사, else 개인.
 """
 
 from html import escape
@@ -23,16 +23,7 @@ TIER_LABELS = TIER_ORDER
 COLS_PER_ROW, PITCH, ROW_H = 5, 80, 96
 DIV_W = 56               # the one-way divider between the two agent panels
 
-# (ident, label, role). ident is the data-node used for the glow.
-FIXED_PERSONAL = (
-    ("lara", "라라", "코딩 · claude-hook"), ("codex", "Codex", "코딩 · codex-runner"),
-    ("talia", "탈리아", "집 PC · 메일 · 일정"), ("kiwi", "키위", "코딩 · GitHub"), ("rebecca", "레베카", "Grok Bot"),
-)
-FIXED_COMPANY = (
-    ("motoko", "모토코", "회사 코딩"), ("kusanagi", "쿠사나기", "회사 봇"), ("bato", "바토", "회사 봇 · GBrain 노트 전달"),
-)
-ALIAS = {**flow.ALIASES, "탈리아": "talia", "키위": "kiwi", "레베카": "rebecca", "쿠사나기": "kusanagi",
-         "바토": "bato", "코덱스": "codex"}
+ALIAS = flow.ALIASES
 LEADERSHIP = {"lucy", "tachikoma"}  # shown in their own tiers, not as agents
 
 # Count badges: sub id -> (node, corner). Same ids as before, so the poll script keeps working.
@@ -47,27 +38,17 @@ def _ident(name: str) -> str:
 
 
 def agent_groups(state: dict) -> tuple[list[tuple], list[tuple]]:
-    """(personal, company) lists of (ident, label, role). Fixed first, then the card agents, no duplicates."""
+    """(personal, company) lists of (ident, label, role) in GBrain order, no duplicates. GBrain group company -> 회사,
+    everything else (일반, sub) -> 개인."""
     seen: set[str] = set(LEADERSHIP)
     personal, company = [], []
-    for grp, items in ((personal, FIXED_PERSONAL), (company, FIXED_COMPANY)):
-        for ident, label, role in items:
-            seen.add(ident)
-            grp.append((ident, label, role))
     for a in state.get("agents", []):
         ident = _ident(a["name"])
         if ident in seen:
             continue
         seen.add(ident)
-        personal.append((ident, a["name"], a.get("profile_summary") or ""))
+        (company if a.get("group") == "company" else personal).append((ident, a["name"], a.get("profile_summary") or ""))
     return personal, company
-
-
-def stub_cards(state: dict) -> list[tuple]:
-    """Agent nodes without a home card get a plain card (ident, label, role), so every clickable node opens something."""
-    have = {_ident(a["name"]) for a in state.get("agents", [])}
-    personal, company = agent_groups(state)
-    return [(i, l, r, g) for g, items in (("personal", personal), ("company", company)) for i, l, r in items if i not in have]
 
 
 def _icon(name: str, cx: float, cy: float, size: float, color: str = "currentColor") -> str:
