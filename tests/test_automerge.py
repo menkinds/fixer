@@ -697,3 +697,76 @@ def test_resent_task_that_waits_for_the_repo_goes_out_when_the_lock_opens(client
     automerge.advance(blocker["id"])
     tachikoma.run_pass()
     assert row(env, again)["status"] == "running"
+
+
+def _review_blocking(client, env, fake, hours, ci="red"):  # noqa: F811
+    """A review PR (CI red) that has held the repo for `hours`, and one task waiting behind it."""
+    blocker, _ = task_with_pr(client)
+    automerge._open_row(blocker, "j1", "x")
+    automerge._upd(blocker["id"], stage="review", ci_result=ci, stage_since=db.ts_after(-hours * 3600))
+    waiter = db.create_task("personal", "뒤 작업", triage="now", repo="menkinds/fixer")
+    db.set_dispatch(waiter["id"], "waiting_repo", automerge.repo_blocker(waiter))
+    fake.runs[fake.pr["head_sha"]] = [{"name": "pytest", "status": "completed", "conclusion": "failure"}]
+    return blocker, waiter
+
+
+def _fix_tasks():
+    conn = db.connect()
+    try:
+        return [dict(r) for r in conn.execute("SELECT * FROM tasks WHERE fix_pr IS NOT NULL")]
+    finally:
+        conn.close()
+
+
+def test_red_review_pr_that_blocks_gets_one_fix_task(client, env, fake):  # noqa: F811
+    blocker, waiter = _review_blocking(client, env, fake, hours=3)
+    automerge.advance(blocker["id"])
+    automerge.advance(blocker["id"])  # a second tick makes no second task
+    fixes = _fix_tasks()
+    assert len(fixes) == 1 and fixes[0]["fix_pr"] == PR and fixes[0]["title"].startswith("[CI 수정]")
+    assert "pytest" in fixes[0]["prompt"] and "Do not skip" in fixes[0]["prompt"]
+    assert automerge.repo_blocker(db.get_task(fixes[0]["id"])) is None  # it fixes that PR: it does not wait for it
+    assert automerge.get_row(fixes[0]["id"])["note"] == "ci_fix"
+
+
+def test_no_fix_task_when_young_green_or_blocking_nobody(client, env, fake):  # noqa: F811
+    blocker, waiter = _review_blocking(client, env, fake, hours=1)  # too young
+    automerge.advance(blocker["id"])
+    assert _fix_tasks() == []
+    automerge._upd(blocker["id"], stage_since=db.ts_after(-3 * 3600))
+    fake.runs[fake.pr["head_sha"]] = [{"name": "pytest", "status": "completed", "conclusion": "success"}]
+    automerge.advance(blocker["id"])  # CI is green now: nothing to fix
+    assert _fix_tasks() == []
+    db.set_dispatch(waiter["id"], "sent", "x")  # nobody waits any more
+    fake.runs[fake.pr["head_sha"]] = [{"name": "pytest", "status": "completed", "conclusion": "failure"}]
+    automerge.advance(blocker["id"])
+    assert _fix_tasks() == []
+
+
+def test_long_block_sends_one_alert_a_day(client, env, fake, monkeypatch):  # noqa: F811
+    from app import telegram
+    sent = []
+    monkeypatch.setattr(telegram, "send", lambda text, alert_key=None, **kw: sent.append((text, alert_key)) or "sent")
+    blocker, _ = _review_blocking(client, env, fake, hours=30, ci="green")
+    automerge.advance(blocker["id"])
+    assert len(sent) == 1 and sent[0][1] == f"review-stall:{blocker['id']}"
+    assert "30시간" in sent[0][0] and "1개" in sent[0][0] and PR in sent[0][0]
+    assert _fix_tasks() == []  # CI was not the reason: no fix task
+
+
+def test_unreadable_pr_state_is_shown_and_recorded_once(client, env, fake, monkeypatch):  # noqa: F811
+    blocker, waiter = _review_blocking(client, env, fake, hours=0, ci="green")
+
+    def boom(r, n):
+        raise github.GitHubError("down")
+    monkeypatch.setattr(github, "get_pr", boom)
+    automerge.advance(blocker["id"])
+    automerge.advance(blocker["id"])
+    assert automerge.get_row(blocker["id"])["note"].startswith(automerge.CHECK_FAIL)
+    assert len([e for e in evs(blocker["id"]) if e[0] == "pr_check"]) == 1
+    w = automerge.repo_wait(db.get_task(waiter["id"]))
+    assert automerge.CHECK_FAIL in w["reason"] and w["check_error"]
+    monkeypatch.setattr(github, "get_pr", lambda r, n: dict(fake.pr))  # GitHub answers again
+    automerge.advance(blocker["id"])
+    assert not automerge.get_row(blocker["id"])["note"]
+    assert automerge.CHECK_FAIL not in automerge.repo_wait(db.get_task(waiter["id"]))["reason"]
