@@ -73,7 +73,7 @@ def init_db() -> None:
         _rebuild_questions_if_old(conn)
         _ensure_finished_at(conn)
         qcols = {r[1] for r in conn.execute("PRAGMA table_info(questions)")}
-        for col in ("route_to", "hermes_sent_at"):
+        for col in ("route_to", "hermes_sent_at", "muse_sent_at"):
             if col not in qcols:
                 conn.execute(f"ALTER TABLE questions ADD COLUMN {col} TEXT")
         if "source_task_id" not in {r[1] for r in conn.execute("PRAGMA table_info(owner_questions)")}:
@@ -1048,7 +1048,7 @@ def latest_personal_job_id() -> str | None:
 QUESTION_STATUSES = ("open", "answered", "escalated")
 LIST_QUESTION_STATUSES = ("open", "answered", "escalated", "withdrawn")  # the MCP enum (withdrawn: owner questions only)
 _QUESTION_KEYS = ("id", "task_id", "job_id", "pr_url", "text", "created_at", "status", "answer", "answered_at",
-                  "follow_up_job_id", "route_to", "hermes_sent_at")
+                  "follow_up_job_id", "route_to", "hermes_sent_at", "muse_sent_at")
 AGENT_MAX, QUESTION_TITLE_MAX = 40, 1000
 
 
@@ -1081,6 +1081,10 @@ def list_questions(status: str | None = "open", lanes: tuple[str, ...] = LANES) 
 HERMES_ANSWERED = "q.status = 'answered' AND COALESCE(q.route_to, '') = 'hermes'"  # closed while the first responder (Hermes/LLM) still held it
 
 
+LEVEL_SQL = {"lucy": " AND COALESCE(q.route_to, 'lucy') = 'lucy'", "hermes": " AND q.route_to = 'hermes'",
+             "muse": " AND q.route_to = 'muse'"}  # level filter of the open list; anything else = all levels
+
+
 def _by_hermes(by_hermes: bool | None) -> str:
     """SQL filter: True = answered by Hermes, False = not answered by Hermes, None = no filter."""
     if by_hermes is None:
@@ -1088,7 +1092,7 @@ def _by_hermes(by_hermes: bool | None) -> str:
     return f" AND {'' if by_hermes else 'NOT '}({HERMES_ANSWERED})"
 
 
-def page_questions(statuses: tuple[str, ...], page=1, by_hermes: bool | None = None) -> tuple[list[dict], int]:
+def page_questions(statuses: tuple[str, ...], page=1, by_hermes: bool | None = None, level: str | None = None) -> tuple[list[dict], int]:
     """One page of questions (both lanes). Open: newest created first. Others: newest answer first.
     Return (rows, total). The page is clamped by the caller through `page_info`."""
     from . import paging
@@ -1096,7 +1100,7 @@ def page_questions(statuses: tuple[str, ...], page=1, by_hermes: bool | None = N
     marks = ",".join("?" * len(statuses))
     conn = connect()
     try:
-        flt = _by_hermes(by_hermes)
+        flt = _by_hermes(by_hermes) + LEVEL_SQL.get(level or "", "")
         total = conn.execute(f"SELECT COUNT(*) FROM questions q WHERE q.status IN ({marks}){flt}", statuses).fetchone()[0]
         _, _, offset = paging.clamp(page, total)
         rows = conn.execute(_Q_SELECT + f" WHERE q.status IN ({marks}){flt}"
@@ -1107,11 +1111,11 @@ def page_questions(statuses: tuple[str, ...], page=1, by_hermes: bool | None = N
     return [_question(r) for r in rows], total
 
 
-def count_questions(statuses: tuple[str, ...], by_hermes: bool | None = None) -> int:
+def count_questions(statuses: tuple[str, ...], by_hermes: bool | None = None, level: str | None = None) -> int:
     marks = ",".join("?" * len(statuses))
     conn = connect()
     try:
-        return conn.execute(f"SELECT COUNT(*) FROM questions q WHERE q.status IN ({marks}){_by_hermes(by_hermes)}",
+        return conn.execute(f"SELECT COUNT(*) FROM questions q WHERE q.status IN ({marks}){_by_hermes(by_hermes)}{LEVEL_SQL.get(level or '', '')}",
                             statuses).fetchone()[0]
     finally:
         conn.close()
@@ -1348,23 +1352,65 @@ def mark_sent_to_hermes(question_id: str) -> bool:
         return cur.rowcount == 1
 
 
-def hand_to_lucy(question_id: str, note: str | None = None) -> dict | None:
-    """Move an open question that sits with Hermes to Lucy. Return it, or None when it is not (or no more) with Hermes.
+LEVEL_LABEL = {"hermes": "Hermes", "muse": "Muse", "tachikoma": "Tachikoma"}
 
-    One caller wins: the UPDATE only matches route_to 'hermes'. Hermes escalate and the 10-minute fallback both use it.
+
+def hand_to_lucy(question_id: str, note: str | None = None, from_levels: tuple[str, ...] = ("hermes",),
+                 who: str = "hermes") -> dict | None:
+    """Move an open question that sits at one of `from_levels` to Lucy. Return it, or None when it is not (or no more) there.
+
+    One caller wins: the UPDATE only matches the given route_to values. Hermes/Muse escalate and both timeouts use it.
     """
+    marks = ",".join("?" * len(from_levels))
     with immediate() as conn:
         q = conn.execute("SELECT body FROM questions WHERE id = ?", (question_id,)).fetchone()
         if q is None:
             raise TaskError("question not found", 404)
         body = q["body"]
         if note:
-            body = ((body + "\n\n") if body else "") + f"Hermes 메모: {note}"
+            body = ((body + "\n\n") if body else "") + f"{LEVEL_LABEL.get(who, who)} 메모: {note}"
         cur = conn.execute("UPDATE questions SET route_to = 'lucy', body = ? WHERE id = ? AND status = 'open'"
-                           " AND route_to = 'hermes'", (body[:OWNER_BODY_MAX] if body else None, question_id))
+                           f" AND route_to IN ({marks})", (body[:OWNER_BODY_MAX] if body else None, question_id,
+                                                           *from_levels))
         if cur.rowcount != 1:
             return None
     return get_question(question_id)
+
+
+def hand_to_muse(question_id: str, note: str | None = None, from_levels: tuple[str | None, ...] = ("hermes",),
+                 who: str = "hermes") -> dict | None:
+    """Move an open question at Hermes (or not yet routed: None) to the Muse level. Return it, or None for a loser.
+
+    One conditional UPDATE decides the winner, so the Muse webhook goes out at most once per question.
+    """
+    levels = [lv for lv in from_levels if lv is not None]
+    cond = f"route_to IN ({','.join('?' * len(levels))})" if levels else "0"
+    if None in from_levels:
+        cond = f"({cond} OR route_to IS NULL)"
+    with immediate() as conn:
+        q = conn.execute("SELECT body FROM questions WHERE id = ?", (question_id,)).fetchone()
+        if q is None:
+            raise TaskError("question not found", 404)
+        body = q["body"]
+        if note:
+            body = ((body + "\n\n") if body else "") + f"{LEVEL_LABEL.get(who, who)} 메모: {note}"
+        cur = conn.execute("UPDATE questions SET route_to = 'muse', muse_sent_at = ?, body = ?"
+                           f" WHERE id = ? AND status = 'open' AND {cond}",
+                           (_now(), body[:OWNER_BODY_MAX] if body else None, question_id, *levels))
+        if cur.rowcount != 1:
+            return None
+    return get_question(question_id)
+
+
+def muse_timed_out(cutoff: str) -> list[str]:
+    """Ids of open questions that went to the Muse level at or before `cutoff` (UTC ISO) and are still there."""
+    conn = connect()
+    try:
+        rows = conn.execute("SELECT id FROM questions WHERE status = 'open' AND route_to = 'muse'"
+                            " AND muse_sent_at <= ? ORDER BY muse_sent_at", (cutoff,)).fetchall()
+    finally:
+        conn.close()
+    return [r["id"] for r in rows]
 
 
 def hermes_timed_out(cutoff: str) -> list[str]:
@@ -1645,7 +1691,7 @@ def task_links(task_id: str) -> dict:
     out: dict[str, list] = {"events": evs, "hermes": [], "lucy": [], "owner": [], "open": []}
     for q in qs:
         if q["status"] == "open":
-            q["holder"] = "hermes" if (q.get("route_to") or "") == "hermes" else "lucy"
+            q["holder"] = (q.get("route_to") or "") if (q.get("route_to") or "") in ("hermes", "muse") else "lucy"
             out["open"].append(q)
         else:
             out[_who_answered(q)].append({**q, "title": q["text"]})

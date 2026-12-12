@@ -168,29 +168,168 @@ def _llm_first(question: dict, cfg: tuple[str, str, str]) -> None:
     except Exception as e:  # noqa: BLE001 - any LLM error goes to Lucy
         log.warning("llm first answer failed: %s", type(e).__name__)
     try:
-        moved = db.hand_to_lucy(qid, reason)
-        if moved is not None:
-            lucy_webhook.notify_question_asked(moved)
+        move_up(qid, reason, "llm", f"무료 LLM이 넘김: {reason}")
     except Exception as e:  # noqa: BLE001 - the timeout fallback still covers it
         log.warning("llm hand to lucy failed: %s", type(e).__name__)
 
 
-def escalate(question_id: str, note: str | None) -> dict:
-    """Hermes gives the question to Lucy. Fire the Lucy webhook. Raise db.TaskError when it cannot move."""
+# ---- Muse level -----------------------------------------------------------------------------
+
+def muse_webhook_config() -> tuple[str, str] | None:
+    """Return (url, secret) when the optional Muse webhook is on, else None."""
+    url = os.environ.get("FIXER_MUSE_WEBHOOK_URL", "").strip()
+    secret = os.environ.get("FIXER_MUSE_WEBHOOK_SECRET", "").strip()
+    if url and secret:
+        return url, secret
+    if url:
+        log.warning("muse webhook is off: set FIXER_MUSE_WEBHOOK_SECRET too")
+    return None
+
+
+def muse_set_up() -> bool:
+    """Muse is set up when she can learn about questions: she has a /agent-pending key or public counter, or a webhook."""
+    from . import pending
+
+    return bool(os.environ.get("FIXER_MUSE_WEBHOOK_URL", "").strip()) or pending.is_enabled("muse")
+
+
+def muse_timeout_min() -> int:
+    try:
+        return max(1, int(os.environ.get("MUSE_ANSWER_TIMEOUT_MIN") or 30))
+    except ValueError:
+        return 30
+
+
+def _post_muse(question: dict, url: str, secret: str) -> bool:
+    title = lucy_webhook._clean(question.get("title") or question.get("text") or "", secret)
+    body = {"event": "question_asked", "level": "muse", "question_id": question["id"], "title": title,
+            "agent": question.get("agent"), "lane": question.get("lane"), "task_id": question.get("task_id")}
+    return lucy_webhook._post(body, secret, url)
+
+
+MUSE_TRIES = 2
+
+
+def _notify_muse(question: dict) -> bool:
+    """Send question_asked to Muse (only when her webhook is set). Return False when it failed after the retries."""
+    cfg = muse_webhook_config()
+    if cfg is None:
+        return True  # Muse polls /agent-pending: nothing to send
+    for _ in range(MUSE_TRIES):
+        try:
+            if _post_muse(question, *cfg):
+                return True
+        except Exception as e:  # noqa: BLE001 - try again, then go to Lucy
+            log.warning("muse webhook failed: %s", type(e).__name__)
+    return False
+
+
+def _log_move(actor: str, q: dict, text: str) -> None:
+    events.record("other", "info", actor=actor, task_id=q.get("task_id"), repo=q.get("repo"), pr=q.get("pr"),
+                  note=text[:300], notify=False)
+
+
+def to_lucy(question_id: str, note: str | None, actor: str, from_levels: tuple[str, ...], log_text: str) -> dict | None:
+    """Conditional move to Lucy (one winner), one 문서함 entry, one Lucy webhook. None = someone else won."""
+    moved = db.hand_to_lucy(question_id, note, from_levels, actor)
+    if moved is None:
+        return None
+    _log_move(actor, moved, log_text)
+    lucy_webhook.notify_question_asked(moved)  # question_asked:<id> is sent once only
+    return moved
+
+
+def to_muse(question_id: str, note: str | None, actor: str, from_levels: tuple[str | None, ...],
+            log_text: str) -> dict | None:
+    """Conditional move to the Muse level (one winner), one 문서함 entry, the optional Muse webhook.
+    When the webhook fails after the retries the question goes on to Lucy. None = someone else won."""
+    moved = db.hand_to_muse(question_id, note, from_levels, actor)
+    if moved is None:
+        return None
+    _log_move(actor, moved, log_text)
+    try:
+        ok = _notify_muse(moved)
+    except Exception as e:  # noqa: BLE001
+        log.warning("muse notify failed: %s", type(e).__name__)
+        ok = False
+    if ok:
+        return moved
+    again = to_lucy(question_id, "Muse 웹훅 전달 실패", "tachikoma", ("muse",),
+                    f"뮤즈 웹훅 실패: 루시에게 올림 - {moved['text']}")
+    return again or db.get_question(question_id)
+
+
+def move_up(question_id: str, reason: str | None, actor: str, log_text: str) -> dict | None:
+    """The next level above Hermes: Muse when she is set up, else Lucy (the old behavior). Used by the Hermes
+    timeout and the free-LLM hand-off."""
+    if muse_set_up():
+        return to_muse(question_id, reason, actor, ("hermes",), log_text)
+    moved = db.hand_to_lucy(question_id, reason)
+    if moved is not None:
+        lucy_webhook.notify_question_asked(moved)
+    return moved
+
+
+def _open_question(question_id: str) -> dict:
     q = db.get_question(question_id)
     if q is None:
         raise db.TaskError("question not found", 404)
     if q["status"] != "open":
         raise db.TaskError("question is not open", 409)
+    return q
+
+
+def escalate(question_id: str, note: str | None, actor: str = "hermes") -> dict:
+    """Hermes or Muse gives the question to Lucy. Fire the Lucy webhook (once). Raise db.TaskError when it cannot move."""
+    q = _open_question(question_id)
     if q["route_to"] == "lucy":
         raise db.TaskError("question is already with Lucy", 409)
-    if q["route_to"] is None:  # it never went through Hermes (routing was off): claim it so only one path sends
+    if actor == "hermes" and q["route_to"] == "muse":
+        raise db.TaskError("question is at the Muse level; Muse decides", 409)
+    if q["route_to"] is None and actor == "hermes":
+        db.mark_sent_to_hermes(question_id)  # it never went through Hermes (routing was off): claim it so only one path sends
+    levels = ("hermes",) if actor == "hermes" else ("hermes", "muse")
+    if actor == "muse" and q["route_to"] is None:
         db.mark_sent_to_hermes(question_id)
-    moved = db.hand_to_lucy(question_id, note)
+    moved = to_lucy(question_id, note, actor, levels,
+                    f"루시에게 올림 ({actor}): {q['text'][:120]}" + (f" - 이유: {note}" if note else ""))
     if moved is None:
         raise db.TaskError("question is already with Lucy", 409)
-    lucy_webhook.notify_question_asked(moved)
     return moved
+
+
+def escalate_to_muse(question_id: str, note: str | None) -> dict:
+    """Hermes gives the question to the Muse level. When Muse is not set up it goes straight to Lucy."""
+    q = _open_question(question_id)
+    if q["route_to"] in ("lucy", "muse"):
+        raise db.TaskError(f"question is already at the {q['route_to']} level", 409)
+    if not muse_set_up():
+        return escalate(question_id, note, "hermes")
+    moved = to_muse(question_id, note, "hermes", ("hermes", None),
+                    f"뮤즈에게 올림 (hermes): {q['text'][:120]}" + (f" - 이유: {note}" if note else ""))
+    if moved is None:
+        raise db.TaskError("question already moved", 409)
+    return moved
+
+
+def muse_fallback_pass(now: datetime | None = None) -> int:
+    """A question that sat at the Muse level longer than MUSE_ANSWER_TIMEOUT_MIN goes to Lucy. Never raise."""
+    sent = 0
+    try:
+        now = now or datetime.now(timezone.utc)
+        cutoff = (now - timedelta(minutes=muse_timeout_min())).isoformat(timespec="seconds")
+        for qid in db.muse_timed_out(cutoff):
+            q0 = db.get_question(qid)
+            q = to_lucy(qid, f"{muse_timeout_min()}분 안에 답이 없어 올라옴", "tachikoma", ("muse",),
+                        f"뮤즈가 {muse_timeout_min()}분 안에 답하지 않음(timeout): 루시에게 올림 - {q0['text'][:120]}")
+            if q is not None:
+                sent += 1
+    except Exception as e:  # noqa: BLE001
+        try:
+            log.warning("muse fallback failed: %s", type(e).__name__)
+        except Exception:  # noqa: BLE001
+            pass
+    return sent
 
 
 def lucy_timeout_min() -> int:
@@ -233,9 +372,8 @@ def fallback_pass(now: datetime | None = None) -> int:
         now = now or datetime.now(timezone.utc)
         cutoff = (now - timedelta(minutes=timeout_min())).isoformat(timespec="seconds")
         for qid in db.hermes_timed_out(cutoff):
-            q = db.hand_to_lucy(qid)  # one winner: Hermes may have escalated at the same time
-            if q is not None:
-                lucy_webhook.notify_question_asked(q)
+            q = move_up(qid, None, "tachikoma", f"Hermes가 {timeout_min()}분 안에 답하지 않음(timeout): 다음 단계로 올림")
+            if q is not None:  # one winner: Hermes may have escalated at the same time
                 sent += 1
     except Exception as e:  # noqa: BLE001
         try:
