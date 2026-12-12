@@ -770,3 +770,21 @@ def test_unreadable_pr_state_is_shown_and_recorded_once(client, env, fake, monke
     automerge.advance(blocker["id"])
     assert not automerge.get_row(blocker["id"])["note"]
     assert automerge.CHECK_FAIL not in automerge.repo_wait(db.get_task(waiter["id"]))["reason"]
+
+
+def test_old_repo_wait_note_is_not_shown_as_the_reason_when_nothing_blocks(client, env, monkeypatch, fake):  # noqa: F811
+    """The wait note is written once; when the blocker is gone the page says why the task is still here instead."""
+    monkeypatch.setenv("FIXER_MAX_CONCURRENT", "1")
+    t = db.create_task("personal", "뒤 작업", triage="now", repo="menkinds/fixer")
+    db.set_dispatch(t["id"], "waiting_repo", "같은 저장소(menkinds/fixer)의 PR이 아직 열려 있어 기다립니다: 옛 작업")
+    busy = db.create_task("personal", "다른 저장소 작업", triage="now", repo="menkinds/other")
+    with db.immediate() as conn:
+        conn.execute("UPDATE tasks SET status='running' WHERE id=?", (busy["id"],))
+    html = client.get(f"/personal/tasks/{t['id']}").text
+    assert "이제 막지 않습니다" in html and "1개가 실행 중" in html and "이전 기록" in html
+    with db.immediate() as conn:
+        conn.execute("UPDATE tasks SET status='done' WHERE id=?", (busy["id"],))
+    assert "곧 보냅니다" in client.get(f"/personal/tasks/{t['id']}").text
+    with db.immediate() as conn:
+        conn.execute("UPDATE tasks SET retry_count=3 WHERE id=?", (t["id"],))
+    assert "3번 실패" in client.get(f"/personal/tasks/{t['id']}").text
