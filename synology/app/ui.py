@@ -206,13 +206,31 @@ async def _read_uploads(files: list[UploadFile]) -> list[tuple[str, bytes]]:
     return out
 
 
+def _held(task: dict) -> str:
+    """Why a task marked waiting_repo is not sent although nothing holds its repo now (its note is old)."""
+    if task["retry_count"] >= db.MAX_SENDS:
+        return f"보내기를 {db.MAX_SENDS}번 실패해 멈췄습니다. '다시 보내기'로 처음부터 보내세요."
+    due = db.parse_ts(task.get("next_attempt_at"))
+    if due is not None and due > db.parse_ts(db._now()):
+        return f"실패한 뒤 잠시 쉬는 중입니다. {kst(task['next_attempt_at'])}에 다시 보냅니다."
+    if not db.is_eligible(task):
+        return "보낼 수 있는 상태가 아닙니다(승인 또는 분류 '지금'이 필요합니다)."
+    settings = load_settings()
+    running = sum(1 for t in db.list_tasks(task["lane"]) if t["status"] == "running")
+    if running >= settings.max_concurrent:
+        return f"같은 칸에서 이미 {running}개가 실행 중이라 자리가 나면 보냅니다."
+    return "곧 보냅니다(15초마다 확인합니다)."
+
+
 def _task_page(request: Request, lane: str, task: dict, error, status_code: int = 200) -> HTMLResponse:
     rp = request.query_params.get("rp", "")
     revs, info = db.list_revisions(task["id"], rp)
     rpg = paging.build(request, "rp", rp, info["total"])
+    wait = automerge.repo_wait(task) if task.get("dispatch_status") == "waiting_repo" else None
     return _page(request, "task.html", status_code, lane=lane, task=task, error=error, repos=repo_choices(lane),
                  pipeline=automerge.get_row(task["id"]),
-                 wait=automerge.repo_wait(task) if task.get("dispatch_status") == "waiting_repo" else None,
+                 wait=wait,
+                 held=_held(task) if task.get("dispatch_status") == "waiting_repo" and not wait else None,
                  now_utc=db._now(), fix_skip=automerge.fix_skip(task),
                  can_approve_merge=automerge.can_approve(task, automerge.get_row(task["id"])), revisions=revs, rpg=rpg,
                  files=attachments.list_for_task(task["id"]), max_count=attachments.max_count(),
