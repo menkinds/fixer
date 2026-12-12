@@ -285,13 +285,16 @@ def _usage_view() -> dict | None:
 QTAB_NAMES = {"hermes": "에르메스가 답한 질문", "lucy": "루시가 답할 질문", "owner": "용용이 답할 질문"}
 
 
-def _qfilter(to: str, archive: bool):
+QLEVELS = {"lucy": "루시", "hermes": "에르메스", "muse": "뮤즈", "all": "전체"}
+
+
+def _qfilter(to: str, archive: bool, level: str | None = None):
     """The one filter of a 질문함 tab. Return (count, page): both use the same statuses and flags.
     Tab hermes is always the archive list. The tab count and the list come from this function only."""
     if to == "hermes":
         statuses, extra = ("answered",), {"by_hermes": True}
     elif not archive:
-        statuses, extra = ("open",), {}
+        statuses, extra = ("open",), ({"level": level or "lucy"} if to == "lucy" else {})  # lucy tab: lucy level unless filtered
     elif to == "owner":
         statuses, extra = ("answered", "withdrawn"), {}
     else:
@@ -307,13 +310,17 @@ def _questions_ctx(request: Request, to: str) -> dict:
     q = request.query_params
     archive_view = to == "hermes" or q.get("view") == "archive"
     counts = {t: _qfilter(t, archive_view)[0]() for t in QTAB_NAMES}
-    count, page = _qfilter(to, archive_view)
-    pg = paging.build(request, "page", q.get("page"), counts[to])
+    level = q.get("level") if q.get("level") in QLEVELS else "lucy"
+    count, page = _qfilter(to, archive_view, level)
+    pg = paging.build(request, "page", q.get("page"), count())
     rows, _ = page(pg["page"])
     tabs = [dict(key=t, name=QTAB_NAMES[t], count=counts[t], label=f"{QTAB_NAMES[t]} ({counts[t]})",
                  href=f"/questions?to={t}" + ("&view=archive" if archive_view and t != "hermes" else ""))
             for t in QTAB_NAMES]
+    levels = [dict(key=k, name=n, active=k == level, href=f"/questions?to=lucy&level={k}",
+                   count=db.count_questions(("open",), level=None if k == "all" else k)) for k, n in QLEVELS.items()]
     return dict(lane=None, active="questions", to=to, archive_view=archive_view, rows=rows, pg=pg, tabs=tabs,
+                levels=levels if to == "lucy" and not archive_view else None, level=level,
                 archive_count=_qfilter(to, True)[0]() if to != "hermes" else counts[to])
 
 

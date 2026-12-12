@@ -44,6 +44,7 @@ mcp_servers:
         - list_questions
         - answer_question
         - report_event
+        - escalate_to_muse
         - escalate_to_lucy
         - get_task_history
         - get_attachment

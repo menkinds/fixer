@@ -42,7 +42,8 @@ def task(client):
 def test_table_lists(client):
     assert {a.name for a in agents.AGENTS} >= {"lucy", "muse", "hermes"}
     assert agents.BY_NAME["lucy"].tools is None
-    assert set(agents.HERMES_TOOLS) <= set(agents.MUSE_TOOLS) | {"escalate_to_lucy"}
+    assert set(agents.HERMES_TOOLS) <= set(agents.MUSE_TOOLS) | {"escalate_to_muse"}
+    assert "escalate_to_lucy" in agents.MUSE_TOOLS and "escalate_to_muse" not in agents.MUSE_TOOLS
     for t in ("answer_question", "create_task", "close_task", "ask_lucy", "update_task"):
         assert t in agents.MUSE_TOOLS and t not in ("close_task", "ask_lucy", "update_task") or t in agents.MUSE_TOOLS
     for t in ("close_task", "ask_lucy", "update_task"):

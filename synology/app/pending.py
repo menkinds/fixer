@@ -36,6 +36,11 @@ def _public() -> set[str]:
     return {n for n in (p.strip().lower() for p in raw) if n}
 
 
+def is_enabled(agent: str) -> bool:
+    """True when the agent has a key in FIXER_PENDING_KEYS or is listed in FIXER_PENDING_PUBLIC_AGENTS."""
+    return agent in _public() or any(name == agent for name, _ in _config())
+
+
 def _find(cfg: list[tuple[str, str]], given: str) -> str | None:
     found = None
     for name, key in cfg:  # no early exit: same work for every key
