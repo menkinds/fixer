@@ -53,7 +53,7 @@ def count_open(agent: str) -> tuple[int, str]:
     conn = db.connect()
     try:
         n = conn.execute(f"SELECT COUNT(*) FROM questions WHERE {where}", args).fetchone()[0]
-        row = conn.execute(f"SELECT id FROM questions WHERE {where} ORDER BY created_at DESC, id DESC LIMIT 1",
+        row = conn.execute(f"SELECT id FROM questions WHERE {where} ORDER BY created_at DESC, rowid DESC LIMIT 1",
                            args).fetchone()
     finally:
         conn.close()
