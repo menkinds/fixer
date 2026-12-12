@@ -74,7 +74,9 @@ PLAIN_KEYS: tuple[str, ...] = (
     "FIXER_HERMES_URL",
 )
 
-ALL_KEYS: tuple[str, ...] = tuple(DEFAULTS) + PLAIN_KEYS + SECRET_KEYS
+OPTIONAL_KEYS: tuple[str, ...] = ("FIXER_PENDING_PUBLIC_AGENTS",)
+
+ALL_KEYS: tuple[str, ...] = tuple(DEFAULTS) + PLAIN_KEYS + SECRET_KEYS + OPTIONAL_KEYS
 
 INT_KEYS = ("FIXER_PORT",)
 FLAG_KEYS = ("FIXER_ENABLED", "FIXER_DISPATCH")

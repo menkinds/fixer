@@ -3,6 +3,8 @@
 FIXER_PENDING_KEYS holds `agent:key,agent:key`. The key picks the agent; the caller cannot pick another one.
 Only the levels hermes, muse and lucy are supported. owner is never supported (owner questions stay private).
 The answer holds only the agent name, a count and a short hash. No text, ids, task ids or repo names.
+FIXER_PENDING_PUBLIC_AGENTS (comma list, optional) names agents that may read `?agent=<name>` with no key and
+without an entry in FIXER_PENDING_KEYS. A listed name that is not a supported agent gives 404.
 Key values are never logged. There is no rate limit: the app has no rate limit helper.
 """
 
@@ -27,6 +29,11 @@ def _config() -> list[tuple[str, str]]:
         if name in LEVELS and key:
             out.append((name, key))
     return out
+
+
+def _public() -> set[str]:
+    raw = os.environ.get("FIXER_PENDING_PUBLIC_AGENTS", "").split(",")
+    return {n for n in (p.strip().lower() for p in raw) if n}
 
 
 def _find(cfg: list[tuple[str, str]], given: str) -> str | None:
@@ -62,8 +69,17 @@ def count_open(agent: str) -> tuple[int, str]:
 
 @router.get(PATH, include_in_schema=False)
 def agent_pending(response: Response, key: str | None = Query(default=None),
+                  agent: str | None = Query(default=None),
                   authorization: str | None = Header(default=None)) -> dict:
     cfg = _config()
+    public = _public()
+    requested = (agent or "").strip().lower()
+    if requested and requested in public:  # public agent: counter without a key
+        if requested not in LEVELS:
+            raise HTTPException(404)
+        response.headers["Cache-Control"] = "no-store"
+        n, h = count_open(requested)
+        return {"agent": requested, "open": n, "latest_id_hash": h}
     if not cfg:
         raise HTTPException(404)
     response.headers["Cache-Control"] = "no-store"
