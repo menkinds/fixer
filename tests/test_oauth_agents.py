@@ -213,3 +213,45 @@ def test_no_token_values_leak(client, caplog):
     assert access not in dump and refresh not in dump
     meta = client.get("/.well-known/oauth-authorization-server").json()
     assert meta["revocation_endpoint"].endswith("/oauth/revoke") and "refresh_token" in meta["grant_types_supported"]
+
+
+def _issue(c, **form):
+    data = {"agent": "miu", "role": "hermes", "lane": ["personal"], "scope": "read", "days": "90", **form}
+    return c.post("/agents/issue", headers=OWNER, data=data)
+
+
+def test_admin_tab_issues_a_key_that_works_on_mcp_once_shown(client):
+    page = client.get("/agents", headers=OWNER).text
+    assert 'href="/agents"' in page and 'aria-label="관리자"' in page and 'action="/agents/issue"' in page
+    r = _issue(client)
+    assert r.status_code == 200 and r.headers["cache-control"] == "no-store"
+    key = re.search(r'id="new-key" readonly value="(fxo_[^"]+)"', r.text).group(1)
+    assert key not in client.get("/agents", headers=OWNER).text  # shown once
+    assert listed(client, key) == set(agents.HERMES_TOOLS)  # the role's list; read scope is checked per call
+    assert call(client, key, "list_tasks", {})["isError"] is False
+    res = call(client, key, "create_task", {"lane": "personal", "title": "x"})
+    assert res["isError"] is True and text(res)["code"] == 403
+    # plain API key fields: the key without "Bearer", or in X-Api-Key
+    for h in ({"Authorization": key}, {"X-Api-Key": key}):
+        body = {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}
+        assert client.post("/mcp", json=body, headers=h).status_code == 200
+    assert client.post("/mcp", json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"},
+                       headers={"X-Api-Key": "fxo_wrong"}).status_code == 401
+    page = client.get("/agents", headers=OWNER).text
+    assert 'data-agent="miu"' in page and "관리자 발급 키" in page and "만료" in page
+    rid = re.search(r'data-agent="miu".*?action="/agents/(\d+)/revoke"', page, re.S).group(1)
+    client.post(f"/agents/{rid}/revoke", headers=OWNER, follow_redirects=False)
+    assert client.post("/mcp", json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"},
+                       headers={"X-Api-Key": key}).status_code == 401
+
+
+def test_issue_key_owner_only_and_checked(client):
+    assert client.post("/agents/issue", headers=OTHER, data={"agent": "miu"}).status_code == 403
+    assert _issue(client, agent="lucy", role="hermes").status_code == 400  # a known name keeps its own role
+    assert _issue(client, days="7").status_code == 400
+    assert _issue(client, lane=[]).status_code == 400
+    bad = client.post("/agents/issue", headers={**OWNER, "Origin": "https://evil.example"},
+                      data={"agent": "miu", "role": "hermes", "lane": "personal", "scope": "read", "days": "90"})
+    assert bad.status_code == 403
+    r = _issue(client, scope="write", days="0")
+    assert r.status_code == 200 and "만료 없음" in r.text
