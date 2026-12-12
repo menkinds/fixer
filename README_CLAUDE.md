@@ -3,6 +3,8 @@
 > 최종 갱신: 2026-12-11
 
 ## 현재 상태
+- 2026-12-12 (질문 체인 Hermes→Muse→Lucy): 질문에 처리 단계(hermes/muse/lucy), `escalate_to_muse`(Hermes)·`escalate_to_lucy`(Hermes·Muse, note 필수), 뮤즈 웹훅·30분 시간 초과·웹훅 실패 시 자동 루시, 루시 웹훅은 질문당 1번. 질문함 루시 탭은 루시 단계만+필터. 새 테스트 13개 통과, 전체 pytest는 끝까지 못 돌림. (logs/sessions/2026-12-12-question-chain.md)
+  - **용진이 NAS에서 할 일**: ① FIXER `.env`에 `FIXER_MUSE_WEBHOOK_URL`·`FIXER_MUSE_WEBHOOK_SECRET`(뮤즈를 웹훅으로 깨울 때만, 선택)·`MUSE_ANSWER_TIMEOUT_MIN`(선택, 기본 30) ② FIXER 컨테이너 다시 만들기(DB 열 자동 추가) ③ Hermes `data/config.yaml`의 MCP include에 `escalate_to_muse` 추가(`deploy/hermes/config.yaml` 참고) 후 Hermes 재시작 ④ 뮤즈는 OAuth로 연결(이름 muse).
 - 2026-12-11 (에르메스 시간·추이 차트): 에르메스 시각 KST 변환·제목 60자 통일, 추이 차트 축·격자·리셋·급증 표시·요약 카드·기록 없음 범례. 관련 테스트 통과, 전체 pytest·브라우저 확인 미확인. [[fixer-2026-12-11-runner-hook-20261211-044002-c80067-2]]
 - 2026-12-11 (MCP 에이전트 OAuth 승인): 에이전트는 이제 OAuth 승인 화면으로 연결(소유자가 이름·역할·lane·읽기/쓰기 선택, 리프레시·revoke, `/agents` 소유자 화면). `FIXER_MUSE_TOKEN` 제거(아래 옛 Muse 안내 ①②는 무효), LUCY/LARA/MOTOKO/HERMES 토큰은 legacy로 유지. (logs/sessions/2026-12-11-oauth-agents.md)
   - **용진이 NAS에서 할 일**: ① FIXER `.env`의 `FIXER_OAUTH_ALLOWED_EMAILS`에 소유자 이메일 넣기(**비면 아무도 승인 못 함**) 및 `FIXER_MUSE_TOKEN` 줄 지우기 ② FIXER 컨테이너 다시 만들기(.env 반영 + DB 열 추가 자동) ③ Cloudflare Access에서 `/oauth/revoke`가 `/oauth/token`과 같은 우회 규칙에 들어가는지 확인(내가 설정은 안 건드림).
