@@ -47,6 +47,7 @@ SECRET_KEYS: tuple[str, ...] = (
     "FIXER_GITHUB_TOKEN",
     "FIXER_NAS_RUNNER_TOKEN",
     "FIXER_HERMES_API_KEY",
+    "FIXER_PENDING_KEYS",
 )
 
 PLAIN_KEYS: tuple[str, ...] = (
