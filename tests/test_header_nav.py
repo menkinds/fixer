@@ -5,8 +5,8 @@ from app.icons import NAV_ICONS
 from tests.test_mcp_dispatch import client, env, hook  # noqa: F401
 
 PAGES = ["/inbox", "/personal", "/company", "/questions", "/events", "/hermes", "/usage", "/repos"]
-ORDER = ["/", "/inbox", "/questions", "/events", "/hermes", "/usage", "/repos"]
-LABELS = ["작업 흐름", "작업함", "질문함", "문서함", "에르메스", "추이", "저장소 설정"]
+ORDER = ["/", "/inbox", "/questions", "/events", "/hermes", "/usage", "/repos", "/agents"]
+LABELS = ["작업 흐름", "작업함", "질문함", "문서함", "에르메스", "추이", "저장소 설정", "관리자"]
 
 
 def header(html):
@@ -41,7 +41,7 @@ def test_icons_match_home_and_header(client):
     hdr = header(client.get("/inbox").text)
     nav = hdr.split("<nav", 1)[1]
     anchors = re.findall(r'<a href="([^"]+)" class="ib[^"]*".*?</a>', nav, re.S)
-    assert len(anchors) == 7
+    assert len(anchors) == 8
     # compare svg bodies of shared items against home diagram nodes
     from app.icons import ICONS
     for key in ("tasks", "questions", "docs", "hermes", "usage", "repo"):
@@ -49,14 +49,15 @@ def test_icons_match_home_and_header(client):
         assert body in home, key
         assert body in nav, key
     assert NAV_ICONS == {"flow": "activity", "tasks": "list-checks", "questions": "circle-help", "docs": "scroll-text",
-                         "hermes": "bot-message-square", "usage": "chart-line", "repo": "github"}
+                         "hermes": "bot-message-square", "usage": "chart-line", "repo": "github",
+                         "admin": "shield"}
 
 
 def test_active_page_and_tooltips(client):
     h = header(client.get("/events").text)
     assert re.search(r'class="ib on" aria-current="page" aria-label="문서함"', h)
     assert h.count('aria-current="page"') == 1
-    assert h.count("data-tip=") == 7 and "title=" not in h
+    assert h.count("data-tip=") == 8 and "title=" not in h
 
 
 def test_css_and_js_rules():

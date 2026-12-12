@@ -64,11 +64,11 @@ def mcp_caller(request: Request, authorization: str | None = Header(default=None
     if found is not None:
         _touch(found[1])
         return found[0], "write", found[1], found[1]
-    scheme, _, token = (authorization or "").partition(" ")
-    if scheme.lower() == "bearer" and token.strip():
+    raw = _mcp_key(request, authorization)
+    if raw:
         from . import oauth
 
-        t = oauth.lookup_token(token.strip())
+        t = oauth.lookup_token(raw)
         if t is not None:
             if t["agent"] in agents.BY_NAME:  # the home page shows when a known agent was last seen
                 _touch(t["agent"])
@@ -76,6 +76,18 @@ def mcp_caller(request: Request, authorization: str | None = Header(default=None
     raise HTTPException(
         status_code=401, detail="invalid token",
         headers={"WWW-Authenticate": f'Bearer realm="fixer", resource_metadata="{_meta_url(request)}"'})
+
+
+def _mcp_key(request: Request, authorization: str | None) -> str:
+    """The OAuth or owner-issued key from `Authorization: Bearer <key>`.
+    Clients with a plain API key field may send `Authorization: <key>` or `X-Api-Key: <key>` instead (fxo_ keys only)."""
+    scheme, _, token = (authorization or "").partition(" ")
+    if scheme.lower() == "bearer" and token.strip():
+        return token.strip()
+    for value in ((authorization or "").strip(), request.headers.get("x-api-key", "").strip()):
+        if value.startswith("fxo_") and " " not in value:
+            return value
+    return ""
 
 
 def _meta_url(request: Request) -> str:

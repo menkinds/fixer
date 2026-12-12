@@ -551,7 +551,7 @@ def list_connections(offset: int, limit: int) -> list[dict]:
     conn = db.connect()
     try:
         rows = conn.execute(
-            "SELECT id, client_name, agent, role, lanes, scope, created_at, last_used_at FROM oauth_tokens"
+            "SELECT id, client_id, client_name, agent, role, lanes, scope, created_at, expires_at, last_used_at FROM oauth_tokens"
             f" WHERE {_LIVE} ORDER BY id DESC LIMIT ? OFFSET ?", (_iso(_now()), limit, offset)).fetchall()
     finally:
         conn.close()
@@ -559,10 +559,37 @@ def list_connections(offset: int, limit: int) -> list[dict]:
     for r in rows:
         d = dict(r)
         d["agent"] = d["agent"] or "lucy"
+        d["issued"] = d.pop("client_id") == ISSUED_CLIENT
+        d["no_end"] = d["expires_at"] == _iso(NO_END)
         d["role"] = d["role"] if d["role"] in agents.BY_NAME else "lucy"
         d["lanes"] = [l for l in db.LANES if l in (d["lanes"] or "").split(",")] or list(db.LANES)
         out.append(d)
     return out
+
+
+ISSUED_CLIENT = "owner-issued"
+ISSUED_NAME = "관리자 발급 키"
+KEY_DAYS = (30, 90, 365, 0)  # 0 = no end date (revoke it on the admin page)
+NO_END = datetime(9999, 12, 31, tzinfo=timezone.utc)
+
+
+def issue_key(agent: str, role: str, lanes: tuple[str, ...], scope: str, days: int) -> str:
+    """Owner issues a fixed /mcp key for a client that cannot do OAuth (a plain API key field).
+
+    It is an access token with no refresh token: the same role, lane and scope rules as an OAuth token.
+    Only its hash is stored. The raw key is returned once, to show on the page."""
+    if scope not in SCOPES or days not in KEY_DAYS or not lanes or not set(lanes) <= set(db.LANES):
+        raise ValueError("bad key settings")
+    raw = "fxo_" + secrets.token_urlsafe(32)
+    now = _now()
+    with db.connect() as conn:
+        conn.execute(
+            "INSERT INTO oauth_tokens (token_hash, client_id, client_name, scope, created_at, expires_at, agent, role, lanes)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (sha256(raw), ISSUED_CLIENT, ISSUED_NAME, scope, _iso(now),
+             _iso(now + timedelta(days=days) if days else NO_END), agent, role, ",".join(lanes)))
+    log.info("key issued by owner")
+    return raw
 
 
 def revoke_token(token_id: int) -> bool:

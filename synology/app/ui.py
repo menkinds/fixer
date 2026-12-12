@@ -14,6 +14,7 @@ from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 
+from . import agents as agents_mod
 from . import attachments, automerge, db, events, flow, flowsvg, hermes_status, lucy_webhook, paging, repo_pick, tachikoma
 from .config import load_settings
 from .icons import NAV_ICONS, icon
@@ -372,15 +373,50 @@ def hermes_page(request: Request):
 
 @router.get("/agents", response_class=HTMLResponse)
 def agents_page(request: Request):
-    """Owner page: agents connected with OAuth (name, role, lanes, last used) with a revoke button. 100 per page (?page=N)."""
-    from . import auth, oauth
+    """Admin tab (owner only): issue an /mcp key, and connected agents (name, role, lanes, last used) with a revoke button.
+    100 per page (?page=N)."""
+    from . import oauth
 
     if (blocked := oauth.owner_gate(request)) is not None:
         return blocked
+    return _agents_view(request)
+
+
+def _agents_view(request: Request, **extra) -> HTMLResponse:
+    from . import auth, oauth
+
     pg = paging.build(request, "page", request.query_params.get("page"), oauth.count_connections())
     legacy = [name for env, name in auth.AGENT_NAME.items() if os.environ.get(env)]
     return _page(request, "agents.html", lane=None, active="agents", rows=oauth.list_connections(pg["offset"], pg["limit"]),
-                 pg=pg, legacy=legacy)
+                 pg=pg, legacy=legacy, roles=agents_mod.AGENTS, key_days=oauth.KEY_DAYS, mcp_url=oauth.base_url(request) + "/mcp",
+                 **extra)
+
+
+@router.post("/agents/issue", response_class=HTMLResponse)
+async def agents_issue(request: Request):
+    """Owner issues a fixed /mcp key (for apps with a plain API key field). The key is shown once, never stored."""
+    from . import oauth
+
+    if (blocked := oauth.owner_gate(request)) is not None:
+        return blocked
+    if not oauth.same_origin(request):
+        return HTMLResponse("잘못된 요청", status_code=403)
+    form = await request.form()
+    grant = oauth.parse_grant(form)
+    scope, days = form.get("scope"), form.get("days", "")
+    if isinstance(grant, str):
+        error = grant
+    elif scope not in oauth.SCOPES or not str(days).isdigit() or int(days) not in oauth.KEY_DAYS:
+        error = "권한과 기간을 목록에서 고르세요."
+    else:
+        agent, role, lanes = grant
+        key = oauth.issue_key(agent, role, lanes, scope, int(days))
+        resp = _agents_view(request, issued={"agent": agent, "key": key})
+        resp.headers["Cache-Control"] = "no-store"
+        return resp
+    resp = _agents_view(request, issue_error=error)
+    resp.status_code = 400
+    return resp
 
 
 @router.post("/agents/{token_id}/revoke")
