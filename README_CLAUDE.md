@@ -3,6 +3,7 @@
 > 최종 갱신: 2026-12-11
 
 ## 현재 상태
+- 2026-12-12 (/agent-pending 키 없이 읽기): `FIXER_PENDING_PUBLIC_AGENTS`(선택, 기본 muse)에 적은 에이전트는 `GET /agent-pending?agent=muse`를 키 없이 읽음(`FIXER_PENDING_KEYS` 비어도 200, 응답은 세 필드뿐). 지원 안 하는 이름은 404, 목록이 비면 예전처럼 401. 다른 에이전트는 키 검사 그대로. test_pending 12개 통과, 전체 pytest 끝까지 못 돌림. (logs/sessions/2026-12-12-pending-public-agents.md)
 - 2026-12-12 (수정 PR 병합 뒤 부모 PR 다시 검토): `automerge._review_after_fix`가 CI 수정 작업의 PR이 부모 PR 브랜치에 병합(또는 직접 push)되면, 부모 CI가 끝나 초록일 때 루시에게 `needs_review` 이벤트를 1번 보냄(CI 진행 중이면 다음 틱에 재시도, 병합은 FIXER가 안 함). `waiting_repo` 안내에 `PR #N: CI 통과, 머지 대기` 등 부모 PR 상태 추가. 새 테스트 8개 포함 전체 pytest 739개 통과. 실제 GitHub·루시 연동은 미확인. (logs/sessions/2026-12-12-parent-pr-review-after-fix.md)
 - 2026-12-12 (관리자 탭 아바타 올리기): 관리자 탭에 에이전트별 그림 올리기·"기본으로". 저장은 `<FIXER_DATA_DIR>/avatars/`(패키지 폴더 안 씀), `avatar_url()`은 올린 그림→기본 PNG→"" 순서에 `?v=mtime`, 서빙 `GET /avatars/<id>`. 매직 바이트 검사(png·jpg·webp), 2MB, id `[a-z0-9_-]`, 소유자+Origin 검사. 새 `tests/test_avatar_upload.py` 통과 + 관련 테스트 통과. 전체 pytest·브라우저 표시·실제 NAS 볼륨 유지는 미확인. (logs/sessions/2026-12-12-avatar-upload.md)
 - 2026-12-12 (PR #158 CI 수정): `FIXER_PENDING_KEYS`를 `config.SECRET_KEYS`에 등록, `pending.py` 최신 질문 정렬에 `rowid DESC` 추가. pending·fixer 테스트 23개 통과, 전체 pytest 완주 못 함. (logs/sessions/2026-12-12-pending-ci-fix.md)

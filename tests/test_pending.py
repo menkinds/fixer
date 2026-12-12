@@ -85,3 +85,41 @@ def test_lane_separation(client):
     ask("company")
     assert get(client).json()["open"] == 0  # muse is personal only
     assert get(client, KEY_LUCY).json()["open"] == 1  # lucy sees both lanes
+
+
+def pub(client, monkeypatch, public="muse", keys=None, agent="muse", key=None, bearer=False):
+    monkeypatch.setenv("FIXER_PENDING_PUBLIC_AGENTS", public)
+    if keys is not None:
+        monkeypatch.setenv("FIXER_PENDING_KEYS", keys)
+    params = {"agent": agent}
+    if key and not bearer:
+        params["key"] = key
+    headers = {"Authorization": f"Bearer {key}"} if key and bearer else {}
+    return client.get("/agent-pending", params=params, headers=headers)
+
+
+def test_public_no_key_three_fields(client, monkeypatch):
+    q = ask(route="muse")
+    r = pub(client, monkeypatch)
+    assert r.status_code == 200
+    assert set(r.json()) == {"agent", "open", "latest_id_hash"}
+    assert r.json()["agent"] == "muse" and r.json()["open"] == 1 and q not in r.text
+
+
+def test_public_with_empty_keys(client, monkeypatch):
+    assert pub(client, monkeypatch, keys="").status_code == 200
+
+
+def test_not_public_agent_needs_key(client, monkeypatch):
+    assert pub(client, monkeypatch, agent="hermes").status_code == 401
+    r = pub(client, monkeypatch, agent="hermes", keys="hermes:fake-pend-h-444", key="fake-pend-h-444", bearer=True)
+    assert r.status_code == 200
+
+
+def test_unknown_public_agent_404(client, monkeypatch):
+    assert pub(client, monkeypatch, public="ghost", agent="ghost", keys="").status_code == 404
+
+
+def test_public_empty_old_behavior(client, monkeypatch):
+    assert pub(client, monkeypatch, public="").status_code == 401
+    assert pub(client, monkeypatch, public="", keys="").status_code == 404
