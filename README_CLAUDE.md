@@ -3,6 +3,7 @@
 > 최종 갱신: 2026-12-11
 
 ## 현재 상태
+- 2026-12-12 (관리자 탭 아바타 올리기): 관리자 탭에 에이전트별 그림 올리기·"기본으로". 저장은 `<FIXER_DATA_DIR>/avatars/`(패키지 폴더 안 씀), `avatar_url()`은 올린 그림→기본 PNG→"" 순서에 `?v=mtime`, 서빙 `GET /avatars/<id>`. 매직 바이트 검사(png·jpg·webp), 2MB, id `[a-z0-9_-]`, 소유자+Origin 검사. 새 `tests/test_avatar_upload.py` 통과 + 관련 테스트 통과. 전체 pytest·브라우저 표시·실제 NAS 볼륨 유지는 미확인. (logs/sessions/2026-12-12-avatar-upload.md)
 - 2026-12-12 (PR #158 CI 수정): `FIXER_PENDING_KEYS`를 `config.SECRET_KEYS`에 등록, `pending.py` 최신 질문 정렬에 `rowid DESC` 추가. pending·fixer 테스트 23개 통과, 전체 pytest 완주 못 함. (logs/sessions/2026-12-12-pending-ci-fix.md)
 - 2026-12-12 (에이전트별 열린 질문 개수 주소): `GET /agent-pending`(고정 경로, Bearer 또는 `?key=`). `.env`의 `FIXER_PENDING_KEYS=agent:key,...`로 키가 에이전트를 정함(hermes·muse·lucy만, owner 불가). 응답은 `{"agent","open","latest_id_hash"}` 뿐, `Cache-Control: no-store`, 키는 상수 시간 비교, 틀리거나 없으면 401, 설정이 비면 404. 에이전트가 볼 수 있는 lane만 셈(muse·hermes는 개인만, lucy는 둘 다). 속도 제한은 앱에 도우미가 없어 넣지 않음. 새 `pending.py`, `tests/test_pending.py` 7개 통과. (logs/sessions/2026-12-12-agent-pending.md)
   - **주의**: PR #148(질문 체인)은 문서만 main에 들어가 코드(`escalate_to_muse` 등)가 없음. 그래서 뮤즈 단계는 `questions.route_to = 'muse'`로 셈(루시 단계는 `route_to`가 비었거나 'lucy'). 체인 코드가 같은 값을 쓰면 그대로 맞고, 다른 열을 쓰면 `pending.count_open`만 고치면 됨. 테스트는 DB에 직접 'muse'를 넣어 확인.

@@ -26,6 +26,17 @@
   <button class="primary" type="submit">{{ icon('key-round') }} 키 만들기</button>
 </form>
 </section>
+<section class="card" id="avatars">
+<h2>{{ icon('image') }} 에이전트 아바타</h2>
+<p class="muted">PNG, JPG, WEBP (2MB 이하). 올린 그림이 기본 그림보다 먼저 보입니다. 파일은 데이터 폴더에 저장되어 업데이트해도 남습니다.</p>
+{% if avatar_error %}<p class="err" data-avatar-error>{{ avatar_error }}</p>{% endif %}
+<ul class="avs">{% for a in avatar_rows %}
+<li data-avatar="{{ a.id }}"><span class="gic{{ ' av' if a.url }}">{{ icon('bot') }}{% if a.url %}<img src="{{ a.url }}" alt="{{ a.label }}" onerror="this.remove()">{% endif %}</span>
+<strong>{{ a.label }}</strong> <span class="muted">{{ a.id }}{{ ' · 올린 그림' if a.custom }}</span>
+<form method="post" action="/agents/avatar/{{ a.id }}" enctype="multipart/form-data"><input type="file" name="file" accept="image/png,image/jpeg,image/webp" required aria-label="{{ a.label }} 그림 고르기"><button type="submit">{{ icon('upload') }} 올리기</button></form>
+{% if a.custom %}<form method="post" action="/agents/avatar/{{ a.id }}"><input type="hidden" name="action" value="reset"><button type="submit">{{ icon('rotate-ccw') }} 기본으로</button></form>{% endif %}</li>{% endfor %}</ul>
+</section>
+<style>ul.avs{list-style:none;padding:0;margin:0}ul.avs li{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:6px 0;border-bottom:1px solid var(--line)}ul.avs form{margin:0;display:flex;gap:6px;align-items:center}</style>
 <h2>{{ icon('plug') }} 연결된 에이전트</h2>
 <p class="muted">승인 화면이나 위에서 발급한 키로 연결된 에이전트입니다. 새 에이전트는 MCP 주소(/mcp)에 연결하면 승인 화면이 열립니다. 키 값은 다시 보이지 않습니다.</p>
 {% if legacy %}<p class="muted" data-legacy>{{ icon('shield') }} 옛 고정 토큰(.env)으로 켜진 에이전트: {{ legacy | join(', ') }} (해지는 .env에서 비우고 컨테이너를 다시 만듭니다)</p>{% endif %}

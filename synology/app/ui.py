@@ -11,12 +11,13 @@ from pathlib import Path
 from urllib.parse import urlencode
 
 from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
-from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 
 from . import agents as agents_mod
 from . import attachments, automerge, db, events, flow, flowsvg, hermes_status, lucy_webhook, paging, repo_pick, tachikoma
 from .config import load_settings
+from . import avatars as avatars_mod
 from .avatars import avatar_url
 from .icons import NAV_ICONS, icon
 from .logging_setup import get_logger
@@ -390,7 +391,7 @@ def _agents_view(request: Request, **extra) -> HTMLResponse:
     pg = paging.build(request, "page", request.query_params.get("page"), oauth.count_connections())
     legacy = [name for env, name in auth.AGENT_NAME.items() if os.environ.get(env)]
     return _page(request, "agents.html", lane=None, active="agents", rows=oauth.list_connections(pg["offset"], pg["limit"]),
-                 pg=pg, legacy=legacy, roles=agents_mod.AGENTS, key_days=oauth.KEY_DAYS, mcp_url=oauth.base_url(request) + "/mcp",
+                 pg=pg, avatar_rows=avatar_rows(), legacy=legacy, roles=agents_mod.AGENTS, key_days=oauth.KEY_DAYS, mcp_url=oauth.base_url(request) + "/mcp",
                  **extra)
 
 
@@ -417,6 +418,55 @@ async def agents_issue(request: Request):
         resp.headers["Cache-Control"] = "no-store"
         return resp
     resp = _agents_view(request, issue_error=error)
+    resp.status_code = 400
+    return resp
+
+
+def avatar_rows() -> list[dict]:
+    """Every agent the home flow shows (same ids as flowsvg), with its picture URL ("" = robot icon)."""
+    st = flow.state()
+    personal, company = flowsvg.agent_groups(st)
+    rows, seen = [], set()
+    for ident, label, _role in [("lucy", "루시", ""), ("tachikoma", "타치코마", ""), *personal, *company]:
+        if ident in seen or not avatars_mod.valid_id(ident):
+            continue
+        seen.add(ident)
+        rows.append({"id": ident, "label": label, "url": avatar_url(ident), "custom": avatars_mod.uploaded(ident) is not None})
+    return rows
+
+
+@router.get("/avatars/{ident}")
+def avatar_file(ident: str):
+    p = avatars_mod.uploaded(ident)
+    if p is None:
+        raise HTTPException(status_code=404, detail="no picture")
+    return FileResponse(p, media_type=avatars_mod.EXTS[p.suffix[1:]],
+                        headers={"Cache-Control": "private, max-age=86400", "X-Content-Type-Options": "nosniff"})
+
+
+@router.post("/agents/avatar/{ident}", response_class=HTMLResponse)
+async def agents_avatar(request: Request, ident: str):
+    """Owner uploads (field "file") or resets (field "action"=reset) the picture of one agent."""
+    from . import oauth
+
+    if (blocked := oauth.owner_gate(request)) is not None:
+        return blocked
+    if not oauth.same_origin(request):
+        return HTMLResponse("잘못된 요청", status_code=403)
+    if not avatars_mod.valid_id(ident) or ident not in {r["id"] for r in avatar_rows()}:
+        return HTMLResponse("알 수 없는 에이전트입니다.", status_code=404)
+    form = await request.form()
+    if form.get("action") == "reset":
+        avatars_mod.reset(ident)
+        return RedirectResponse("/agents#avatars", status_code=303)
+    f = form.get("file")
+    if f is None or not hasattr(f, "read"):
+        error = "파일을 고르세요."
+    else:
+        error = avatars_mod.save_upload(ident, await f.read(avatars_mod.MAX_BYTES + 1))
+    if error is None:
+        return RedirectResponse("/agents#avatars", status_code=303)
+    resp = _agents_view(request, avatar_error=error, avatar_error_id=ident)
     resp.status_code = 400
     return resp
 
