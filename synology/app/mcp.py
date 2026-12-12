@@ -115,8 +115,8 @@ TOOLS = [
      _schema({"id": _S, "note": _S}, ["id", "note"])),
     ("escalate_to_lucy",
      "Hermes or Muse. Give an open question to Lucy because you cannot or should not answer it. Fires the Lucy webhook "
-     "(question_asked, once). Add a short reason in note (required for Muse).",
-     _schema({"id": _S, "note": _S}, ["id"])),
+     "(question_asked, once). note = short reason (required).",
+     _schema({"id": _S, "note": _S}, ["id", "note"])),
     ("report_usage",
      "Report the usage of an agent for the FIXER home page. Needs a token with both lanes (Lucy).",
      _schema({"agent": {"type": "string", "enum": list(db.REPORT_AGENTS)},
@@ -437,14 +437,14 @@ def _hermes_call(name: str, args: dict, lanes: tuple[str, ...], actor: str = "he
 
 
 def _escalate(name: str, args: dict, lanes: tuple[str, ...], who: str):
-    """escalate_to_muse (Hermes) and escalate_to_lucy (Hermes, Muse). Each one needs a short reason in note, except
-    Hermes escalate_to_lucy (its note stays optional). question_route writes the 문서함 entry."""
+    """escalate_to_muse (Hermes) and escalate_to_lucy (Hermes, Muse). Each one needs a short reason in note
+    (missing or only spaces = 400, the question is not changed). question_route writes the 문서함 entry."""
     if not isinstance(args.get("id"), str):
         raise ToolFail(400, "id is required")
     if args.get("note") is not None and not isinstance(args["note"], str):
         raise ToolFail(400, "note must be text")
     note = " ".join((args.get("note") or "").split())[:500] or None
-    if note is None and (name == "escalate_to_muse" or who == "muse"):
+    if note is None:
         raise ToolFail(400, "note is required: write a short reason")
     q = db.get_question(args["id"])
     if q is None:
