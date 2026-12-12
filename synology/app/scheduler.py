@@ -228,6 +228,7 @@ def tick() -> None:
         except Exception as e:  # noqa: BLE001 - presence is best effort
             log.warning("tick mark failed: %s", type(e).__name__)
         question_route.fallback_pass()
+        question_route.muse_fallback_pass()
         question_route.owner_fallback_pass()
         poll_once()
         lucy_webhook.resend_pass()  # an event Lucy did not claim: same event_id again (never raises)
@@ -257,6 +258,7 @@ _fallback_thread: threading.Thread | None = None
 def _fallback_loop() -> None:
     while not _stop.wait(FALLBACK_INTERVAL):
         question_route.fallback_pass()
+        question_route.muse_fallback_pass()
 
 
 def _start_fallback() -> None:
