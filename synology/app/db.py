@@ -781,10 +781,12 @@ def is_eligible(task: dict) -> bool:
 
     It may come back after a usage-limit wait or a failed send, when its old job is over,
     its retry count is below MAX_SENDS, and `next_attempt_at` (if set) has passed.
+    waiting_repo is set only by the dispatch pass on a task that was already eligible (its old job over),
+    so it stays eligible: otherwise a resent task that waits for the repo lock would never be checked again.
     """
     if task["retry_count"] >= MAX_SENDS or task["dispatch_status"] in ("sent", "sending"):
         return False
-    if task["job_id"] and task["dispatch_status"] not in ("waiting_limit", "failed"):
+    if task["job_id"] and task["dispatch_status"] not in ("waiting_limit", "failed", "waiting_repo"):
         return False
     due = parse_ts(task.get("next_attempt_at"))
     if due is not None and due > parse_ts(_now()):  # type: ignore[operator]

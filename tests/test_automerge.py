@@ -679,3 +679,21 @@ def test_fix_pr_validation_and_update(env):  # noqa: F811
     t = db.create_task("personal", "x", repo=A)
     assert db.update_task(t["id"], {"fix_pr": "#7"})["fix_pr"] == "7"
     assert db.update_task(t["id"], {"fix_pr": ""})["fix_pr"] is None
+
+
+def test_resent_task_that_waits_for_the_repo_goes_out_when_the_lock_opens(client, env, hook, monkeypatch, fake):  # noqa: F811
+    """A task with an old job (sent before, now back after a failed send) that hits the repo lock must not stay
+    'waiting_repo' forever: once the blocking PR lands it is sent like any other task."""
+    monkeypatch.setenv("FIXER_DISPATCH", "1")
+    monkeypatch.setenv("FIXER_MAX_CONCURRENT", "3")
+    blocker, _ = task_with_pr(client)
+    automerge._open_row(blocker, "j1", "x")  # stage review, PR open: holds menkinds/fixer
+    again = make(client, repo="menkinds/fixer")
+    with db.immediate() as conn:  # it ran once before and its send failed: it may come back
+        conn.execute("UPDATE tasks SET job_id='old-job', dispatch_status='failed' WHERE id=?", (again,))
+    tachikoma.run_pass()
+    assert row(env, again)["dispatch_status"] == "waiting_repo"
+    fake.pr["state"] = "closed"  # the blocking PR is closed (or merged)
+    automerge.advance(blocker["id"])
+    tachikoma.run_pass()
+    assert row(env, again)["status"] == "running"
