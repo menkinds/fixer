@@ -8,5 +8,5 @@
   - 부모 PR이 이미 병합·닫힘이면 `_refresh_pr_state` 앞쪽 분기에서 끝나므로 이벤트 없음.
 - `waiting_repo` 안내: review 단계 PR이 막고 있으면 `· PR #158: CI 통과, 머지 대기`(또는 CI 확인 중 / CI 실패, 수정 필요 / CI 시간 초과, 확인 필요)를 붙임. 값은 파이프라인 `ci_result`에서 읽음(GitHub 호출 없음).
 - 새 .env 키 없음.
-- 테스트: tests/test_automerge.py에 8개 추가(병합 → 이벤트 1번·중복 없음, 직접 push, CI 대기 후 재시도, 안내문, 부모 병합/닫힘, 수정 PR 미병합, fix_pr 없음).
+- 테스트: 전체 pytest 739개 통과(백그라운드, 37분). tests/test_automerge.py에 8개 추가(병합 → 이벤트 1번·중복 없음, 직접 push, CI 대기 후 재시도, 안내문, 부모 병합/닫힘, 수정 PR 미병합, fix_pr 없음).
 - 미확인: 실제 GitHub·루시 웹훅 연동, NAS 배포.
