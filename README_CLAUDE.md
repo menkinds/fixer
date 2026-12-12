@@ -1,8 +1,9 @@
 # README_CLAUDE (/save)
 
-> 최종 갱신: 2026-12-11
+> 최종 갱신: 2026-12-12
 
 ## 현재 상태
+- 2026-12-12 (멈춤 방지·관리자 탭, 클라우드 세션): #149 다시 보낸 작업이 `waiting_repo`에 들어가면 영영 안 나가던 것 고침(`is_eligible` 예외에 waiting_repo). #150 확인 대기 PR이 다른 작업을 막으면 CI 빨강 2시간 뒤 `[CI 수정]` 작업(fix_pr)·24시간 뒤 텔레그램(하루 1번)·PR 상태 못 읽음을 메모·대기 사유에 표시. #151 막는 작업이 없는데 대기면 옛 메모 대신 아직 안 나간 이유 표시. #154 헤더 관리자 탭(/agents)에서 API 키 칸만 있는 앱용 `fxo_` MCP 키 발급(해시만 저장·한 번만 보임·기간 30/90/365/끝 없음), /mcp가 `Authorization: 키`·`X-Api-Key`도 받음, 폰 헤더 8아이콘 한 줄. 같은 세션: #133 홈 폰 앱 칩, #134 에이전트 목록 GBrain group, #140 충돌 해결. 전체 pytest 711 통과·CI 초록, 관리자 화면은 Playwright 360·390px 확인. Meta AI(Miu)가 muse 역할 키로 연결됨(주인 확인).
 - 2026-12-12 (문서함·저장소 속도·검색): `/repos`는 DB만 읽음(GitHub 목록·CI는 스케줄러 `github-sync`가 10분마다 `gh_repos`·`gh_ci`에 저장), `?q=` 이름 검색(쪽·저장 리다이렉트에 유지), `/events`는 인덱스 추가·같은 기록 `×N` 묶음·태그 칩. 시험용 DB에서 /repos 3.4s→약 20ms. 관련 테스트 185개 통과, 전체·실제 NAS 시간·브라우저 미확인. [[fixer-2026-12-12-runner-hook-20261211-024421-082cf8]]
 - 2026-12-12 (에이전트 카드 정리·속도): 홈 요청이 GBrain을 부르지 않고 마지막 좋은 목록(메모리·DB `kv`)으로 그림, 5분마다 백그라운드 갱신. `clean_profile`·`clip_profile`, 카드 360폭·min-height·"더 보기"·"—"·스켈레톤. 별칭은 기존 LEGACY 사용. 관련 테스트 통과, 전체·브라우저 표시 미확인. [[fixer-2026-12-12-runner-hook-20261210-213901-10d21e]]
 - 2026-12-12 (질문 체인 Hermes→Muse→Lucy): 질문에 처리 단계(hermes/muse/lucy), `escalate_to_muse`(Hermes)·`escalate_to_lucy`(Hermes·Muse, note 필수), 뮤즈 웹훅·30분 시간 초과·웹훅 실패 시 자동 루시, 루시 웹훅은 질문당 1번. 질문함 루시 탭은 루시 단계만+필터. 새 테스트 13개 통과, 전체 pytest는 끝까지 못 돌림. (logs/sessions/2026-12-12-question-chain.md)
@@ -51,6 +52,8 @@
 - 텔레그램(2026-12-09 주인 결정): 러너 알림은 FIXER 문서함으로. FIXER 주소·토큰이 없을 때 텔레그램 대체는 유지, FIXER가 못 받을 때도 텔레그램으로(#247). 사용량 한도·escalated 알림은 텔레그램에 남김. 텔레그램 답장으로 질문 답하기는 만들지 않음. 용용 질문 알림(ask_owner)만 텔레그램, 답은 FIXER 질문함.
 
 ## 다음에 할 일
+- 깃허브에서 직접 머지한 PR은 FIXER가 배포를 안 돌림(자동 병합만 `bot-update-fixer` 실행). 손으로 머지하면 NAS에서 `bot-update-fixer`를 따로 돌리거나, main 머리 sha가 바뀌면 배포하는 기능을 넣을지 정하기.
+- 배포 뒤 확인: "픽서 에이전트 카드 정리·속도" 작업이 저장소 대기에서 나갔는지, 안 나갔으면 작업 화면의 새 이유 문구 확인.
 - 러너 확인: gbrain-nas 다시 빌드(#248~#250) 뒤 작업 하나 보내서 ① 텔레그램 조용 ② 시작 알림 제목 한 줄 ③ PR 설명에 한 일·바뀐 파일·확인한 것 ④ `logs/sessions/<저장소>-<날짜>-runner-<브랜치>.md` 생성·README에 한 줄만. FIXER도 업데이트해야 새 작업지시서 저장 규칙(#110)이 나감.
 - NAS 업데이트 순서: ① gbrain-nas(claude-runner·claude-agent) → ② nas-runner(.env `NAS_RUNNER_FIXER_TOKEN`, 다시 빌드) → ③ FIXER(.env `FIXER_NAS_RUNNER_URL=http://127.0.0.1:7856`, `FIXER_NAS_RUNNER_TOKEN`=같은 값) → ④ Hermes 재시작 확인.
 - 배포 뒤 확인: nas-runner를 쓰는 작업 하나가 끝까지 가는지(401=토큰 불일치, 404=nas-runner 토큰 없음). needs_review 작업이 질문함 루시 탭에 뜨는지.
@@ -68,6 +71,7 @@
 
 ## 세션 기록
 
+- [[fixer-2026-12-12-1-handoff]] — FIXER 멈춤 방지(#149·#150·#151)와 관리자 탭 MCP 키 발급(#154), 열린 PR 정리 #2026-12
 - [[fixer-2026-12-09-3-handoff]] — 열린 PR #113·#116 정리, 끝난 PR의 충돌 해결 작업은 보내지 않기(#119) #2026-12
 - [[fixer-2026-12-09-2-handoff]] — 저장소 대기 남은 시간·지금 다시 확인 버튼, 러너 작업 GBrain 반영 확인 #2026-12
 - [[fixer-2026-12-09-1-handoff]] — 러너 기록·보고 정리: 다시 보낸 작업 PR 보고, 보고 요약 유지, README 기록 복구·지우지 않기 규칙, Hermes·GBrain 키 맞춤 #2026-12
