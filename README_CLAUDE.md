@@ -3,6 +3,7 @@
 > 최종 갱신: 2026-12-11
 
 ## 현재 상태
+- 2026-12-12 (아바타 PNG 패키지 포함): package-data에 `static/avatars/*` 추가(옛 `static/*`는 하위 폴더를 안 잡아 설치본에서 404). 새 `tests/test_package_data.py`(static·templates 전 파일이 패턴에 걸리는지, 패턴 빼면 실패 확인). 이미지 빌드·NAS 배포 후 확인은 안 함. (logs/sessions/2026-12-12-avatar-package-data.md)
 - 2026-12-12 (아바타를 main에 합침): PR #144 아바타 브랜치를 main에 merge, 충돌 3개(README·base.html·home.html) 해결. 에이전트 표·역할·스켈레톤은 main 그대로, 사진(`gic` 매크로)을 카드와 빈 카드에 얹음. PNG 8개 그대로. `tests/test_avatars.py` 3개 통과, 전체 pytest는 아래 PR에 결과 적음, 브라우저 표시 미확인. (logs/sessions/2026-12-12-avatars-merge.md)
 - 2026-12-12 (문서함·저장소 속도·검색): `/repos`는 DB만 읽음(GitHub 목록·CI는 스케줄러 `github-sync`가 10분마다 `gh_repos`·`gh_ci`에 저장), `?q=` 이름 검색(쪽·저장 리다이렉트에 유지), `/events`는 인덱스 추가·같은 기록 `×N` 묶음·태그 칩. 시험용 DB에서 /repos 3.4s→약 20ms. 관련 테스트 185개 통과, 전체·실제 NAS 시간·브라우저 미확인. [[fixer-2026-12-12-runner-hook-20261211-024421-082cf8]]
 - 2026-12-12 (에이전트 카드 정리·속도): 홈 요청이 GBrain을 부르지 않고 마지막 좋은 목록(메모리·DB `kv`)으로 그림, 5분마다 백그라운드 갱신. `clean_profile`·`clip_profile`, 카드 360폭·min-height·"더 보기"·"—"·스켈레톤. 별칭은 기존 LEGACY 사용. 관련 테스트 통과, 전체·브라우저 표시 미확인. [[fixer-2026-12-12-runner-hook-20261210-213901-10d21e]]
