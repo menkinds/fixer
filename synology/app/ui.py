@@ -16,11 +16,13 @@ from fastapi.templating import Jinja2Templates
 
 from . import attachments, automerge, db, events, flow, flowsvg, hermes_status, lucy_webhook, paging, repo_pick, tachikoma
 from .config import load_settings
+from .avatars import avatar_url
 from .icons import NAV_ICONS, icon
 from .logging_setup import get_logger
 
 templates = Jinja2Templates(directory=str(Path(__file__).with_name("templates")))
 templates.env.globals["icon"] = icon
+templates.env.globals["avatar_url"] = avatar_url
 templates.env.globals["NAV_ICONS"] = NAV_ICONS
 log = get_logger("fixer.ui")
 
