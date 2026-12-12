@@ -3,6 +3,7 @@
 > 최종 갱신: 2026-12-11
 
 ## 현재 상태
+- 2026-12-11 (에르메스 시간·추이 차트): 에르메스 시각 KST 변환·제목 60자 통일, 추이 차트 축·격자·리셋·급증 표시·요약 카드·기록 없음 범례. 관련 테스트 통과, 전체 pytest·브라우저 확인 미확인. [[fixer-2026-12-11-runner-hook-20261211-044002-c80067-2]]
 - 2026-12-11 (MCP 에이전트 OAuth 승인): 에이전트는 이제 OAuth 승인 화면으로 연결(소유자가 이름·역할·lane·읽기/쓰기 선택, 리프레시·revoke, `/agents` 소유자 화면). `FIXER_MUSE_TOKEN` 제거(아래 옛 Muse 안내 ①②는 무효), LUCY/LARA/MOTOKO/HERMES 토큰은 legacy로 유지. (logs/sessions/2026-12-11-oauth-agents.md)
   - **용진이 NAS에서 할 일**: ① FIXER `.env`의 `FIXER_OAUTH_ALLOWED_EMAILS`에 소유자 이메일 넣기(**비면 아무도 승인 못 함**) 및 `FIXER_MUSE_TOKEN` 줄 지우기 ② FIXER 컨테이너 다시 만들기(.env 반영 + DB 열 추가 자동) ③ Cloudflare Access에서 `/oauth/revoke`가 `/oauth/token`과 같은 우회 규칙에 들어가는지 확인(내가 설정은 안 건드림).
   - **새 에이전트 연결법**: 에이전트의 MCP 설정에 `https://<FIXER 주소>/mcp`만 넣기(토큰 값 없음) → 에이전트가 열어 주는 승인 화면에서 소유자 계정으로 로그인 → 이름(예 muse)·역할·lane(company는 직접 체크)·권한 고르고 "연결 허용". 끊기: `/agents`(저장소 설정 화면 링크)의 X 버튼. Hermes는 지금 .env 토큰 그대로 두고, 나중에 OAuth로 옮기려면 같은 방식으로 이름 hermes·역할 hermes로 연결.

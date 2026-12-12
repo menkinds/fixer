@@ -7,7 +7,7 @@ This module makes no HTTP call. Never log secrets, job prompts, or URLs.
 """
 
 import statistics
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 
 from . import db, telegram
 from .config import Settings
@@ -224,3 +224,96 @@ def daily_peaks(points: list[dict]) -> list[dict]:
                 row[k] = p[k]
     return [{"day": r["day"], "five": "-" if r["five"] is None else f"{r['five']:g}",
              "seven": "-" if r["seven"] is None else f"{r['seven']:g}"} for r in reversed(list(days.values()))]
+
+
+# ---- chart model for /usage: axes, series, reset and spike marks, summary cards ---------------------
+
+PLOT = {"w": 720, "h": 280, "l": 46, "r": 14, "t": 14, "b": 34}
+RESET_DROP = 50.0  # a drop of more than 50 points between two samples is a reset
+SPIKE_RISE = 30.0  # a rise of more than 30 points between two samples is a spike
+KST_TZ = timezone(timedelta(hours=9))
+# Color tokens from static/theme.css: Lara cyan, Lucy magenta, Motoko yellow.
+AGENT_COLORS = {"lara": "var(--neon-cyan)", "lucy": "var(--neon-magenta)", "motoko": "var(--neon-yellow)"}
+
+
+def agent_series(agent: str, days: int) -> list[dict]:
+    """Self-reported samples of one agent, oldest first: [{t (unix), v (percent)}]."""
+    cutoff = (db.parse_ts(db._now()) - timedelta(days=days)).isoformat(timespec="seconds")
+    out = []
+    for r in db.agent_usage_since(agent, cutoff):
+        at = db.parse_ts(r["recorded_at"])
+        if at is not None and isinstance(r["percent_used"], (int, float)):
+            out.append({"t": at.timestamp(), "v": float(r["percent_used"])})
+    return out
+
+
+def x_ticks(t0: float, t1: float, days: int) -> list[dict]:
+    """Axis ticks over [t0, t1]: every 6 hours (HH시) for the 1-day range, else every day (MM/DD), KST."""
+    step = 6 * 3600 if days <= 1 else 86400
+    fmt = "%H시" if days <= 1 else "%m/%d"
+    t = datetime.fromtimestamp(t0, KST_TZ).replace(minute=0, second=0, microsecond=0)
+    if days > 1:
+        t = t.replace(hour=0)
+    else:
+        t = t.replace(hour=(t.hour // 6) * 6)
+    cur = t.timestamp()
+    while cur < t0:
+        cur += step
+    if days > 7:  # 30 days: label every 5th day so the labels do not touch
+        step *= 5
+    out = []
+    while cur <= t1:
+        out.append({"t": cur, "label": datetime.fromtimestamp(cur, KST_TZ).strftime(fmt)})
+        cur += step
+    return out
+
+
+def _fmt_time(t: float) -> str:
+    return datetime.fromtimestamp(t, KST_TZ).strftime("%m/%d %H:%M KST")
+
+
+def chart_model(days: int, now_unix: float | None = None) -> dict:
+    """Everything the template draws. Series with no samples get `n == 0` and no `path`."""
+    p = PLOT
+    t1 = now_unix if now_unix is not None else db.parse_ts(db._now()).timestamp()
+    t0 = t1 - days * 86400
+    pw, ph = p["w"] - p["l"] - p["r"], p["h"] - p["t"] - p["b"]
+    X = lambda t: round(p["l"] + (min(max(t, t0), t1) - t0) / (t1 - t0) * pw, 1)  # noqa: E731
+    Y = lambda v: round(p["t"] + ph - min(max(v, 0), 100) / 100 * ph, 1)  # noqa: E731
+
+    lara = series(days)
+    last = latest() or {}
+    raw = [
+        ("lara-seven", "라라 주간", "lara", "", [(s["t"], s["seven"]) for s in lara if s["seven"] is not None],
+         last.get("seven_reset")),
+        ("lara-five", "라라 5시간", "lara", "6 3", [(s["t"], s["five"]) for s in lara if s["five"] is not None],
+         last.get("five_reset")),
+        ("lucy", "루시", "lucy", "", [(s["t"], s["v"]) for s in agent_series("lucy", days)], None),
+        ("motoko", "모토코", "motoko", "", [(s["t"], s["v"]) for s in agent_series("motoko", days)], None),
+    ]
+    out, resets = [], []
+    for key, label, agent, dash, pts, reset_at in raw:
+        item = {"key": key, "label": label, "agent": agent, "color": AGENT_COLORS[agent], "dash": dash,
+                "n": len(pts), "path": "", "points": [], "cur": None, "max": None, "reset_text": "—"}
+        if pts:
+            coords, prev = [], None
+            for t, v in pts:
+                x, y = X(t), Y(v)
+                coords.append(f"{x:g},{y:g}")
+                tip = f"{label} {v:g}% · {_fmt_time(t)}"
+                spike = prev is not None and v - prev > SPIKE_RISE
+                if spike:
+                    tip += f" · 급증 +{v - prev:g}p"
+                if prev is not None and prev - v > RESET_DROP:
+                    resets.append({"x": x, "tip": f"{label} 리셋 {_fmt_time(t)}"})
+                item["points"].append({"x": x, "y": y, "tip": tip, "spike": spike})
+                prev = v
+            item["path"] = "M" + " L".join(coords)
+            item["cur"], item["max"] = f"{pts[-1][1]:g}", f"{max(v for _, v in pts):g}"
+            if reset_at:
+                item["reset_text"] = _fmt_time(reset_at)
+        out.append(item)
+    return {"series": out, "resets": resets, "plot": p, "x0": p["l"], "x1": p["w"] - p["r"],
+            "y_ticks": [{"label": f"{v}%", "y": Y(v)} for v in (0, 25, 50, 75, 100)],
+            "x_ticks": [{"x": X(t["t"]), "label": t["label"]} for t in x_ticks(t0, t1, days)],
+            "n": sum(s["n"] for s in out)}

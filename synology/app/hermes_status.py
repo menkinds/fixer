@@ -9,7 +9,9 @@ This module only reads. It never writes any Hermes setting or key.
 """
 
 import json
+import math
 import os
+from datetime import datetime, timezone
 import urllib.error
 import urllib.request
 
@@ -46,6 +48,36 @@ def _text(v, n=120) -> str:
     return str(v).strip().replace("\n", " ")[:n] if v not in (None, "") else ""
 
 
+TITLE_MAX = 60
+
+
+def to_iso(v) -> str:
+    """Epoch seconds (int, float or numeric text) or an ISO time as UTC ISO text. A bad value gives ''."""
+    if isinstance(v, bool) or v in (None, ""):
+        return ""
+    try:
+        if isinstance(v, (int, float)) or str(v).strip().replace(".", "", 1).isdigit():
+            sec = float(v)
+            if sec > 1e11:  # milliseconds
+                sec /= 1000
+            if not math.isfinite(sec) or sec <= 0:
+                return ""
+            return datetime.fromtimestamp(sec, timezone.utc).isoformat(timespec="seconds")
+        dt = datetime.fromisoformat(str(v).strip().replace("Z", "+00:00"))
+    except (ValueError, OverflowError, OSError):
+        return ""
+    return (dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)).astimezone(timezone.utc).isoformat(timespec="seconds")
+
+
+def _title(s: dict) -> str:
+    """One title format: the title, else the first 60 characters of the question with an ellipsis."""
+    t = _text(s.get("title") or s.get("name"), 400)
+    if t:
+        return t[:TITLE_MAX] + ("…" if len(t) > TITLE_MAX else "")
+    q = _text(s.get("preview") or s.get("question") or s.get("first_message"), 400)
+    return q[:TITLE_MAX] + ("…" if len(q) > TITLE_MAX else "")
+
+
 def _sessions(data) -> list[dict]:
     items = data
     if isinstance(data, dict):
@@ -56,10 +88,10 @@ def _sessions(data) -> list[dict]:
             continue
         out.append({
             "id": _text(s.get("id") or s.get("session_id"), 40),
-            "title": _text(s.get("title") or s.get("preview") or s.get("name")),
+            "title": _title(s),
             "source": _text(s.get("source") or s.get("platform"), 30),
             "model": _text(s.get("model"), 60),
-            "when": _text(s.get("last_active") or s.get("updated_at") or s.get("started_at") or s.get("created_at"), 40),
+            "when": to_iso(next((s[k] for k in ("last_active", "updated_at", "started_at", "created_at") if s.get(k) not in (None, "")), "")),
             "messages": s.get("message_count") if isinstance(s.get("message_count"), int) else None,
         })
     return out

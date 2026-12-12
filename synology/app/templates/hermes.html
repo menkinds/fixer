@@ -10,7 +10,7 @@
   {% if h.sessions %}
   <table data-sessions>
     <thead><tr><th>제목</th><th>출처</th><th>시각</th></tr></thead>
-    <tbody>{% for s in h.sessions %}<tr><td>{{ s.title or s.id or '(제목 없음)' }}</td><td>{{ s.source }}</td><td>{{ s.when }}</td></tr>{% endfor %}</tbody>
+    <tbody>{% for s in h.sessions %}<tr><td>{{ s.title or s.id or '(제목 없음)' }}</td><td>{{ s.source }}</td>{% set w = s.when|when_kst %}<td>{% if w.iso %}<time class="tip" datetime="{{ w.iso }}" data-tip="{{ w.rel }}" tabindex="0">{{ w.text }}</time>{% else %}—{% endif %}</td></tr>{% endfor %}</tbody>
   </table>
   {% else %}<p class="muted" data-empty>최근 세션이 없습니다.</p>{% endif %}
 {% elif h.sessions_state == 'no_key' %}

@@ -100,3 +100,31 @@ def test_parser_accepts_list_and_junk():
 
 def test_nav_link(client, fake):  # noqa: F811
     assert 'href="/hermes"' in client.get("/hermes").text
+
+
+def test_hermes_times_and_titles(client, monkeypatch):
+    import re
+    from app import hermes_status
+    long_q = "가" * 80
+    sessions = [
+        {"id": "a", "title": "", "preview": long_q, "last_active": 1796859433.12},
+        {"id": "b", "title": "짧은 제목", "started_at": "2026-12-10T12:05:00Z"},
+        {"id": "c", "title": "x", "updated_at": "not a time"},
+        {"id": "d", "title": "y", "created_at": 1796859433},
+    ]
+    monkeypatch.setattr(hermes_status, "fetch", lambda: {"state": "up", "version": "1", "sessions_state": "ok",
+                        "sessions": hermes_status._sessions({"sessions": sessions})})
+    t = client.get("/hermes").text
+    assert not re.search(r"\d{9,}", t)  # no raw epoch number
+    assert "12/10 21:05 KST" in t  # ISO 12:05 UTC is 21:05 KST
+    assert "12/10 " in t and t.count("<time") == 3
+    assert "가" * 60 + "…" in t and "가" * 61 not in t
+    assert "<td>—</td>" in t
+
+
+def test_to_iso_bad_values():
+    from app.hermes_status import to_iso
+    for bad in (None, "", "abc", True, float("nan"), -5, 0):
+        assert to_iso(bad) == ""
+    assert to_iso(1796859433.12) == to_iso("1796859433.12") == to_iso(1796859433)
+    assert to_iso("2026-12-10T12:05:00Z") == "2026-12-10T12:05:00+00:00"
