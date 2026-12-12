@@ -23,6 +23,10 @@ DEFAULT_ON = {"menkinds/fixer": "bot-update-fixer", "menkinds/parts": "bot-updat
 NO_CI_DEFAULT = {"menkinds/parts", "menkinds/studios"}
 ACTIVE = ("ci_wait", "deploy_wait", "mainci_wait")
 GOOD_CONCLUSIONS = ("success", "neutral", "skipped")
+# A review PR that blocks other tasks of its repo (no time limit there, a person must act):
+CI_FIX_AFTER_HOURS = 2     # its CI is red this long: FIXER makes one task that fixes that PR
+STALL_ALERT_HOURS = 24     # blocked this long: one Telegram alert a day
+CHECK_FAIL = "PR 상태를 확인하지 못함"  # pipeline note prefix when the PR state could not be read
 _lock = threading.RLock()
 
 # ---- policy ----------------------------------------------------------------
@@ -280,8 +284,8 @@ def repo_wait(task: dict) -> dict | None:
         stages = ACTIVE + (("review",) if github.enabled() else ())
         found = None
         for r in conn.execute(
-                "SELECT t.id, t.lane, t.title, t.extra_repos, p.repo, p.stage, p.stage_since, p.pr_url FROM task_pipeline p"
-                " JOIN tasks t ON t.id = p.task_id WHERE p.task_id != ?"
+                "SELECT t.id, t.lane, t.title, t.extra_repos, p.repo, p.stage, p.stage_since, p.pr_url, p.note"
+                " FROM task_pipeline p JOIN tasks t ON t.id = p.task_id WHERE p.task_id != ?"
                 f" AND p.stage IN ({','.join('?' * len(stages))}) AND (p.stage != 'review' OR p.pr_state = 'open')"
                 " AND t.status NOT IN ('closed', 'archived')", (task["id"], *stages)):
             shared = sorted(mine & repo_set(dict(r)))
@@ -294,7 +298,9 @@ def repo_wait(task: dict) -> dict | None:
         return None
     r, repo = found
     limit = {"ci_wait": 1, "mainci_wait": 1, "deploy_wait": 2}.get(r["stage"])
-    return {"reason": f"같은 저장소({repo})의 PR이 아직 열려 있어 기다립니다: {r['title'][:60]}",
+    check = r["note"] if (r.get("note") or "").startswith(CHECK_FAIL) else ""
+    return {"reason": f"같은 저장소({repo})의 PR이 아직 열려 있어 기다립니다: {r['title'][:60]}" + (f" · {check}" if check else ""),
+            "check_error": check or None,
             "task_id": r["id"], "lane": r["lane"], "title": r["title"], "stage": r["stage"],
             "until": _plus(r["stage_since"], limit * _timeout_seconds()) if limit else None}
 
@@ -460,7 +466,8 @@ def drop_stale_conflict(task: dict) -> bool:
     Return True when the task was closed. On any GitHub error return False (the task is sent as before).
     """
     row = get_row(task["id"])
-    if not row or row.get("stage") != "pending" or not row.get("conflict_count") or not github.enabled():
+    if not row or row.get("stage") != "pending" or not (row.get("conflict_count") or row.get("note") == "ci_fix") \
+            or not github.enabled():
         return False
     parsed = github.parse_pr_url(row.get("pr_url"))
     if not parsed:
@@ -518,21 +525,110 @@ def _advance(task_id: str) -> str:
 
 
 def _refresh_pr_state(task: dict, row: dict) -> None:
-    """Lucy-owned PRs: learn when they are merged or closed so the repo lock opens."""
+    """Lucy-owned PRs: learn when they are merged or closed so the repo lock opens.
+
+    A failed read is kept in the pipeline note (shown in the wait reason of the tasks behind it).
+    An open PR that blocks other tasks gets a fix task (red CI) and a daily alert (blocked long)."""
     if row["pr_state"] != "open" or not github.enabled():
         return
     ref = github.parse_pr_url(row["pr_url"])
-    if ref:
+    if not ref:
+        _check_failed(task, row, "PR 주소를 읽지 못함")
+        return
+    try:
+        pr = github.get_pr(*ref)
+    except github.GitHubError as e:
+        _check_failed(task, row, f"GitHub 응답 오류 ({type(e).__name__})")
+        return
+    if (row.get("note") or "").startswith(CHECK_FAIL):
+        _upd(task["id"], note=None)  # read again fine
+    if pr["merged"]:
+        _upd(task["id"], pr_state="merged")
+        _close_review(task["id"], "merged")
+    elif pr["state"] == "closed":
+        _upd(task["id"], pr_state="closed")
+        _close_review(task["id"], "closed")
+    else:
+        _review_stall(task, get_row(task["id"]) or row, ref, pr)
+
+
+def _check_failed(task: dict, row: dict, why: str) -> None:
+    note = f"{CHECK_FAIL}: {why}"
+    if row.get("note") == note:
+        return  # already recorded: one event, not one per tick
+    _upd(task["id"], note=note)
+    _ev("pr_check", "fail", task, f"{note} · {row.get('pr_url') or 'PR 주소 없음'}")
+    log.warning("task %s: %s", task["id"], note)
+
+
+def blocked_by(task_id: str) -> list[dict]:
+    """Tasks that wait for the repo lock held by this task."""
+    out = []
+    for lane in db.LANES:
+        for t in db.list_tasks(lane):
+            if t["dispatch_status"] == "waiting_repo" and t["id"] != task_id and t["status"] not in ("closed", "archived"):
+                w = repo_wait(t)
+                if w and w["task_id"] == task_id:
+                    out.append(t)
+    return out
+
+
+def _open_fix_task(pr_url: str) -> bool:
+    conn = db.connect()
+    try:
+        return conn.execute("SELECT 1 FROM tasks WHERE fix_pr = ? AND status NOT IN ('closed', 'archived', 'done')",
+                            (pr_url,)).fetchone() is not None
+    finally:
+        conn.close()
+
+
+def _review_stall(task: dict, row: dict, ref: tuple[str, int], pr: dict) -> None:
+    hours = _age(row["stage_since"]) / 3600
+    if hours < CI_FIX_AFTER_HOURS:
+        return
+    waiting = blocked_by(task["id"])
+    if not waiting:
+        return  # it blocks nobody: leave it to Lucy and the owner
+    if row.get("ci_result") in ("red", "timeout") and not _open_fix_task(row["pr_url"]):
         try:
-            pr = github.get_pr(*ref)
+            runs = github.check_runs(ref[0], pr["head_sha"])
         except github.GitHubError:
-            return
-        if pr["merged"]:
-            _upd(task["id"], pr_state="merged")
-            _close_review(task["id"], "merged")
-        elif pr["state"] == "closed":
-            _upd(task["id"], pr_state="closed")
-            _close_review(task["id"], "closed")
+            runs = None
+        red = [r["name"] for r in runs or [] if r["status"] == "completed" and r["conclusion"] not in GOOD_CONCLUSIONS]
+        if red:
+            new = _make_ci_fix_task(task, row, pr.get("head_ref"), red)
+            _ev("task_created", "info", task, f"CI 실패 PR이 {len(waiting)}개 작업을 막아 고치는 작업을 만듦: {new['id']}")
+            from . import tachikoma
+
+            tachikoma.kick()
+    if hours >= STALL_ALERT_HOURS:
+        from . import telegram
+
+        titles = ", ".join(t["title"][:30] for t in waiting[:3]) + (" 외" if len(waiting) > 3 else "")
+        telegram.send(f"[FIXER] PR 확인이 {int(hours)}시간째 멈춰 같은 저장소 작업 {len(waiting)}개가 기다립니다\n"
+                      f"PR: {row['pr_url']}\n작업: {task['title'][:60]}\n기다리는 작업: {titles}",
+                      alert_key=f"review-stall:{task['id']}")
+
+
+def _make_ci_fix_task(task: dict, row: dict, branch: str | None, red: list) -> dict:
+    """One task that makes the red CI of this PR green on the same branch (it skips the repo wait: fix_pr)."""
+    branch = branch or task.get("job_branch") or ""
+    checks = ", ".join(str(n) for n in red)[:200]
+    prompt = (f"# Task: [CI 수정] {task['title']} ({task['repo']})\n\n"
+              f"PR {row['pr_url']} has failing CI checks: {checks}. Check out the same branch `{branch}`."
+              " Read the failing logs. Fix the cause in the code or in a test that checks old behavior."
+              " Do not skip, delete, or weaken a test to make it pass. Run all tests and push to that same branch."
+              " Do not open a new PR; the existing PR is updated by the push.")
+    new = db.create_task(task["lane"], f"[CI 수정] {task['title']}"[:200], body=f"원래 작업: {task['id']}",
+                         triage="now", repo=task["repo"], prompt=prompt, timeout_min=task.get("timeout_min"),
+                         base=branch if branch and db._BASE.match(branch) else None, fix_pr=row["pr_url"])
+    now = db._now()
+    with db.immediate() as conn:
+        conn.execute(
+            "INSERT INTO task_pipeline (task_id, repo, pr_url, stage, note, stage_since, created_at, updated_at)"
+            " VALUES (?, ?, ?, 'pending', 'ci_fix', ?, ?, ?)", (new["id"], task["repo"], row["pr_url"], now, now, now))
+    log.info("task %s: red CI blocks the repo, fix task %s created", task["id"], new["id"])
+    return new
 
 
 def _ci_wait(task: dict, row: dict) -> None:
