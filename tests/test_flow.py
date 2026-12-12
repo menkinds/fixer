@@ -248,21 +248,23 @@ class Gb(BaseHTTPRequestHandler):
 @pytest.fixture
 def gb(monkeypatch):
     Gb.seen = []
-    flow._cache.update(key=None)
+    flow.reset_cache()
     srv = HTTPServer(("127.0.0.1", 0), Gb)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     monkeypatch.setenv("FIXER_GBRAIN_URL", f"http://127.0.0.1:{srv.server_port}")
     monkeypatch.setenv("FIXER_GBRAIN_AGENTS_TOKEN", GB_TOKEN)
     monkeypatch.setenv("FIXER_GBRAIN_TOKEN", "must-not-be-sent")
+    monkeypatch.setattr(flow, "_kick_refresh", lambda: None)  # a page never calls GBrain; tests refresh by hand
     yield
     srv.shutdown()
     srv.server_close()
-    flow._cache.update(key=None)
+    flow.reset_cache()
 
 
 def test_gbrain_agents_used(client, env, gb):
     Gb.reply = json.dumps({"agents": [{"name": "Lucy", "profile_summary": "리뷰어", "last_used": "2026-12-05T01:00:00+00:00"},
                                       {"name": "Zed", "profile_summary": "extra"}]}).encode()
+    assert flow.refresh_gbrain()
     d = client.get("/flow.json").json()
     assert Gb.seen == [("/api/agents", f"Bearer {GB_TOKEN}")]
     assert [a["name"] for a in d["agents"]] == ["Lucy", "Zed"]
@@ -273,6 +275,7 @@ def test_gbrain_agents_used(client, env, gb):
 
 def test_gbrain_bad_body_falls_back(client, env, gb):
     Gb.reply = b'{"agents": "nope"}'
+    assert not flow.refresh_gbrain()
     assert [a["name"] for a in client.get("/flow.json").json()["agents"]] == ["루시", "라라", "모토코", "타치코마"]
 
 
@@ -292,7 +295,7 @@ def test_timeout_value_is_15s():
     assert flow.GBRAIN_TIMEOUT == 15.0
 
 
-def test_gbrain_timeout_not_cached_and_retried(client, env, gb, monkeypatch):
+def test_gbrain_timeout_keeps_builtin_with_error_line(client, env, gb, monkeypatch):
     calls = []
 
     def boom(req, timeout=None):
@@ -300,42 +303,84 @@ def test_gbrain_timeout_not_cached_and_retried(client, env, gb, monkeypatch):
         raise TimeoutError("slow")
 
     monkeypatch.setattr(flow.urllib.request, "urlopen", boom)
+    assert not flow.refresh_gbrain()
     for _ in range(2):
         html = client.get("/").text
         assert ERR in html and _cards(html) == BUILTIN
-    assert calls == [15.0, 15.0]
+    assert calls == [15.0]  # the pages made no call
     assert flow._cache["agents"] is None
     assert "업데이트" not in _main(html) and "update" not in _main(html)
 
 
-def test_gbrain_bad_body_retried_with_error_line(client, env, gb):
+def test_gbrain_bad_body_error_line(client, env, gb):
     Gb.reply = b"not json"
-    for _ in range(2):
-        html = client.get("/").text
-        assert ERR in html and _cards(html) == BUILTIN
-    assert len(Gb.seen) == 2
+    assert not flow.refresh_gbrain()
+    html = client.get("/").text
+    assert ERR in html and _cards(html) == BUILTIN
+    assert len(Gb.seen) == 1
 
 
 def test_gbrain_recovers_after_failure(client, env, gb):
     Gb.reply = b"not json"
+    flow.refresh_gbrain()
     assert ERR in client.get("/").text
     Gb.reply = json.dumps({"agents": [{"name": "pantry"}]}).encode()
+    assert flow.refresh_gbrain()
     html = client.get("/").text
     assert ERR not in html and _cards(html) == ["pantry"]
 
 
+def test_gbrain_failure_keeps_last_good_list(client, env, gb):
+    Gb.reply = json.dumps({"agents": [{"name": "pantry"}]}).encode()
+    assert flow.refresh_gbrain()
+    Gb.reply = b"not json"
+    assert not flow.refresh_gbrain()
+    html = client.get("/").text
+    assert _cards(html) == ["pantry"] and ERR not in html
+
+
 def test_gbrain_live_list_pantry_kiwi_no_error(client, env, gb):
     Gb.reply = json.dumps({"agents": [{"name": n, "profile_summary": "x"} for n in ("Lucy", "pantry", "kiwi")]}).encode()
+    flow.refresh_gbrain()
     html = client.get("/").text
     assert _cards(html) == ["Lucy", "pantry", "kiwi"] and ERR not in html
     client.get("/")
-    assert len(Gb.seen) == 1  # success is cached
+    assert len(Gb.seen) == 1  # pages never call GBrain
+
+
+def test_restart_renders_from_database(client, env, gb):
+    Gb.reply = json.dumps({"agents": [{"name": "pantry"}]}).encode()
+    flow.refresh_gbrain()
+    flow.reset_cache()  # a restart: memory is empty, the database row stays
+    assert _cards(client.get("/").text) == ["pantry"]
+    assert len(Gb.seen) == 1
+
+
+def test_home_does_not_wait_for_slow_gbrain(client, env, monkeypatch):
+    monkeypatch.setenv("FIXER_GBRAIN_URL", "http://127.0.0.1:9")
+    monkeypatch.setenv("FIXER_GBRAIN_AGENTS_TOKEN", GB_TOKEN)
+    flow.reset_cache()
+    started = threading.Event()
+
+    def slow(req, timeout=None):
+        started.set()
+        time.sleep(5)
+        raise TimeoutError("slow")
+
+    monkeypatch.setattr(flow.urllib.request, "urlopen", slow)
+    client.get("/")  # warm up: the first request builds the app
+    t0 = time.monotonic()
+    html = client.get("/").text
+    took = time.monotonic() - t0
+    assert took < 0.3 and _cards(html) == BUILTIN
+    assert started.wait(2)  # the refresh runs in the background
+    flow.reset_cache()
 
 
 def test_error_line_absent_when_gbrain_not_configured(client, env, monkeypatch):
     monkeypatch.delenv("FIXER_GBRAIN_URL", raising=False)
     monkeypatch.delenv("FIXER_GBRAIN_AGENTS_TOKEN", raising=False)
-    flow._cache.update(key=None)
+    flow.reset_cache()
     html = client.get("/").text
     assert ERR not in html and _cards(html) == BUILTIN
 
@@ -345,7 +390,7 @@ def test_error_line_absent_when_gbrain_not_configured(client, env, monkeypatch):
 def test_home_html_structure(client, env):
     html = client.get("/").text
     assert html.index("<svg class=\"flowsvg\"") < html.index('class="gcards"')  # cards live in the modal after the diagram
-    for name in ("루시", "라라", "모토코", "타치코마", "러너 연결 전"):
+    for name in ("루시", "라라", "모토코", "타치코마"):
         assert name in html
     assert 'data-lucide="bot"' in html and 'data-lucide="signpost"' in html
     assert "var(--ok)" in html and "prefers-reduced-motion" in html and "/static/theme.css" in html
@@ -417,6 +462,7 @@ def test_flow_diagram_uses_agent_data_source_without_duplicates(client, env, gb)
     Gb.reply = json.dumps({"agents": [{"name": "Lucy"}, {"name": "Lara"}, {"name": "탈리아"}, {"name": "Runner"},
                                       {"name": "krista", "group": "sub"}, {"name": "Motoko", "group": "company"},
                                       {"name": "바토", "group": "company"}, {"name": "Odd", "group": "weird"}]}).encode()
+    flow.refresh_gbrain()
     svg = _svg(client.get("/").text)
     assert "Runner" in svg and "krista" in svg
     for key in ("lara", "talia", "motoko", "bato"):
@@ -608,6 +654,7 @@ def test_old_and_new_token_names_merge_into_one_node(client, env, gb):
     names = ["runner", "pantry", "claudia", "kiwi", "V", "Valerie", "krista", "motoko", "tachikoma", "lucy", "Lara", "KUSANAGI"]
     Gb.reply = json.dumps({"agents": [{"name": n, "group": "company" if n in ("V", "Valerie", "motoko") else "personal"}
                                       for n in names]}).encode()
+    flow.refresh_gbrain()
     html = client.get("/").text
     svg = _svg(html)
     nodes = _nodes(svg)
@@ -630,7 +677,8 @@ def test_old_and_new_token_names_merge_into_one_node(client, env, gb):
 def test_lara_and_v_work_before_and_after_the_token_switch(client, env, gb):
     for names in (["Lara", "V"], ["claudia", "Valerie"], ["lara", "v"]):
         Gb.reply = json.dumps({"agents": [{"name": n} for n in names]}).encode()
-        flow._cache.update(key=None, at=0.0, agents=None)
+        flow.reset_cache()
+        assert flow.refresh_gbrain()
         nodes = _nodes(_svg(client.get("/").text))
         assert nodes.count("lara") == 1 and nodes.count("v") == 1
 

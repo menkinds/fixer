@@ -1557,6 +1557,22 @@ def touch_agent(agent: str) -> None:
                      " ON CONFLICT(agent) DO UPDATE SET seen_at = excluded.seen_at", (agent, _now()))
 
 
+def kv_get(key: str) -> str | None:
+    conn = connect()
+    try:
+        r = conn.execute("SELECT value FROM kv WHERE key = ?", (key,)).fetchone()
+        return r[0] if r else None
+    finally:
+        conn.close()
+
+
+def kv_set(key: str, value: str) -> None:
+    with immediate() as conn:
+        conn.execute("INSERT INTO kv (key, value, updated_at) VALUES (?, ?, ?)"
+                     " ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+                     (key, value, _now()))
+
+
 def agents_seen() -> dict[str, str]:
     conn = connect()
     try:
