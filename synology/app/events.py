@@ -157,3 +157,33 @@ def count_events(task_id: str | None = None, tag: str | None = None) -> int:
         return conn.execute(f"SELECT COUNT(*) FROM events e {where}", args).fetchone()[0]
     finally:
         conn.close()
+
+
+def group_events(rows: list[dict]) -> list[dict]:
+    """Merge neighbours with the same day, task, kind, result and text into one row. Rows are newest first.
+    Return the first (newest) row with `n` (how many) and `items` (all rows). Grouping works inside one page."""
+    out: list[dict] = []
+    last_key = None
+    for ev in rows:
+        key = (ev["day"], ev["task_id"], ev["kind"], ev["result"], ev["note"])
+        if out and key == last_key:
+            out[-1]["items"].append(ev)
+            out[-1]["n"] += 1
+        else:
+            out.append({**ev, "n": 1, "items": [ev]})
+            last_key = key
+    return out
+
+
+def recent_tags(limit: int = 12) -> list[str]:
+    """The most used tags of the 300 newest tagged events (for the filter chips)."""
+    conn = db.connect()
+    try:
+        rows = conn.execute("SELECT tags FROM events WHERE tags IS NOT NULL ORDER BY id DESC LIMIT 300").fetchall()
+    finally:
+        conn.close()
+    count: dict[str, int] = {}
+    for (tags,) in rows:
+        for t in tags.split(","):
+            count[t] = count.get(t, 0) + 1
+    return [t for t, _ in sorted(count.items(), key=lambda kv: (-kv[1], kv[0]))[:limit]]

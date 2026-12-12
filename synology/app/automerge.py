@@ -9,6 +9,7 @@ import fnmatch
 import os
 import re
 import threading
+import time
 import uuid
 from datetime import timedelta, timezone
 
@@ -46,9 +47,20 @@ def _ensure_ci_mode() -> None:
         conn.close()
 
 
-def _ci(repo: str, mode: str, fallback: bool) -> tuple[bool, bool | None]:
-    """(has_ci, detected). auto uses the GitHub answer; when GitHub cannot tell, the fallback."""
-    detected = github.has_pr_ci(repo) if mode == "auto" else None
+def stored_ci(repo: str) -> bool | None:
+    """The CI flag the background loop stored. None when it never read this repo."""
+    conn = db.connect()
+    try:
+        r = conn.execute("SELECT has_ci FROM gh_ci WHERE repo = ?", (repo,)).fetchone()
+    finally:
+        conn.close()
+    return None if r is None else bool(r[0])
+
+
+def _ci(repo: str, mode: str, fallback: bool, live: bool = True) -> tuple[bool, bool | None]:
+    """(has_ci, detected). auto uses the GitHub answer; when GitHub cannot tell, the fallback.
+    live=False reads only the database (the web page). live=True may call GitHub (the merge pipeline)."""
+    detected = (github.has_pr_ci(repo) if live else stored_ci(repo)) if mode == "auto" else None
     if mode == "on":
         return True, detected
     if mode == "off":
@@ -56,13 +68,14 @@ def _ci(repo: str, mode: str, fallback: bool) -> tuple[bool, bool | None]:
     return (fallback if detected is None else detected), detected
 
 
-def default_policy(repo: str) -> dict:
-    has_ci, detected = _ci(repo, "auto", repo not in NO_CI_DEFAULT)
+def default_policy(repo: str, live: bool = True) -> dict:
+    has_ci, detected = _ci(repo, "auto", repo not in NO_CI_DEFAULT, live)
     return {"repo": repo, "auto_merge": repo in DEFAULT_ON, "deploy_task": DEFAULT_ON.get(repo, ""),
             "has_ci": has_ci, "ci_mode": "auto", "ci_detected": detected, "saved": False}
 
 
-def get_policy(repo: str) -> dict:
+def get_policy(repo: str, live: bool = True) -> dict:
+    """live=False: no GitHub call (the CI flag comes from the database)."""
     _ensure_ci_mode()
     conn = db.connect()
     try:
@@ -70,9 +83,9 @@ def get_policy(repo: str) -> dict:
     finally:
         conn.close()
     if r is None:
-        return default_policy(repo)
+        return default_policy(repo, live)
     mode = r["ci_mode"] if r["ci_mode"] in CI_MODES else "auto"
-    has_ci, detected = _ci(repo, mode, bool(r["has_ci"]))
+    has_ci, detected = _ci(repo, mode, bool(r["has_ci"]), live)
     return {"repo": repo, "auto_merge": bool(r["auto_merge"]), "deploy_task": r["deploy_task"] or "",
             "has_ci": has_ci, "ci_mode": mode, "ci_detected": detected, "saved": True}
 
@@ -99,25 +112,90 @@ def set_policy(repo: str, auto_merge: bool, deploy_task: str, has_ci: bool | str
     return get_policy(repo)
 
 
+def stored_github_repos() -> list[str]:
+    conn = db.connect()
+    try:
+        return [r[0] for r in conn.execute("SELECT repo FROM gh_repos")]
+    finally:
+        conn.close()
+
+
 def known_repos(listed: list[str] | None = None) -> list[str]:
-    """listed = a GitHub repo list the caller already has (so GitHub is read once). None = read the cached list."""
+    """listed = a GitHub repo list the caller already has. None = the list the background loop stored (no GitHub call)."""
     conn = db.connect()
     try:
         saved = [r[0] for r in conn.execute("SELECT repo FROM repo_policy")]
         used = [r[0] for r in conn.execute("SELECT DISTINCT repo FROM tasks WHERE repo IS NOT NULL AND repo != ''")]
+        stored = [r[0] for r in conn.execute("SELECT repo FROM gh_repos")] if listed is None else listed
     finally:
         conn.close()
     env = [x.strip() for x in load_settings().values["FIXER_REPOS"].split(",") if x.strip()]
-    return sorted(set(saved) | set(used) | set(DEFAULT_ON) | set(env) | set(github.list_repos() if listed is None else listed))
+    return sorted(set(saved) | set(used) | set(DEFAULT_ON) | set(env) | set(stored))
 
 
-def page_policies(page=1) -> tuple[list[dict], int]:
-    """All repos (saved, used, default), 100 per page. Return (rows, total)."""
+def refresh_github() -> dict:
+    """Background job. Read the GitHub repo list and the CI flags, store them. Never raise. The web page never calls this."""
+    if not github.enabled():
+        return {"repos": 0, "ci": 0}
+    t0 = time.monotonic()
+    listed = github.list_repos()
+    now = db._now()
+    if listed:  # an empty answer is an error or a token without repos: keep the last stored list
+        with db.immediate() as conn:
+            conn.execute("DELETE FROM gh_repos")
+            conn.executemany("INSERT INTO gh_repos (repo, seen_at) VALUES (?, ?)", [(r, now) for r in listed])
+    done = 0
+    for repo in known_repos([]) + listed:
+        try:
+            found = github.has_pr_ci(repo)  # cached one hour inside github.py
+        except Exception as e:  # noqa: BLE001
+            log.warning("ci read failed: %s", type(e).__name__)
+            continue
+        if found is None:
+            continue
+        with db.immediate() as conn:
+            conn.execute("INSERT INTO gh_ci (repo, has_ci, checked_at) VALUES (?, ?, ?)"
+                         " ON CONFLICT(repo) DO UPDATE SET has_ci = excluded.has_ci, checked_at = excluded.checked_at",
+                         (repo, int(found), db._now()))
+        done += 1
+    log.debug("refresh_github repos=%d ci=%d ms=%d", len(listed), done, (time.monotonic() - t0) * 1000)
+    return {"repos": len(listed), "ci": done}
+
+
+def policies_from_db(repos: list[str]) -> list[dict]:
+    """Same rows as get_policy(r, live=False), read with one connection and two queries."""
+    _ensure_ci_mode()
+    conn = db.connect()
+    try:
+        saved = {r["repo"]: r for r in conn.execute("SELECT * FROM repo_policy")}
+        stored = {r[0]: bool(r[1]) for r in conn.execute("SELECT repo, has_ci FROM gh_ci")}
+    finally:
+        conn.close()
+    out = []
+    for repo in repos:
+        r = saved.get(repo)
+        mode = "auto" if r is None or r["ci_mode"] not in CI_MODES else r["ci_mode"]
+        detected = stored.get(repo) if mode == "auto" else None
+        fallback = repo not in NO_CI_DEFAULT if r is None else bool(r["has_ci"])
+        has_ci = True if mode == "on" else False if mode == "off" else (fallback if detected is None else detected)
+        out.append({"repo": repo, "auto_merge": repo in DEFAULT_ON if r is None else bool(r["auto_merge"]),
+                    "deploy_task": DEFAULT_ON.get(repo, "") if r is None else (r["deploy_task"] or ""),
+                    "has_ci": has_ci, "ci_mode": mode, "ci_detected": detected, "saved": r is not None})
+    return out
+
+
+def filter_repos(repos: list[str], q: str) -> list[str]:
+    q = (q or "").strip().lower()
+    return [r for r in repos if q in r.lower()] if q else repos
+
+
+def page_policies(page=1, q: str = "") -> tuple[list[dict], int]:
+    """All repos (saved, used, default), optional name search, 100 per page. Read only the database. Return (rows, total)."""
     from . import paging
 
-    repos = known_repos()
+    repos = filter_repos(known_repos(), q)
     _, _, offset = paging.clamp(page, len(repos))
-    return [get_policy(r) for r in repos[offset:offset + paging.PAGE_SIZE]], len(repos)
+    return policies_from_db(repos[offset:offset + paging.PAGE_SIZE]), len(repos)
 
 
 # ---- merge rules -------------------------------------------------------------

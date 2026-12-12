@@ -4,6 +4,7 @@ Every route has the lane in the URL. A route never reads or writes another lane.
 """
 
 import re
+import time
 from datetime import datetime, timedelta, timezone
 import os
 from pathlib import Path
@@ -408,34 +409,52 @@ def usage_page(request: Request, range: str = "7"):
 
 
 @router.get("/repos", response_class=HTMLResponse)
-def repos_page(request: Request):
-    """Per-repo auto merge settings. 100 per page (?page=N)."""
-    total = len(automerge.known_repos())
-    pg = paging.build(request, "page", request.query_params.get("page"), total)
-    rows, _ = automerge.page_policies(pg["page"])
-    return _page(request, "repos.html", lane=None, active="repos", rows=rows, pg=pg,
+def repos_page(request: Request, q: str = ""):
+    """Per-repo auto merge settings. Reads only the database (a background loop fills the GitHub facts).
+    ?q= searches the repo name before paging. 100 per page (?page=N)."""
+    t0 = time.perf_counter()
+    q = q.strip()[:100]
+    repos = automerge.filter_repos(automerge.known_repos(), q)  # one read for each request
+    t1 = time.perf_counter()
+    pg = paging.build(request, "page", request.query_params.get("page"), len(repos))
+    rows = automerge.policies_from_db(repos[pg["offset"]:pg["offset"] + pg["limit"]])
+    t2 = time.perf_counter()
+    resp = _page(request, "repos.html", lane=None, active="repos", rows=rows, pg=pg, q=q,
                  github_on=automerge.github.enabled(), runner_on=automerge.nas_runner.enabled())
+    log.debug("/repos known=%.0fms policies=%.0fms render=%.0fms rows=%d total=%d", (t1 - t0) * 1000,
+              (t2 - t1) * 1000, (time.perf_counter() - t2) * 1000, len(rows), len(repos))
+    return resp
 
 
 @router.post("/repos")
 def repos_save(request: Request, repo: str = Form(""), auto_merge: str = Form(""), deploy_task: str = Form(""),
-               ci_mode: str = Form("auto"), page: str = Form("")):
+               ci_mode: str = Form("auto"), page: str = Form(""), q: str = Form("")):
     try:
         automerge.set_policy(repo, auto_merge == "1", deploy_task, ci_mode)
     except db.TaskError as e:
         raise HTTPException(status_code=e.code, detail=e.message)
-    return RedirectResponse("/repos" + (f"?page={paging.parse_page(page)}" if paging.parse_page(page) > 1 else ""),
-                            status_code=303)
+    args = ([("q", q.strip()[:100])] if q.strip() else []) + ([("page", str(paging.parse_page(page)))] if paging.parse_page(page) > 1 else [])
+    return RedirectResponse("/repos" + ("?" + urlencode(args) if args else ""), status_code=303)
 
 
 @router.get("/events", response_class=HTMLResponse)
 def events_page(request: Request, task: str = "", tag: str = ""):
-    """문서함: what Lucy did and every MCP state change, by day and task. Read only. 100 per page, newest first (?page=N)."""
+    """문서함: what Lucy did and every MCP state change, by day and task. Read only. 100 per page, newest first (?page=N).
+    Repeated rows (same day, task, kind and text, next to each other) show as one row with a ×N badge."""
+    t0 = time.perf_counter()
     pg = paging.build(request, "page", request.query_params.get("page"), events.count_events(task or None, tag or None))
+    t1 = time.perf_counter()
+    rows = events.list_events(task or None, pg["limit"], pg["offset"], tag or None)
+    t2 = time.perf_counter()
     days: dict[str, list[dict]] = {}
-    for ev in events.list_events(task or None, pg["limit"], pg["offset"], tag or None):
-        days.setdefault(ev["day"], []).append(ev)
-    return _page(request, "events.html", lane=None, active="events", days=days, task=task, tag=tag, pg=pg)
+    for grp in events.group_events(rows):
+        days.setdefault(grp["day"], []).append(grp)
+    tags = events.recent_tags()
+    t3 = time.perf_counter()
+    resp = _page(request, "events.html", lane=None, active="events", days=days, task=task, tag=tag, pg=pg, tags=tags)
+    log.debug("/events count=%.0fms list=%.0fms group+tags=%.0fms render=%.0fms rows=%d", (t1 - t0) * 1000,
+              (t2 - t1) * 1000, (t3 - t2) * 1000, (time.perf_counter() - t3) * 1000, len(rows))
+    return resp
 
 
 def _inbox_page(request: Request, lane: str | None, p: str, pri: str = "", sort: str = ""):
