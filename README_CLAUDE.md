@@ -3,6 +3,9 @@
 > 최종 갱신: 2026-12-11
 
 ## 현재 상태
+- 2026-12-12 (에이전트별 열린 질문 개수 주소): `GET /agent-pending`(고정 경로, Bearer 또는 `?key=`). `.env`의 `FIXER_PENDING_KEYS=agent:key,...`로 키가 에이전트를 정함(hermes·muse·lucy만, owner 불가). 응답은 `{"agent","open","latest_id_hash"}` 뿐, `Cache-Control: no-store`, 키는 상수 시간 비교, 틀리거나 없으면 401, 설정이 비면 404. 에이전트가 볼 수 있는 lane만 셈(muse·hermes는 개인만, lucy는 둘 다). 속도 제한은 앱에 도우미가 없어 넣지 않음. 새 `pending.py`, `tests/test_pending.py` 7개 통과. (logs/sessions/2026-12-12-agent-pending.md)
+  - **주의**: PR #148(질문 체인)은 문서만 main에 들어가 코드(`escalate_to_muse` 등)가 없음. 그래서 뮤즈 단계는 `questions.route_to = 'muse'`로 셈(루시 단계는 `route_to`가 비었거나 'lucy'). 체인 코드가 같은 값을 쓰면 그대로 맞고, 다른 열을 쓰면 `pending.count_open`만 고치면 됨. 테스트는 DB에 직접 'muse'를 넣어 확인.
+  - **용진이 NAS에서 할 일**: ① FIXER `.env`에 `FIXER_PENDING_KEYS=muse:<길고 무작위 키>` 추가(키는 커밋 금지) ② FIXER 컨테이너 다시 만들기 ③ Cloudflare Access에 우회 규칙 1개: 경로 `/agent-pending` (내가 설정은 안 건드림) ④ 뮤즈 훅이 `GET https://<FIXER 주소>/agent-pending`에 `Authorization: Bearer <키>`를 보내 `open` 또는 `latest_id_hash`가 늘 때만 깨우기. `?key=`는 주소 기록에 남을 수 있어 Bearer 권장.
 - 2026-12-12 (아바타 PNG 패키지 포함): package-data에 `static/avatars/*` 추가(옛 `static/*`는 하위 폴더를 안 잡아 설치본에서 404). 새 `tests/test_package_data.py`(static·templates 전 파일이 패턴에 걸리는지, 패턴 빼면 실패 확인). 이미지 빌드·NAS 배포 후 확인은 안 함. (logs/sessions/2026-12-12-avatar-package-data.md)
 - 2026-12-12 (아바타를 main에 합침): PR #144 아바타 브랜치를 main에 merge, 충돌 3개(README·base.html·home.html) 해결. 에이전트 표·역할·스켈레톤은 main 그대로, 사진(`gic` 매크로)을 카드와 빈 카드에 얹음. PNG 8개 그대로. `tests/test_avatars.py` 3개 통과, 전체 pytest는 아래 PR에 결과 적음, 브라우저 표시 미확인. (logs/sessions/2026-12-12-avatars-merge.md)
 - 2026-12-12 (문서함·저장소 속도·검색): `/repos`는 DB만 읽음(GitHub 목록·CI는 스케줄러 `github-sync`가 10분마다 `gh_repos`·`gh_ci`에 저장), `?q=` 이름 검색(쪽·저장 리다이렉트에 유지), `/events`는 인덱스 추가·같은 기록 `×N` 묶음·태그 칩. 시험용 DB에서 /repos 3.4s→약 20ms. 관련 테스트 185개 통과, 전체·실제 NAS 시간·브라우저 미확인. [[fixer-2026-12-12-runner-hook-20261211-024421-082cf8]]
