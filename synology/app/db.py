@@ -80,6 +80,7 @@ def init_db() -> None:
             conn.execute("ALTER TABLE owner_questions ADD COLUMN source_task_id TEXT")
         if "tags" not in {r[1] for r in conn.execute("PRAGMA table_info(events)")}:
             conn.execute("ALTER TABLE events ADD COLUMN tags TEXT")  # added in PR #95
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_events_tags ON events (tags)")  # here: an old table has no tags column before the ALTER
         if "event_id" not in {r[1] for r in conn.execute("PRAGMA table_info(agent_usage)")}:
             conn.execute("ALTER TABLE agent_usage ADD COLUMN event_id INTEGER")  # sample parsed from a 문서함 event
         for table, cols in (("oauth_codes", ("agent", "role", "lanes")),

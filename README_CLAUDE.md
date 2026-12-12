@@ -3,6 +3,7 @@
 > 최종 갱신: 2026-12-11
 
 ## 현재 상태
+- 2026-12-12 (문서함·저장소 속도·검색): `/repos`는 DB만 읽음(GitHub 목록·CI는 스케줄러 `github-sync`가 10분마다 `gh_repos`·`gh_ci`에 저장), `?q=` 이름 검색(쪽·저장 리다이렉트에 유지), `/events`는 인덱스 추가·같은 기록 `×N` 묶음·태그 칩. 시험용 DB에서 /repos 3.4s→약 20ms. 관련 테스트 185개 통과, 전체·실제 NAS 시간·브라우저 미확인. [[fixer-2026-12-12-runner-hook-20261211-024421-082cf8]]
 - 2026-12-12 (에이전트 카드 정리·속도): 홈 요청이 GBrain을 부르지 않고 마지막 좋은 목록(메모리·DB `kv`)으로 그림, 5분마다 백그라운드 갱신. `clean_profile`·`clip_profile`, 카드 360폭·min-height·"더 보기"·"—"·스켈레톤. 별칭은 기존 LEGACY 사용. 관련 테스트 통과, 전체·브라우저 표시 미확인. [[fixer-2026-12-12-runner-hook-20261210-213901-10d21e]]
 - 2026-12-12 (질문 체인 Hermes→Muse→Lucy): 질문에 처리 단계(hermes/muse/lucy), `escalate_to_muse`(Hermes)·`escalate_to_lucy`(Hermes·Muse, note 필수), 뮤즈 웹훅·30분 시간 초과·웹훅 실패 시 자동 루시, 루시 웹훅은 질문당 1번. 질문함 루시 탭은 루시 단계만+필터. 새 테스트 13개 통과, 전체 pytest는 끝까지 못 돌림. (logs/sessions/2026-12-12-question-chain.md)
   - **용진이 NAS에서 할 일**: ① FIXER `.env`에 `FIXER_MUSE_WEBHOOK_URL`·`FIXER_MUSE_WEBHOOK_SECRET`(뮤즈를 웹훅으로 깨울 때만, 선택)·`MUSE_ANSWER_TIMEOUT_MIN`(선택, 기본 30) ② FIXER 컨테이너 다시 만들기(DB 열 자동 추가) ③ Hermes `data/config.yaml`의 MCP include에 `escalate_to_muse` 추가(`deploy/hermes/config.yaml` 참고) 후 Hermes 재시작 ④ 뮤즈는 OAuth로 연결(이름 muse).

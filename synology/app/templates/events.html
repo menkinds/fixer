@@ -4,15 +4,24 @@
 {% block main %}
 <h1>{{ icon('scroll-text') }} 문서함</h1>
 <p class="muted">Lucy가 보고한 일과 MCP로 바뀐 작업 상태를 날짜별로 남깁니다.{% if task %} 작업 {{ task }}만 보는 중. <a href="/events">전체</a>{% endif %}{% if tag %} 태그 {{ tag }}만 보는 중. <a href="/events">전체</a>{% endif %}</p>
-{% for day, evs in days.items() %}
-<h2>{{ day }}</h2>
-{% for e in evs %}
-<div class="card">
-  <p><strong>{{ e.kind }}</strong> · {{ e.result }} · <span class="actor" title="실행한 에이전트">{{ icon('bot') }} {{ e.actor }}</span>{% if e.repo %} · {{ e.repo }}{% endif %}
+<nav class="chips" aria-label="태그 필터">
+  <a class="badge" href="/events{% if task %}?task={{ task|urlencode }}{% endif %}" {% if not tag %}aria-current="true"{% endif %}>전체</a>
+  {% for t in tags %}<a class="badge" href="/events?tag={{ t|urlencode }}{% if task %}&amp;task={{ task|urlencode }}{% endif %}" {% if t == tag %}aria-current="true"{% endif %}>#{{ t }}</a>{% endfor %}
+</nav>
+{% macro body(e) %}
+  <p><strong>{{ e.kind }}</strong> · {{ e.result }} · {{ e.actor }}{% if e.repo %} · {{ e.repo }}{% endif %}
   {% if e.pr %} · {% if e.pr.startswith("https://") %}<a href="{{ e.pr }}" rel="noopener">{{ e.pr }}</a>{% else %}{{ e.pr }}{% endif %}{% endif %}</p>
   {% if e.note %}<p>{{ e.note }}</p>{% endif %}
   {% if e.tags %}<p>{% for t in e.tags.split(",") %}<a class="badge" href="/events?tag={{ t|urlencode }}">#{{ t }}</a> {% endfor %}</p>{% endif %}
   <p class="muted">{% if e.task_id %}{% if e.task_title %}<a href="/events?task={{ e.task_id }}">{{ e.task_title }}</a>{% else %}{{ e.task_id }}{% endif %} · {% endif %}{{ e.created_at|kst }}</p>
+{% endmacro %}
+{% for day, evs in days.items() %}
+<h2>{{ day }}</h2>
+{% for e in evs %}
+<div class="card">
+{{ body(e) }}
+  {% if e.n > 1 %}<details class="grp"><summary><span class="badge">×{{ e.n }}</span> <span class="muted">같은 기록 {{ e.n }}번 — 펼치기</span></summary>
+    <div class="sub">{% for x in e["items"][1:] %}<p class="muted">{{ x.created_at|kst }}</p>{% endfor %}</div></details>{% endif %}
 </div>
 {% endfor %}
 {% else %}<p class="muted">기록이 없습니다.</p>{% endfor %}

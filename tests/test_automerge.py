@@ -324,6 +324,7 @@ def test_diff_helpers():
 
 def test_repo_page_lists_github_repos(client, fake):
     fake.repos = ["menkinds/hotdog", "menkinds/pantry"]
+    automerge.refresh_github()  # the page reads only the database
     page = client.get("/repos").text
     assert "menkinds/hotdog" in page and "menkinds/pantry" in page and "menkinds/fixer" in page
 
@@ -394,6 +395,7 @@ def test_ci_auto_follows_github_and_manual_overrides(client, fake):
     r = client.post("/repos", data={"repo": "menkinds/meeting", "auto_merge": "1", "ci_mode": "auto"}, follow_redirects=False)
     assert r.status_code == 303 and automerge.get_policy("menkinds/meeting")["ci_mode"] == "auto"
     assert client.post("/repos", data={"repo": "menkinds/meeting", "ci_mode": "maybe"}).status_code == 400
+    automerge.refresh_github()
     page = client.get("/repos").text
     assert 'name="ci_mode"' in page and "감지: 있음" in page
 

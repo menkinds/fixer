@@ -9,10 +9,18 @@ CI는 기본이 자동입니다: 그 저장소 PR에서 GitHub Actions가 돈 �
 <p class="muted"><a href="/agents">{{ icon('plug') }} 연결된 에이전트 (소유자)</a></p>
 {% if not github_on %}<p class="err">{{ icon('triangle-alert') }} FIXER_GITHUB_TOKEN이 비어 있어 자동 병합이 꺼져 있습니다.</p>{% endif %}
 {% if not runner_on %}<p class="muted">{{ icon('triangle-alert') }} FIXER_NAS_RUNNER_URL/TOKEN이 비어 있어 배포 단계는 건너뜁니다.</p>{% endif %}
+<form method="get" action="/repos" class="rsearch" role="search">
+  <input type="text" id="repo-q" name="q" value="{{ q }}" placeholder="저장소 이름 검색 ( / )" aria-label="저장소 이름 검색" autocomplete="off">
+  <button type="submit" aria-label="검색">{{ icon('search') }}</button>
+  {% if q %}<a class="pg-btn" href="/repos" aria-label="검색 지우기">{{ icon('x') }}</a>{% endif %}
+</form>
+<p class="muted">{{ pg.total }}개{% if q %} (이름에 '{{ q }}' 포함){% endif %}</p>
+<script>document.addEventListener('keydown',function(e){var t=e.target;if(e.key==='/'&&!/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)){e.preventDefault();document.getElementById('repo-q').focus();}});</script>
 {% for p in rows %}
 <form method="post" action="/repos" class="card">
   <input type="hidden" name="repo" value="{{ p.repo }}">
   <input type="hidden" name="page" value="{{ pg.page }}">
+  <input type="hidden" name="q" value="{{ q }}">
   <p><strong>{{ p.repo }}</strong>{% if not p.saved %} <span class="muted">(기본값)</span>{% endif %}</p>
   <label><input type="checkbox" name="auto_merge" value="1" {{ 'checked' if p.auto_merge }}> 자동 병합</label>
   <label for="ci-{{ loop.index }}">CI {% if p.has_ci %}<span class="badge s-done">있음</span>{% else %}<span class="badge">없음</span>{% endif %}</label>
@@ -25,6 +33,6 @@ CI는 기본이 자동입니다: 그 저장소 PR에서 GitHub Actions가 돈 �
   <input type="text" id="dt-{{ loop.index }}" name="deploy_task" value="{{ p.deploy_task }}" placeholder="bot-update-fixer" autocomplete="off">
   <button type="submit">{{ icon('save') }} 저장</button>
 </form>
-{% else %}<p class="muted">저장소가 없습니다.</p>{% endfor %}
+{% else %}<p class="muted">{% if q %}'{{ q }}'에 맞는 저장소가 없습니다.{% else %}저장소가 없습니다.{% endif %}</p>{% endfor %}
 {{ pager(pg) }}
 {% endblock %}

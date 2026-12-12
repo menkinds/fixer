@@ -229,6 +229,18 @@ CREATE TABLE IF NOT EXISTS events (
 );
 CREATE INDEX IF NOT EXISTS idx_events_day ON events (day, id);
 CREATE INDEX IF NOT EXISTS idx_events_task ON events (task_id, id);
+CREATE INDEX IF NOT EXISTS idx_events_created ON events (created_at);
+
+-- GitHub facts for /repos. A background loop writes them (automerge.refresh_github). The page reads only these tables.
+CREATE TABLE IF NOT EXISTS gh_repos (
+    repo    TEXT PRIMARY KEY,
+    seen_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS gh_ci (
+    repo       TEXT PRIMARY KEY,
+    has_ci     INTEGER NOT NULL,
+    checked_at TEXT NOT NULL
+);
 
 -- Per-repo auto merge policy. No row = built-in default (auto merge on for menkinds/fixer and menkinds/parts).
 CREATE TABLE IF NOT EXISTS repo_policy (

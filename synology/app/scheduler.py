@@ -267,6 +267,27 @@ def _start_fallback() -> None:
     _fallback_thread.start()
 
 
+GITHUB_SYNC_INTERVAL = 600  # seconds. GitHub calls for /repos run here, never in a web request.
+_github_thread: threading.Thread | None = None
+
+
+def _github_loop() -> None:
+    while not _stop.is_set():
+        try:
+            automerge.refresh_github()
+        except Exception as e:  # noqa: BLE001 - the loop must survive
+            log.warning("github refresh failed: %s", type(e).__name__)
+        _stop.wait(GITHUB_SYNC_INTERVAL)
+
+
+def _start_github_sync() -> None:
+    global _github_thread
+    if _github_thread and _github_thread.is_alive():
+        return
+    _github_thread = threading.Thread(target=_github_loop, name="github-sync", daemon=True)
+    _github_thread.start()
+
+
 def start(settings: Settings) -> bool:
     """Start the loop when FIXER_ENABLED=1. Return True when a loop runs."""
     global _thread
@@ -278,15 +299,17 @@ def start(settings: Settings) -> bool:
     _thread = threading.Thread(target=_loop, args=(settings.scheduler_interval,), name="scheduler", daemon=True)
     _thread.start()
     _start_fallback()
+    _start_github_sync()
     flow.start_refresher(_stop)
     log.info("scheduler started interval=%ss", settings.scheduler_interval)
     return True
 
 
 def stop() -> None:
-    global _thread, _fallback_thread
+    global _thread, _fallback_thread, _github_thread
     _stop.set()
     _fallback_thread = None
+    _github_thread = None
     if _thread:
         _thread.join(timeout=5)
     _thread = None
