@@ -109,9 +109,13 @@ TOOLS = [
      "that has a hook job), close (store the answer, start no job), escalate (make an owner question, like ask_owner).",
      _schema({"id": _S, "answer": _S, "action": {"type": "string", "enum": ["follow_up", "close", "escalate"]}},
              ["id", "action"])),
+    ("escalate_to_muse",
+     "Hermes only. Give an open question to Muse (the level above Hermes). note = short reason (required). "
+     "When Muse is not set up it goes straight to Lucy.",
+     _schema({"id": _S, "note": _S}, ["id", "note"])),
     ("escalate_to_lucy",
-     "Hermes only. Give an open question to Lucy because Hermes cannot or should not answer it. Fires the Lucy webhook "
-     "(question_asked). Add a short reason in note.",
+     "Hermes or Muse. Give an open question to Lucy because you cannot or should not answer it. Fires the Lucy webhook "
+     "(question_asked, once). Add a short reason in note (required for Muse).",
      _schema({"id": _S, "note": _S}, ["id"])),
     ("report_usage",
      "Report the usage of an agent for the FIXER home page. Needs a token with both lanes (Lucy).",
@@ -427,23 +431,31 @@ def _hermes_call(name: str, args: dict, lanes: tuple[str, ...], actor: str = "he
         return out
     if name == "report_event":
         return _report_event(args, lanes, actor=actor, kinds=HERMES_EVENT_KINDS)
-    if name == "escalate_to_lucy":
-        if not isinstance(args.get("id"), str):
-            raise ToolFail(400, "id is required")
-        if args.get("note") is not None and not isinstance(args["note"], str):
-            raise ToolFail(400, "note must be text")
-        q = db.get_question(args["id"])
-        if q is None:
-            raise ToolFail(404, "question not found")
-        _need_lane(lanes, q["lane"])
-        try:
-            moved = question_route.escalate(args["id"], " ".join((args.get("note") or "").split())[:500] or None)
-        except db.TaskError as e:
-            raise ToolFail(e.code, e.message)
-        events.record("other", "info", actor=actor, task_id=moved["task_id"], repo=moved["repo"],
-                      note=f"루시에게 올림: {moved['text']}"[:200], notify=False)
-        return moved
+    if name in ("escalate_to_lucy", "escalate_to_muse"):
+        return _escalate(name, args, lanes, "hermes")
     return _run(name, args, lanes, actor, "hermes")  # read tools, claim_event, append_note
+
+
+def _escalate(name: str, args: dict, lanes: tuple[str, ...], who: str):
+    """escalate_to_muse (Hermes) and escalate_to_lucy (Hermes, Muse). Each one needs a short reason in note, except
+    Hermes escalate_to_lucy (its note stays optional). question_route writes the 문서함 entry."""
+    if not isinstance(args.get("id"), str):
+        raise ToolFail(400, "id is required")
+    if args.get("note") is not None and not isinstance(args["note"], str):
+        raise ToolFail(400, "note must be text")
+    note = " ".join((args.get("note") or "").split())[:500] or None
+    if note is None and (name == "escalate_to_muse" or who == "muse"):
+        raise ToolFail(400, "note is required: write a short reason")
+    q = db.get_question(args["id"])
+    if q is None:
+        raise ToolFail(404, "question not found")
+    _need_lane(lanes, q["lane"])
+    try:
+        if name == "escalate_to_muse":
+            return question_route.escalate_to_muse(args["id"], note)
+        return question_route.escalate(args["id"], note, who)
+    except db.TaskError as e:
+        raise ToolFail(e.code, e.message)
 
 
 def call_tool(name: str, args: dict, lanes: tuple[str, ...], role: str | None = None, actor: str | None = None):
@@ -459,8 +471,12 @@ def call_tool(name: str, args: dict, lanes: tuple[str, ...], role: str | None = 
 
 def _run(name: str, args: dict, lanes: tuple[str, ...], actor: str, role: str | None):
     """actor is always the agent name from the token (or the lane bot for an OAuth token); the caller cannot set it."""
+    if name == "escalate_to_muse":
+        raise ToolFail(403, "escalate_to_muse is only for the hermes role")
     if name == "escalate_to_lucy":
-        raise ToolFail(403, "escalate_to_lucy is only for the hermes token")
+        if role == "muse":
+            return _escalate(name, args, lanes, "muse")
+        raise ToolFail(403, "escalate_to_lucy is only for the hermes and muse roles")
     if name == "list_tasks":
         return _list_tasks(args, lanes)
     if name == "get_task":

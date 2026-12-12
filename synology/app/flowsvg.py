@@ -12,6 +12,7 @@ from html import escape
 from markupsafe import Markup
 
 from . import flow
+from .avatars import avatar_url
 from .icons import ICONS, NAV_ICONS
 
 W = 960
@@ -173,6 +174,13 @@ class _Svg:
             out.append(f'<rect class="sq" x="{cx - size / 2:g}" y="{cy - size / 2:g}" width="{size}" height="{size}" rx="{size // 3.2:g}" fill="url(#nf{self.sfx})"/>')
         ic = _icon(icon, cx, cy, size * .5)
         out.append(ic.replace("<g ", '<g class="aic" ', 1) if contact is not None else ic)
+        pic = avatar_url(agent)
+        if pic:  # round picture over the icon; if it fails to load, it is removed and the icon shows
+            cid = f"av-{key}{self.sfx}"
+            out.append(f'<clipPath id="{escape(cid)}"><circle cx="{cx:g}" cy="{cy:g}" r="{size / 2 - 1.5:g}"/></clipPath>'
+                       f'<image class="avatar" href="{pic}" x="{cx - size / 2:g}" y="{cy - size / 2:g}" width="{size:g}" height="{size:g}" '
+                       f'preserveAspectRatio="xMidYMid slice" clip-path="url(#{escape(cid)})" loading="lazy" '
+                       f'onerror="this.remove()"><title>{escape(label)}</title></image>')
         if side:  # text to the right of the node (top tiers: keeps the vertical line clear)
             out.append(f'<text class="nlabel big" x="{cx + size / 2 + 14:g}" y="{cy - (2 if role else -5):g}">{escape(label)}</text>')
             if role:

@@ -362,8 +362,8 @@ def repo_wait(task: dict) -> dict | None:
         stages = ACTIVE + (("review",) if github.enabled() else ())
         found = None
         for r in conn.execute(
-                "SELECT t.id, t.lane, t.title, t.extra_repos, p.repo, p.stage, p.stage_since, p.pr_url, p.note"
-                " FROM task_pipeline p JOIN tasks t ON t.id = p.task_id WHERE p.task_id != ?"
+                "SELECT t.id, t.lane, t.title, t.extra_repos, p.repo, p.stage, p.stage_since, p.pr_url, p.note,"
+                " p.ci_result FROM task_pipeline p JOIN tasks t ON t.id = p.task_id WHERE p.task_id != ?"
                 f" AND p.stage IN ({','.join('?' * len(stages))}) AND (p.stage != 'review' OR p.pr_state = 'open')"
                 " AND t.status NOT IN ('closed', 'archived')", (task["id"], *stages)):
             shared = sorted(mine & repo_set(dict(r)))
@@ -377,10 +377,21 @@ def repo_wait(task: dict) -> dict | None:
     r, repo = found
     limit = {"ci_wait": 1, "mainci_wait": 1, "deploy_wait": 2}.get(r["stage"])
     check = r["note"] if (r.get("note") or "").startswith(CHECK_FAIL) else ""
-    return {"reason": f"같은 저장소({repo})의 PR이 아직 열려 있어 기다립니다: {r['title'][:60]}" + (f" · {check}" if check else ""),
+    state = _pr_state_note(r) if r["stage"] == "review" else ""
+    return {"reason": f"같은 저장소({repo})의 PR이 아직 열려 있어 기다립니다: {r['title'][:60]}"
+                      + (f" · {state}" if state else "") + (f" · {check}" if check else ""),
             "check_error": check or None,
             "task_id": r["id"], "lane": r["lane"], "title": r["title"], "stage": r["stage"],
             "until": _plus(r["stage_since"], limit * _timeout_seconds()) if limit else None}
+
+
+def _pr_state_note(r: dict) -> str:
+    """Short Korean state of a Lucy-owned open PR for the wait note, e.g. 'PR #158: CI 통과, 머지 대기'."""
+    ref = github.parse_pr_url(r.get("pr_url"))
+    if not ref:
+        return ""
+    ci = {"green": "CI 통과, 머지 대기", "red": "CI 실패, 수정 필요", "timeout": "CI 시간 초과, 확인 필요"}
+    return f"PR #{ref[1]}: " + ci.get(r.get("ci_result") or "", "CI 확인 중")
 
 
 def _fixes_pr(task: dict, pr_url: str | None) -> bool:
@@ -627,7 +638,67 @@ def _refresh_pr_state(task: dict, row: dict) -> None:
         _upd(task["id"], pr_state="closed")
         _close_review(task["id"], "closed")
     else:
-        _review_stall(task, get_row(task["id"]) or row, ref, pr)
+        if not _review_after_fix(task, row, ref, pr):
+            _review_stall(task, get_row(task["id"]) or row, ref, pr)
+
+
+def _landed_fix_tasks(row: dict, ref: tuple[str, int]) -> list[dict]:
+    """Done fix tasks (fix_pr = this PR) whose change reached the PR branch: their fix PR is merged, or they pushed
+    straight to the branch (no PR of their own). A fix PR still open or closed unmerged does not count."""
+    conn = db.connect()
+    try:
+        cand = [dict(r) for r in conn.execute(
+            "SELECT * FROM tasks WHERE fix_pr IS NOT NULL AND status = 'done' AND id != ?", (row["task_id"],))]
+    finally:
+        conn.close()
+    out = []
+    for t in cand:
+        if not _fixes_pr(t, row["pr_url"]):
+            continue
+        if t.get("pr_url") and t["pr_url"] != row["pr_url"]:
+            fix_ref = github.parse_pr_url(t["pr_url"])
+            if not fix_ref:
+                continue
+            try:
+                if not github.get_pr(*fix_ref)["merged"]:
+                    continue
+            except github.GitHubError:
+                continue
+        out.append(t)
+    return out
+
+
+def _review_after_fix(task: dict, row: dict, ref: tuple[str, int], pr: dict) -> bool:
+    """A fix task landed on this open parent PR: send the parent to Lucy again once its CI is done.
+
+    One event per fix task (the event id has the fix task id). CI still running: do nothing now, the next tick
+    asks again. The merge itself stays with Lucy and the merge rules. Return True when a fix landed (handled)."""
+    if row.get("stage") != "review" or not row.get("job_id"):
+        return False
+    todo = [t for t in _landed_fix_tasks(row, ref)
+            if db.get_lucy_event(lucy_webhook.job_event_id(task["id"], f"{row['job_id']}+fix:{t['id']}", "needs_review")) is None]
+    if not todo:
+        return False
+    fix = todo[0]
+    policy = get_policy(ref[0])
+    ci = None
+    if policy["has_ci"]:
+        try:
+            runs = github.check_runs(ref[0], pr["head_sha"])
+        except github.GitHubError:
+            return True  # try again next tick
+        if not runs or any(r["status"] != "completed" for r in runs):
+            _upd(task["id"], ci_result=None)  # CI still running: wait, keep the event for later
+            return True
+        ci = "red" if any(r["conclusion"] not in GOOD_CONCLUSIONS for r in runs) else "green"
+        _upd(task["id"], ci_result=ci)
+    if ci == "red":
+        return False  # still red: the stall rule makes another fix task when it blocks others
+    detail = f"fix task {fix['id']} landed on this PR; CI " + ("green" if ci else "not used") + ": check it again and merge by the rules"
+    lucy_webhook.notify(task, f"{row['job_id']}+fix:{fix['id']}", row.get("test_summary") or "",
+                        event_type="needs_review", detail=detail)
+    _ev("other", "info", task, f"고치는 작업 {fix['id']}이 PR에 들어가 루시에게 다시 검토를 요청함")
+    return True
 
 
 def _check_failed(task: dict, row: dict, why: str) -> None:

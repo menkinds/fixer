@@ -3,6 +3,7 @@
 {% block mainclass %}wide{% endblock %}
 {% block bodyclass %}noscroll{% endblock %}
 {% block main %}
+{% macro gic(ident, name, ic) %}{% set pic = avatar_url(ident) %}<span class="gic{{ ' disp' if ident == 'tachikoma' }}{{ ' av' if pic }}">{{ icon(ic) }}{% if pic %}<img src="{{ pic }}" alt="{{ name }}" loading="lazy" onerror="this.remove()">{% endif %}</span>{% endmacro %}
 <div class="fx home">
 <div class="flowcol">
 <div class="flowwrap" id="flow">{{ flow_svg }}</div>
@@ -21,7 +22,7 @@
 {% for a in st.agents %}
   <article class="gcard{{ ' on' if a.active }}" data-agent="{{ a.key }}" data-ident="{{ idents[a.key] }}" hidden>
     <div class="gh">
-      <span class="gic{{ ' disp' if a.key == 'tachikoma' }}">{{ icon('signpost' if a.key == 'tachikoma' else 'bot') }}</span>
+      {{ gic(a.key, a.name, 'signpost' if a.key == 'tachikoma' else 'bot') }}
       <h3>{{ a.name }}</h3>
       <span class="pill lane">{{ lane_of[a.key] }}</span>
       <span class="pill fresh fbadge" data-f="badge" style="--fresh:{{ a.freshness }}">{{ a.contact_badge }}</span>
@@ -40,7 +41,7 @@
 {% endfor %}
 {% for ident, label, role, grp in stubs %}
   <article class="gcard stub" data-ident="{{ ident }}" hidden>
-    <div class="gh"><span class="gic">{{ icon('bot') }}</span><h4>{{ label }}</h4><span class="pill lane">{{ '회사' if grp == 'company' else '개인' }}</span><span class="pill fresh fbadge" style="--fresh:{{ fresh_none }}">기록 없음</span></div>
+    <div class="gh">{{ gic(ident, label, 'bot') }}<h4>{{ label }}</h4><span class="pill lane">{{ '회사' if grp == 'company' else '개인' }}</span><span class="pill fresh fbadge" style="--fresh:{{ fresh_none }}">기록 없음</span></div>
     <p class="role">{{ role }}</p>
     <dl>
       <div><dt>마지막 접속</dt><dd class="empty">—</dd></div>

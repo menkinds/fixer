@@ -14,6 +14,7 @@ from .config import load_settings
 from .api import file_router as api_file_router, router as api_router
 from .mcp import router as mcp_router
 from .oauth import router as oauth_router
+from .pending import router as pending_router
 from .logging_setup import get_logger
 from .ui import router as ui_router
 
@@ -63,6 +64,7 @@ def create_app() -> FastAPI:
     app.include_router(api_file_router)
     app.include_router(mcp_router)
     app.include_router(oauth_router)
+    app.include_router(pending_router)
     app.include_router(ui_router)  # Keep last: it has the /{lane} routes.
     return app
 

@@ -16,8 +16,9 @@ READ_TOOLS = ("list_tasks", "get_task", "get_task_history", "get_attachment", "l
 # First version of the worker roles. Hermes keeps the rights it already had (create_task, answer_question,
 # escalate_to_lucy) so the running question flow does not break.
 HERMES_TOOLS = (*READ_TOOLS, "claim_event", "append_note", "report_event",
-                "create_task", "answer_question", "escalate_to_lucy")
-MUSE_TOOLS = (*(t for t in HERMES_TOOLS if t != "escalate_to_lucy"), "close_task", "ask_lucy", "update_task")
+                "create_task", "answer_question", "escalate_to_muse", "escalate_to_lucy")
+# Muse gets escalate_to_lucy too (she is the level above Hermes) but not escalate_to_muse.
+MUSE_TOOLS = (*(t for t in HERMES_TOOLS if t != "escalate_to_muse"), "close_task", "ask_lucy", "update_task")
 
 
 @dataclass(frozen=True)

@@ -11,16 +11,20 @@ from pathlib import Path
 from urllib.parse import urlencode
 
 from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
-from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 
+from . import agents as agents_mod
 from . import attachments, automerge, db, events, flow, flowsvg, hermes_status, lucy_webhook, paging, repo_pick, tachikoma
 from .config import load_settings
+from . import avatars as avatars_mod
+from .avatars import avatar_url
 from .icons import NAV_ICONS, icon
 from .logging_setup import get_logger
 
 templates = Jinja2Templates(directory=str(Path(__file__).with_name("templates")))
 templates.env.globals["icon"] = icon
+templates.env.globals["avatar_url"] = avatar_url
 templates.env.globals["NAV_ICONS"] = NAV_ICONS
 log = get_logger("fixer.ui")
 
@@ -281,13 +285,16 @@ def _usage_view() -> dict | None:
 QTAB_NAMES = {"hermes": "에르메스가 답한 질문", "lucy": "루시가 답할 질문", "owner": "용용이 답할 질문"}
 
 
-def _qfilter(to: str, archive: bool):
+QLEVELS = {"lucy": "루시", "hermes": "에르메스", "muse": "뮤즈", "all": "전체"}
+
+
+def _qfilter(to: str, archive: bool, level: str | None = None):
     """The one filter of a 질문함 tab. Return (count, page): both use the same statuses and flags.
     Tab hermes is always the archive list. The tab count and the list come from this function only."""
     if to == "hermes":
         statuses, extra = ("answered",), {"by_hermes": True}
     elif not archive:
-        statuses, extra = ("open",), {}
+        statuses, extra = ("open",), ({"level": level or "lucy"} if to == "lucy" else {})  # lucy tab: lucy level unless filtered
     elif to == "owner":
         statuses, extra = ("answered", "withdrawn"), {}
     else:
@@ -303,13 +310,17 @@ def _questions_ctx(request: Request, to: str) -> dict:
     q = request.query_params
     archive_view = to == "hermes" or q.get("view") == "archive"
     counts = {t: _qfilter(t, archive_view)[0]() for t in QTAB_NAMES}
-    count, page = _qfilter(to, archive_view)
-    pg = paging.build(request, "page", q.get("page"), counts[to])
+    level = q.get("level") if q.get("level") in QLEVELS else "lucy"
+    count, page = _qfilter(to, archive_view, level)
+    pg = paging.build(request, "page", q.get("page"), count())
     rows, _ = page(pg["page"])
     tabs = [dict(key=t, name=QTAB_NAMES[t], count=counts[t], label=f"{QTAB_NAMES[t]} ({counts[t]})",
                  href=f"/questions?to={t}" + ("&view=archive" if archive_view and t != "hermes" else ""))
             for t in QTAB_NAMES]
+    levels = [dict(key=k, name=n, active=k == level, href=f"/questions?to=lucy&level={k}",
+                   count=db.count_questions(("open",), level=None if k == "all" else k)) for k, n in QLEVELS.items()]
     return dict(lane=None, active="questions", to=to, archive_view=archive_view, rows=rows, pg=pg, tabs=tabs,
+                levels=levels if to == "lucy" and not archive_view else None, level=level,
                 archive_count=_qfilter(to, True)[0]() if to != "hermes" else counts[to])
 
 
@@ -372,15 +383,99 @@ def hermes_page(request: Request):
 
 @router.get("/agents", response_class=HTMLResponse)
 def agents_page(request: Request):
-    """Owner page: agents connected with OAuth (name, role, lanes, last used) with a revoke button. 100 per page (?page=N)."""
-    from . import auth, oauth
+    """Admin tab (owner only): issue an /mcp key, and connected agents (name, role, lanes, last used) with a revoke button.
+    100 per page (?page=N)."""
+    from . import oauth
 
     if (blocked := oauth.owner_gate(request)) is not None:
         return blocked
+    return _agents_view(request)
+
+
+def _agents_view(request: Request, **extra) -> HTMLResponse:
+    from . import auth, oauth
+
     pg = paging.build(request, "page", request.query_params.get("page"), oauth.count_connections())
     legacy = [name for env, name in auth.AGENT_NAME.items() if os.environ.get(env)]
     return _page(request, "agents.html", lane=None, active="agents", rows=oauth.list_connections(pg["offset"], pg["limit"]),
-                 pg=pg, legacy=legacy)
+                 pg=pg, avatar_rows=avatar_rows(), legacy=legacy, roles=agents_mod.AGENTS, key_days=oauth.KEY_DAYS, mcp_url=oauth.base_url(request) + "/mcp",
+                 **extra)
+
+
+@router.post("/agents/issue", response_class=HTMLResponse)
+async def agents_issue(request: Request):
+    """Owner issues a fixed /mcp key (for apps with a plain API key field). The key is shown once, never stored."""
+    from . import oauth
+
+    if (blocked := oauth.owner_gate(request)) is not None:
+        return blocked
+    if not oauth.same_origin(request):
+        return HTMLResponse("잘못된 요청", status_code=403)
+    form = await request.form()
+    grant = oauth.parse_grant(form)
+    scope, days = form.get("scope"), form.get("days", "")
+    if isinstance(grant, str):
+        error = grant
+    elif scope not in oauth.SCOPES or not str(days).isdigit() or int(days) not in oauth.KEY_DAYS:
+        error = "권한과 기간을 목록에서 고르세요."
+    else:
+        agent, role, lanes = grant
+        key = oauth.issue_key(agent, role, lanes, scope, int(days))
+        resp = _agents_view(request, issued={"agent": agent, "key": key})
+        resp.headers["Cache-Control"] = "no-store"
+        return resp
+    resp = _agents_view(request, issue_error=error)
+    resp.status_code = 400
+    return resp
+
+
+def avatar_rows() -> list[dict]:
+    """Every agent the home flow shows (same ids as flowsvg), with its picture URL ("" = robot icon)."""
+    st = flow.state()
+    personal, company = flowsvg.agent_groups(st)
+    rows, seen = [], set()
+    for ident, label, _role in [("lucy", "루시", ""), ("tachikoma", "타치코마", ""), *personal, *company]:
+        if ident in seen or not avatars_mod.valid_id(ident):
+            continue
+        seen.add(ident)
+        rows.append({"id": ident, "label": label, "url": avatar_url(ident), "custom": avatars_mod.uploaded(ident) is not None})
+    return rows
+
+
+@router.get("/avatars/{ident}")
+def avatar_file(ident: str):
+    p = avatars_mod.uploaded(ident)
+    if p is None:
+        raise HTTPException(status_code=404, detail="no picture")
+    return FileResponse(p, media_type=avatars_mod.EXTS[p.suffix[1:]],
+                        headers={"Cache-Control": "private, max-age=86400", "X-Content-Type-Options": "nosniff"})
+
+
+@router.post("/agents/avatar/{ident}", response_class=HTMLResponse)
+async def agents_avatar(request: Request, ident: str):
+    """Owner uploads (field "file") or resets (field "action"=reset) the picture of one agent."""
+    from . import oauth
+
+    if (blocked := oauth.owner_gate(request)) is not None:
+        return blocked
+    if not oauth.same_origin(request):
+        return HTMLResponse("잘못된 요청", status_code=403)
+    if not avatars_mod.valid_id(ident) or ident not in {r["id"] for r in avatar_rows()}:
+        return HTMLResponse("알 수 없는 에이전트입니다.", status_code=404)
+    form = await request.form()
+    if form.get("action") == "reset":
+        avatars_mod.reset(ident)
+        return RedirectResponse("/agents#avatars", status_code=303)
+    f = form.get("file")
+    if f is None or not hasattr(f, "read"):
+        error = "파일을 고르세요."
+    else:
+        error = avatars_mod.save_upload(ident, await f.read(avatars_mod.MAX_BYTES + 1))
+    if error is None:
+        return RedirectResponse("/agents#avatars", status_code=303)
+    resp = _agents_view(request, avatar_error=error, avatar_error_id=ident)
+    resp.status_code = 400
+    return resp
 
 
 @router.post("/agents/{token_id}/revoke")

@@ -24,12 +24,14 @@
 </div>
 {% else %}{{ qempty('답한 질문 없음') }}{% endfor %}
 {% elif to == 'lucy' %}
+{% if levels %}<nav class="qlevels" aria-label="처리 단계">{% for l in levels %}<a href="{{ l.href }}" class="badge{{ ' on' if l.active }}"{% if l.active %} aria-current="true"{% endif %}>{{ icon('bot') if l.key == 'lucy' else icon('bot-message-square') if l.key == 'hermes' else icon('layers') if l.key == 'muse' else icon('list-checks') }} {{ l.name }} {{ l.count }}</a> {% endfor %}</nav>{% endif %}
 {% if not archive_view %}<p class="muted">모든 에이전트가 루시에게 남긴 열린 질문입니다. 답변은 Lucy가 MCP로 합니다. Lucy가 쉬는 동안에는 '내가 대신 답하기'로 직접 답하거나 닫을 수 있습니다. 용진이 정해야 하는 것만 Lucy가 용진에게 넘깁니다.</p>{% endif %}
 {% for q in rows %}
 <div class="card">
   <p>{{ q.text }}</p>
   {% if q.body %}<p style="white-space:pre-wrap">{{ q.body }}</p>{% endif %}
   <p class="muted"><span class="badge">{{ icon('bot') }} {{ q.agent }}</span>
+  {% if not archive_view and q.route_to in ('hermes', 'muse') %}<span class="badge">{{ icon('bot-message-square' if q.route_to == 'hermes' else 'layers') }} {{ '에르메스 단계' if q.route_to == 'hermes' else '뮤즈 단계' }}</span>{% endif %}
   {% if q.task_id and q.task_title %}<a href="/{{ q.lane }}/tasks/{{ q.task_id }}">{{ q.task_title }}</a>{% endif %}
   {% if q.pr_url %} · {% if q.pr_url.startswith("https://") %}<a href="{{ q.pr_url }}" rel="noopener">{{ q.pr_url }}</a>{% else %}{{ q.pr_url }}{% endif %}{% endif %}
   · {{ q.created_at|kst }}</p>

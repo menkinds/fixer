@@ -790,3 +790,89 @@ def test_old_repo_wait_note_is_not_shown_as_the_reason_when_nothing_blocks(clien
     with db.immediate() as conn:
         conn.execute("UPDATE tasks SET retry_count=3 WHERE id=?", (t["id"],))
     assert "3번 실패" in client.get(f"/personal/tasks/{t['id']}").text
+
+
+# ---- parent PR goes back to review after its fix PR landed ----------------------------
+
+FIX_PR = "https://github.com/menkinds/fixer/pull/10"
+
+
+def parent_and_fix(client, fake, fix_pr_url=FIX_PR, fix_ref="9"):  # noqa: F811
+    parent, _ = task_with_pr(client)
+    automerge._open_row(parent, "j1", "x")
+    fix = db.create_task("personal", "fix", triage="now", repo="menkinds/fixer", fix_pr=fix_ref)
+    with db.immediate() as conn:
+        conn.execute("UPDATE tasks SET status='done', pr_url=?, job_id='jf' WHERE id=?", (fix_pr_url, fix["id"]))
+    prs = {9: fake.pr, 10: {"state": "closed", "merged": True, "mergeable_state": "clean", "head_sha": "f", "head_ref": "b"}}
+    return parent, fix, prs
+
+
+def fix_wakes(fake, parent):
+    return [w for w in fake.wakes if w["task"] == parent["id"] and "+fix:" in w["job"]]
+
+
+def test_fix_pr_merged_sends_parent_review_event_once(client, fake, monkeypatch):  # noqa: F811
+    parent, fix, prs = parent_and_fix(client, fake)
+    monkeypatch.setattr(github, "get_pr", lambda r, n: dict(prs[n]))
+    automerge.advance(parent["id"])
+    w = fix_wakes(fake, parent)
+    assert len(w) == 1 and w[0]["event_type"] == "needs_review" and w[0]["job"] == f"j1+fix:{fix['id']}"
+    assert fake.merged == []  # FIXER never merges here
+    ev_id = lucy_webhook.job_event_id(parent["id"], w[0]["job"], "needs_review")
+    db.register_lucy_event(ev_id, "job_ended", parent["id"], w[0]["job"], "{}")
+    automerge.advance(parent["id"])
+    assert len(fix_wakes(fake, parent)) == 1
+
+
+def test_direct_push_fix_also_sends_event(client, fake):  # noqa: F811
+    parent, fix, _ = parent_and_fix(client, fake, fix_pr_url=None)
+    automerge.advance(parent["id"])
+    assert len(fix_wakes(fake, parent)) == 1
+
+
+def test_parent_ci_pending_waits_then_sends(client, fake, monkeypatch):  # noqa: F811
+    parent, fix, prs = parent_and_fix(client, fake)
+    monkeypatch.setattr(github, "get_pr", lambda r, n: dict(prs[n]))
+    fake.runs["abc"] = [{"name": "test", "status": "in_progress", "conclusion": None}]
+    automerge.advance(parent["id"])
+    assert fix_wakes(fake, parent) == []
+    assert "CI 확인 중" in automerge._pr_state_note(automerge.get_row(parent["id"]))
+    fake.runs["abc"] = list(GREEN)
+    automerge.advance(parent["id"])
+    assert len(fix_wakes(fake, parent)) == 1
+    assert "CI 통과, 머지 대기" in automerge._pr_state_note(automerge.get_row(parent["id"]))
+
+
+def test_waiting_repo_reason_shows_parent_pr_state(client, fake, monkeypatch):  # noqa: F811
+    parent, fix, prs = parent_and_fix(client, fake)
+    monkeypatch.setattr(github, "get_pr", lambda r, n: dict(prs[n]))
+    automerge.advance(parent["id"])
+    other = db.create_task("personal", "n", triage="now", repo="menkinds/fixer")
+    assert "PR #9: CI 통과, 머지 대기" in automerge.repo_blocker(other)
+
+
+@pytest.mark.parametrize("state", [{"state": "closed", "merged": True}, {"state": "closed", "merged": False}])
+def test_parent_pr_closed_or_merged_sends_no_event(client, fake, monkeypatch, state):  # noqa: F811
+    parent, fix, prs = parent_and_fix(client, fake)
+    fake.pr.update(state)
+    monkeypatch.setattr(github, "get_pr", lambda r, n: dict(prs[n]))
+    automerge.advance(parent["id"])
+    assert fix_wakes(fake, parent) == []
+
+
+def test_fix_pr_not_merged_yet_sends_no_event(client, fake, monkeypatch):  # noqa: F811
+    parent, fix, prs = parent_and_fix(client, fake)
+    prs[10] = {**prs[10], "state": "open", "merged": False}
+    monkeypatch.setattr(github, "get_pr", lambda r, n: dict(prs[n]))
+    automerge.advance(parent["id"])
+    assert fix_wakes(fake, parent) == []
+
+
+def test_no_fix_pr_means_no_change(client, fake):  # noqa: F811
+    parent, _ = task_with_pr(client)
+    automerge._open_row(parent, "j1", "x")
+    other = db.create_task("personal", "plain", triage="now", repo="menkinds/fixer")
+    with db.immediate() as conn:
+        conn.execute("UPDATE tasks SET status='done', pr_url=?, job_id='jx' WHERE id=?", (FIX_PR, other["id"]))
+    automerge.advance(parent["id"])
+    assert fake.wakes == []

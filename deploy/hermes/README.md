@@ -14,7 +14,7 @@ Hermes uses its own FIXER token (`FIXER_HERMES_TOKEN`). FIXER limits it on the s
 | list_questions (to Lucy), answer_question (close only) | follow_up, escalate, to=owner |
 | create_task (triage is always now, personal lane) | update_task, close_task, resend_task, approve_plan |
 | report_event (kinds: ci, question_answered, routine_failed, other) | report merge, deploy, repo events |
-| escalate_to_lucy | ask_owner, withdraw_owner_question, report_usage, delete, repo settings |
+| escalate_to_muse, escalate_to_lucy | ask_owner, withdraw_owner_question, report_usage, delete, repo settings |
 
 The Hermes token does not work on the `/api/` routes.
 
