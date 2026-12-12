@@ -178,6 +178,13 @@ CREATE TABLE IF NOT EXISTS lucy_events (
 );
 
 -- Last time each named agent was seen (lucy, lara, motoko by token; tachikoma by scheduler tick).
+-- Small key-value cache. gbrain_agents = the last good GBrain agent list (JSON), so a restart renders fast.
+CREATE TABLE IF NOT EXISTS kv (
+    key        TEXT PRIMARY KEY,
+    value      TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS agent_seen (
     agent   TEXT PRIMARY KEY,
     seen_at TEXT NOT NULL

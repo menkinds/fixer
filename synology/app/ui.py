@@ -245,7 +245,13 @@ def _page(request: Request, name: str, status_code: int = 200, **ctx) -> HTMLRes
 def home(request: Request):
     st = flow.state()
     idents = {a["key"]: flowsvg._ident(a["name"]) for a in st["agents"]}
-    return _page(request, "home.html", lane=None, st=st, flow_svg=flowsvg.render(st), idents=idents,
+    personal, company = flowsvg.agent_groups(st)
+    in_company = {i for i, _, _ in company}
+    lane_of = {k: ("회사" if i in in_company else "운영" if i in flowsvg.LEADERSHIP else "개인") for k, i in idents.items()}
+    role_of = {i: r for i, _, r in [*personal, *company]} | {k: p for k, _, p, _g in flow.FALLBACK}
+    roles = {a["key"]: ("" if role_of.get(idents[a["key"]], "") == a["profile_summary"] else role_of.get(idents[a["key"]], ""))
+             for a in st["agents"]}
+    return _page(request, "home.html", lane=None, st=st, flow_svg=flowsvg.render(st), idents=idents, lane_of=lane_of, roles=roles,
                  stubs=flowsvg.stub_cards(st), fresh_none=flow.FRESH_NONE)
 
 

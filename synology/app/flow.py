@@ -1,13 +1,14 @@
 """Live state for the home page: agent cards and flow glows. No secret, no prompt, no answer text.
 
-Agent list: GBrain `GET {FIXER_GBRAIN_URL}/api/agents` (Bearer FIXER_GBRAIN_AGENTS_TOKEN) when both are set.
-Else, or on any error, the built-in list. Active state comes from FIXER (running task, last_seen), not GBrain.
+Agent list: a background refresh calls GBrain `GET {FIXER_GBRAIN_URL}/api/agents` (Bearer FIXER_GBRAIN_AGENTS_TOKEN) when both are set.
+The page reads only the last good list (memory, then database). Else the built-in list. Active state comes from FIXER (running task, last_seen), not GBrain.
 """
 
 import json
 import math
 import os
 import re
+import threading
 import time
 import urllib.request
 from datetime import datetime, timedelta, timezone
@@ -19,7 +20,6 @@ log = get_logger("fixer.flow")
 
 ACTIVE_SECONDS = 600  # a last_seen newer than this counts as active
 GBRAIN_TIMEOUT = 15.0  # auth, then about 10 profile-summary reads
-CACHE_SECONDS = 30
 MAX_AGENTS = 24
 
 FALLBACK = (  # (key, name, summary, group): only while GBrain cannot be read
@@ -60,47 +60,153 @@ def group_of(raw) -> str:
 
 
 NO_SAMPLE = {"motoko": "러너 연결 전", "tachikoma": "해당 없음"}
-_cache: dict = {"key": None, "at": 0.0, "agents": None}  # holds a successful list only
+_cache: dict = {"key": None, "agents": None, "failed": False, "attempt": None}  # last good list + last refresh result
 AGENTS_ERROR = "GBrain 에이전트 목록을 불러오지 못해 기본 카드를 보여요."
+REFRESH_SECONDS = 300  # the background refresh runs every 5 minutes
+KV_KEY = "gbrain_agents"
+_refresh_lock = threading.Lock()
 
 
 def _clip(v, n: int) -> str:
     return " ".join(v.split())[:n] if isinstance(v, str) else ""
 
 
-def _gbrain_list() -> tuple[list[dict] | None, bool]:
-    """Return (agents, failed). failed is True only when a configured call failed. A failure is never cached."""
+_BLOCK_ID = re.compile(r"(?<!\S)\^[a-z0-9-]+(?=\s|$)")
+_LINK = re.compile(r"!?\[([^\]]*)\]\([^)]*\)")
+_WIKI = re.compile(r"\[\[(?:[^\]|]*\|)?([^\]]*)\]\]")
+_TAG = re.compile(r"<[^>]*>")
+_HEAD = re.compile(r"^\s{0,3}#{1,6}(?:\s+|$)")
+_LIST = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s+)?")
+_QUOTE = re.compile(r"^\s*>+\s?")
+_EMPH = re.compile(r"\*\*|__|~~|`|\*")
+
+
+def clean_profile(text) -> str:
+    """Pure. Turn a markdown profile into one plain line: no block ids, heading marks, emphasis, link syntax,
+    list marks or HTML tags. Link text stays. Spaces collapse."""
+    if not isinstance(text, str):
+        return ""
+    lines = []
+    for ln in _TAG.sub(" ", text).splitlines():
+        ln = _QUOTE.sub("", _LIST.sub("", _HEAD.sub("", ln)))
+        ln = _BLOCK_ID.sub(" ", _WIKI.sub(r"\1", _LINK.sub(r"\1", ln)))
+        lines.append(_EMPH.sub("", ln))
+    return " ".join(" ".join(lines).split())
+
+
+def clip_profile(text: str, n: int = 200) -> str:
+    """Pure. Cut at the last sentence end (. ! ? so 다. 요. too) within n characters.
+    With no sentence end, cut at the last space and add an ellipsis."""
+    t = " ".join(text.split()) if isinstance(text, str) else ""
+    if len(t) <= n:
+        return t
+    best = -1
+    for i, ch in enumerate(t[:n]):
+        if ch in ".!?" and (i + 1 >= len(t) or t[i + 1].isspace()):
+            best = i
+    if best > 0:
+        return t[:best + 1]
+    sp = t.rfind(" ", 0, n)
+    return (t[:sp] if sp > 0 else t[:n - 1]).rstrip() + "…"
+
+
+def _config() -> tuple[str, str] | None:
     url = os.environ.get("FIXER_GBRAIN_URL", "").strip().rstrip("/")
     token = os.environ.get("FIXER_GBRAIN_AGENTS_TOKEN", "").strip()
-    if not url or not token:
+    return (url, token) if url and token else None
+
+
+def fetch_gbrain() -> list[dict]:
+    """The one network call. Only the refresh uses it, never a page request. Raise on any problem."""
+    cfg = _config()
+    if not cfg:
+        raise ValueError("not configured")
+    url, token = cfg
+    req = urllib.request.Request(url + "/api/agents", headers={
+        "Authorization": f"Bearer {token}", "Accept": "application/json", "User-Agent": "fixer-home/0.1"})
+    with urllib.request.urlopen(req, timeout=GBRAIN_TIMEOUT) as resp:  # noqa: S310 - URL from .env
+        data = json.loads(resp.read(1 << 20))
+    items = data.get("agents") if isinstance(data, dict) else data
+    if not isinstance(items, list):
+        raise ValueError("agents is not a list")
+    out = []
+    for it in items[:MAX_AGENTS]:
+        name = _clip(it.get("name"), 40) if isinstance(it, dict) else ""
+        if not name:
+            raise ValueError("agent without name")
+        group = it.get("group") if it.get("group") in GROUPS else ""  # unknown or missing: personal
+        out.append({"name": name, "profile_summary": clip_profile(clean_profile(it.get("profile_summary"))),
+                    "last_used": _clip(it.get("last_used"), 40), "group": group})
+    if not out:
+        raise ValueError("empty agent list")
+    return out
+
+
+def refresh_gbrain() -> bool:
+    """Call GBrain. On success keep the list in memory and in the database. A failure keeps the last good list."""
+    cfg = _config()
+    if not cfg:
+        return False
+    with _refresh_lock:
+        _cache["attempt"] = time.monotonic()
+        try:
+            out = fetch_gbrain()
+        except Exception as e:  # noqa: BLE001 - keep the last good list
+            log.warning("gbrain agents call failed: %s", type(e).__name__)
+            _cache["failed"] = True
+            return False
+        _cache.update(key=cfg, agents=out, failed=False)
+        try:
+            db.kv_set(KV_KEY, json.dumps(out, ensure_ascii=False))
+        except Exception as e:  # noqa: BLE001 - the memory copy still works
+            log.warning("gbrain agents save failed: %s", type(e).__name__)
+        return True
+
+
+def _kick_refresh() -> None:
+    """Start one background refresh when the last try is older than 5 minutes. Never wait for it."""
+    at = _cache["attempt"]
+    if (at is not None and time.monotonic() - at < REFRESH_SECONDS) or _refresh_lock.locked():
+        return
+    _cache["attempt"] = time.monotonic()
+    threading.Thread(target=refresh_gbrain, name="gbrain-refresh", daemon=True).start()
+
+
+def reset_cache() -> None:
+    _cache.update(key=None, agents=None, failed=False, attempt=None)
+
+
+def _gbrain_list() -> tuple[list[dict] | None, bool]:
+    """Return (agents, failed) from memory or the database. No network call here, so a page never waits."""
+    cfg = _config()
+    if not cfg:
         return None, False
-    key = (url, token)
-    if _cache["key"] == key and _cache["agents"] and time.monotonic() - _cache["at"] < CACHE_SECONDS:
+    if _cache["agents"] is None or _cache["key"] != cfg:
+        try:
+            saved = json.loads(db.kv_get(KV_KEY) or "null")
+        except Exception:  # noqa: BLE001
+            saved = None
+        if isinstance(saved, list) and saved:
+            _cache.update(key=cfg, agents=saved)
+    _kick_refresh()
+    if _cache["agents"]:
         return _cache["agents"], False
-    try:
-        req = urllib.request.Request(url + "/api/agents", headers={
-            "Authorization": f"Bearer {token}", "Accept": "application/json", "User-Agent": "fixer-home/0.1"})
-        with urllib.request.urlopen(req, timeout=GBRAIN_TIMEOUT) as resp:  # noqa: S310 - URL from .env
-            data = json.loads(resp.read(1 << 20))
-        items = data.get("agents") if isinstance(data, dict) else data
-        if not isinstance(items, list):
-            raise ValueError("agents is not a list")
-        out = []
-        for it in items[:MAX_AGENTS]:
-            name = _clip(it.get("name"), 40) if isinstance(it, dict) else ""
-            if not name:
-                raise ValueError("agent without name")
-            group = it.get("group") if it.get("group") in GROUPS else ""  # unknown or missing: personal
-            out.append({"name": name, "profile_summary": _clip(it.get("profile_summary"), 200),
-                        "last_used": _clip(it.get("last_used"), 40), "group": group})
-        if not out:
-            raise ValueError("empty agent list")
-    except Exception as e:  # noqa: BLE001 - fall back to the built-in list, retry on the next load
-        log.warning("gbrain agents call failed: %s", type(e).__name__)
-        _cache.update(key=None, at=0.0, agents=None)
-        return None, True
-    _cache.update(key=key, at=time.monotonic(), agents=out)
-    return out, False
+    return None, bool(_cache["failed"])
+
+
+def start_refresher(stop: threading.Event) -> threading.Thread | None:
+    """Scheduler hook: refresh every 5 minutes until stop is set."""
+    if not _config():
+        return None
+
+    def loop():
+        while not stop.is_set():
+            refresh_gbrain()
+            stop.wait(REFRESH_SECONDS)
+
+    t = threading.Thread(target=loop, name="gbrain-refresh-loop", daemon=True)
+    t.start()
+    return t
 
 
 def _kst(ts: str | None) -> str:
@@ -369,6 +475,7 @@ def state() -> dict:
             "usage": _usage(key),
             **contact_info(last_seen, a["last_used"] or None, key in running_by, now0),
         }
+        card["last_contact_short"] = _kst(card["last_contact"]) if card["last_contact"] else ""
         agents.append(card)
     on = {a["key"] for a in agents if a["active"]}
     glow = set()

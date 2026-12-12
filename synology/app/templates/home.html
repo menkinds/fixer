@@ -23,25 +23,34 @@
     <div class="gh">
       <span class="gic{{ ' disp' if a.key == 'tachikoma' }}">{{ icon('signpost' if a.key == 'tachikoma' else 'bot') }}</span>
       <h3>{{ a.name }}</h3>
+      <span class="pill lane">{{ lane_of[a.key] }}</span>
       <span class="pill fresh fbadge" data-f="badge" style="--fresh:{{ a.freshness }}">{{ a.contact_badge }}</span>
       <span class="pill{{ ' on' if a.active }}" data-f="active">{{ '활성' if a.active else '대기' }}</span>
     </div>
-    <p class="prof" data-f="prof">{{ a.profile_summary }}</p>
+    <p class="role"{% if not roles[a.key] %} hidden{% endif %}>{{ roles[a.key] }}</p>
+    <p class="prof" id="prof-{{ a.key }}" data-f="prof">{{ a.profile_summary }}</p>
+    <button type="button" class="more" aria-expanded="false" aria-controls="prof-{{ a.key }}" hidden><span>더 보기</span>{{ icon('chevron-down') }}</button>
     <dl>
-      <div><dt>활성도</dt><dd data-f="contact">{{ a.last_contact_text }}</dd></div>
-      <div><dt>활성 상태 · FIXER 최근 호출</dt><dd data-f="seen">{{ a.last_seen_text or '기록 없음' }}</dd></div>
-      <div><dt>마지막 접속 · GBrain</dt><dd data-f="used">{{ a.last_used_text or '기록 없음' }}</dd></div>
-      <div><dt>남은 사용량</dt><dd data-f="usage">{{ a.usage.text }}</dd></div>
+      <div><dt>마지막 접속</dt><dd data-f="contact"{% if not a.last_contact %} class="empty"{% endif %}>{{ (a.last_contact_text.replace('마지막 접속 ', '') if a.last_contact else '—') }}</dd></div>
+      <div><dt>FIXER 최근 호출</dt><dd data-f="seen"{% if not a.last_seen_text %} class="empty"{% endif %}>{{ a.last_seen_text or '—' }}</dd></div>
+      <div><dt>남은 사용량</dt><dd data-f="usage"{% if a.usage.text == '기록 없음' %} class="empty"{% endif %}>{{ '—' if a.usage.text == '기록 없음' else a.usage.text }}</dd></div>
     </dl>
+    <p class="hint" data-f="hint"{% if a.last_contact and a.last_seen_text and a.usage.text != '기록 없음' %} hidden{% endif %}>— 는 아직 받은 기록이 없는 항목이에요.</p>
   </article>
 {% endfor %}
 {% for ident, label, role, grp in stubs %}
   <article class="gcard stub" data-ident="{{ ident }}" hidden>
-    <div class="gh"><span class="gic">{{ icon('bot') }}</span><h4>{{ label }}</h4><span class="pill fresh fbadge" style="--fresh:{{ fresh_none }}">기록 없음</span><span class="pill">{{ '회사' if grp == 'company' else '개인' }}</span></div>
-    <p class="prof">{{ role }}</p>
-    <dl><div><dt>상태</dt><dd>FIXER에 기록 없음</dd></div></dl>
+    <div class="gh"><span class="gic">{{ icon('bot') }}</span><h4>{{ label }}</h4><span class="pill lane">{{ '회사' if grp == 'company' else '개인' }}</span><span class="pill fresh fbadge" style="--fresh:{{ fresh_none }}">기록 없음</span></div>
+    <p class="role">{{ role }}</p>
+    <dl>
+      <div><dt>마지막 접속</dt><dd class="empty">—</dd></div>
+      <div><dt>FIXER 최근 호출</dt><dd class="empty">—</dd></div>
+      <div><dt>남은 사용량</dt><dd class="empty">—</dd></div>
+    </dl>
+    <p class="hint">— 는 아직 받은 기록이 없는 항목이에요.</p>
   </article>
 {% endfor %}
+<article class="gcard skel" id="agent-skel" aria-busy="true" aria-label="불러오는 중" hidden><span class="sk h"></span><span class="sk"></span><span class="sk s"></span><span class="sk"></span><span class="sk s"></span></article>
 </div>
 </div>
 </div>
@@ -50,11 +59,22 @@
   var cards = document.getElementById("agent-cards");
   var modal = document.getElementById("agent-modal");
   var dialog = document.getElementById("agent-dialog");
-  var shown = "", opener = null;
+  var shown = "", opener = null, loaded = false;
+  var skel = document.getElementById("agent-skel");
+  function fitMore(c) {  // "더 보기" only when the profile is cut at 4 lines
+    var p = c.querySelector(".prof"), b = c.querySelector(".more");
+    if (!p || !b) return;
+    b.hidden = !(p.classList.contains("open") || p.scrollHeight > p.clientHeight + 1);
+  }
+  cards.addEventListener("click", function (e) {
+    var b = e.target.closest(".more"); if (!b) return;
+    var p = b.closest(".gcard").querySelector(".prof"), o = p.classList.toggle("open");
+    b.setAttribute("aria-expanded", String(o)); b.firstChild.textContent = o ? "접기" : "더 보기";
+  });
   function show(id, node) {
     var name = "";
     cards.querySelectorAll(".gcard").forEach(function (c) {
-      var m = !!id && c.dataset.ident === id; c.hidden = !m;
+      var m = !!id && c.dataset.ident === id && c !== skel; c.hidden = !m || !loaded;
       if (m) { var h = c.querySelector("h3,h4"); name = h ? h.textContent.trim() : id; }
     });
     if (!name) { hide(); return; }
@@ -64,6 +84,8 @@
     document.body.style.overflow = "hidden";
     document.querySelectorAll(".flowsvg .node.clickable").forEach(function (n) { n.setAttribute("aria-expanded", String(n.dataset.agent === shown)); n.classList.toggle("sel", n.dataset.agent === shown); });
     dialog.scrollTop = 0;
+    skel.hidden = loaded;  // data not loaded yet: skeleton, then the card
+    cards.querySelectorAll(".gcard:not([hidden])").forEach(fitMore);
     document.getElementById("agent-close").focus();
   }
   function hide() {
@@ -130,7 +152,7 @@
   });
   function apply(d) {
     var known = {};
-    cards.querySelectorAll(".gcard:not(.stub)").forEach(function (c) { known[c.dataset.agent] = c; });
+    cards.querySelectorAll(".gcard:not(.stub):not(.skel)").forEach(function (c) { known[c.dataset.agent] = c; });
     var keys = d.agents.map(function (a) { return a.key; });
     if (keys.length !== Object.keys(known).length || keys.some(function (k) { return !known[k]; })) { location.reload(); return; }
     d.agents.forEach(function (a) {
@@ -139,14 +161,15 @@
       var p = c.querySelector('[data-f="active"]'); p.textContent = a.active ? "활성" : "대기"; p.classList.toggle("on", a.active);
       set(c, '[data-f="prof"]', a.profile_summary);
       var bd = c.querySelector('[data-f="badge"]'); if (bd) { bd.textContent = a.contact_badge; bd.style.setProperty("--fresh", a.freshness); }
-      set(c, '[data-f="contact"]', a.last_contact_text);
+      var dash = function (sel, v) { var n = c.querySelector(sel); if (n) { n.textContent = v || "—"; n.classList.toggle("empty", !v); } };
+      dash('[data-f="contact"]', a.last_contact ? a.last_contact_text.replace("마지막 접속 ", "") : "");
       document.querySelectorAll('.flowsvg .node[data-node="' + c.dataset.ident + '"]').forEach(function (nd) {
         nd.style.setProperty("--fresh", a.freshness); nd.classList.toggle("nofresh", !!a.contact_none);
         var parts = (nd.dataset.tip || "").split("\n"); if (nd.dataset.tip) nd.dataset.tip = parts.slice(0, 2).join("\n") + "\n" + a.last_contact_text;
       });
-      set(c, '[data-f="seen"]', a.last_seen_text || "기록 없음");
-      set(c, '[data-f="used"]', a.last_used_text || "기록 없음");
-      set(c, '[data-f="usage"]', a.usage.text);
+      dash('[data-f="seen"]', a.last_seen_text);
+      dash('[data-f="usage"]', a.usage.text === "기록 없음" ? "" : a.usage.text);
+      var ht = c.querySelector('[data-f="hint"]'); if (ht) ht.hidden = !!(a.last_contact && a.last_seen_text && a.usage.text !== "기록 없음");
     });
     var act = {}, hot = {}, ends = d.edge_to || {};
     (d.active_edges || []).forEach(function (e) { act[e] = 1; });
@@ -193,9 +216,13 @@
   function poll() {
     if (document.hidden) return;
     fetch("/flow.json", {cache: "no-store"}).then(function (r) { return r.ok ? r.json() : null; })
-      .then(function (d) { if (d) apply(d); }).catch(function () {});
+      .then(function (d) {
+        if (d) apply(d);
+        if (!loaded) { loaded = true; if (shown) show(shown, opener); }
+      }).catch(function () { if (!loaded) { loaded = true; if (shown) show(shown, opener); } });
   }
   setInterval(poll, 15000);
+  poll();
 })();
 </script>
 {% endblock %}

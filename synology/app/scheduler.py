@@ -14,7 +14,7 @@ import urllib.error
 import urllib.request
 from urllib.parse import urlsplit
 
-from . import automerge, db, lucy_webhook, question_route, questions, tachikoma, telegram, usage
+from . import automerge, db, flow, lucy_webhook, question_route, questions, tachikoma, telegram, usage
 from .config import Settings, load_settings
 from .logging_setup import get_logger
 
@@ -278,6 +278,7 @@ def start(settings: Settings) -> bool:
     _thread = threading.Thread(target=_loop, args=(settings.scheduler_interval,), name="scheduler", daemon=True)
     _thread.start()
     _start_fallback()
+    flow.start_refresher(_stop)
     log.info("scheduler started interval=%ss", settings.scheduler_interval)
     return True
 
