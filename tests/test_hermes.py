@@ -136,7 +136,7 @@ def test_hermes_question_limits(client):
     assert mcp(client, HERMES, "list_questions")[1] != [] and all(
         r["lane"] == "personal" for r in mcp(client, HERMES, "list_questions")[1])
     assert mcp(client, HERMES, "answer_question", id=c["id"], action="close", answer="x")[0] == 403
-    assert mcp(client, HERMES, "escalate_to_lucy", id=c["id"])[0] == 403
+    assert mcp(client, HERMES, "escalate_to_lucy", id=c["id"], note="r")[0] == 403
 
 
 def test_hermes_event_kinds_are_limited(client):
@@ -152,7 +152,7 @@ def test_hermes_token_is_mcp_only_and_others_cannot_escalate(client):
     assert client.post("/api/questions", json={"title": "x"}, headers=h).status_code == 403
     _, q = ask(client, LARA)
     for tok in (LUCY, LARA, MOTOKO):
-        assert mcp(client, tok, "escalate_to_lucy", id=q["id"])[0] == 403
+        assert mcp(client, tok, "escalate_to_lucy", id=q["id"], note="r")[0] == 403
 
 
 def test_empty_hermes_token_never_matches(client, monkeypatch):
@@ -170,18 +170,31 @@ def test_escalate_to_lucy_fires_lucy_webhook_once(client, wh, monkeypatch):
     assert len(wh.calls) == 1
     assert wh.calls[0]["auth"] == f"Bearer {WH_SECRET}"
     assert wh.calls[0]["body"]["event"] == "question_asked" and wh.calls[0]["body"]["question_id"] == q["id"]
-    assert mcp(client, HERMES, "escalate_to_lucy", id=q["id"])[0] == 409  # no second webhook
+    assert mcp(client, HERMES, "escalate_to_lucy", id=q["id"], note="again")[0] == 409  # no second webhook
     assert len(wh.calls) == 1
     assert mcp(client, HERMES, "answer_question", id=q["id"], action="close", answer="x")[0] == 409
     # Lucy still answers it
     assert mcp(client, LUCY, "answer_question", id=q["id"], action="close", answer="ok")[0] == 200
 
 
+def test_hermes_escalate_to_lucy_needs_note(client, wh, monkeypatch):
+    _, q = ask(client, LARA)
+    webhook_on(monkeypatch, wh)
+    for kw in ({}, {"note": ""}, {"note": "   "}):
+        code, out = mcp(client, HERMES, "escalate_to_lucy", id=q["id"], **kw)
+        assert code == 400 and "note" in str(out)
+    assert len(wh.calls) == 0
+    import app.db as db
+    row = db.get_question(q["id"])
+    assert row["route_to"] != "lucy" and row["status"] == "open"
+    assert mcp(client, HERMES, "escalate_to_lucy", id=q["id"], note="이유")[0] == 200
+
+
 def test_escalate_unknown_and_answered(client):
-    assert mcp(client, HERMES, "escalate_to_lucy", id="nope")[0] == 404
+    assert mcp(client, HERMES, "escalate_to_lucy", id="nope", note="r")[0] == 404
     _, q = ask(client, LARA)
     mcp(client, HERMES, "answer_question", id=q["id"], action="close", answer="done")
-    assert mcp(client, HERMES, "escalate_to_lucy", id=q["id"])[0] == 409
+    assert mcp(client, HERMES, "escalate_to_lucy", id=q["id"], note="r")[0] == 409
 
 
 # ---- routing and 10-minute fallback ----------------------------------------
@@ -260,7 +273,7 @@ def test_no_fallback_when_hermes_answered_or_escalated(client, wh, hermes_wh, mo
     _, a = ask(client, LARA, title="답할 질문")
     _, b = ask(client, LARA, title="올릴 질문")
     mcp(client, HERMES, "answer_question", id=a["id"], action="close", answer="답")
-    assert mcp(client, HERMES, "escalate_to_lucy", id=b["id"])[0] == 200
+    assert mcp(client, HERMES, "escalate_to_lucy", id=b["id"], note="r")[0] == 200
     assert len(wh.calls) == 1  # the escalation only
     assert question_route.fallback_pass(datetime.now(timezone.utc) + timedelta(hours=1)) == 0
     assert len(wh.calls) == 1
