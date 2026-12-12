@@ -105,6 +105,9 @@ html:has(body.noscroll),body.noscroll{overflow:hidden;height:100%;overscroll-beh
 .gcard .hint{margin:.6em 0 0;font-size:.74rem;color:var(--muted)}.gcard .hint[hidden]{display:none}
 .gcard.skel .sk{display:block;height:14px;border-radius:7px;background:var(--surface-2);margin:10px 0}.gcard.skel .sk.h{height:40px;width:60%}.gcard.skel .sk.s{width:70%}
 @media(prefers-reduced-motion:no-preference){.gcard.skel .sk{animation:skp 1.2s ease-in-out infinite}@keyframes skp{50%{opacity:.4}}}
+.gic.av{position:relative;border-radius:50%;overflow:hidden}
+.gic.av svg{position:absolute}
+.gic.av img{position:relative;width:100%;height:100%;object-fit:cover;border-radius:50%}
 .gcard dl{margin:0;display:grid;gap:7px}
 .gcard dt{font-size:.74rem;color:var(--muted);letter-spacing:.02em}
 .gcard dd{margin:0;font-size:.92rem;color:var(--text)}

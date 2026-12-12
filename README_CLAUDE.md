@@ -3,6 +3,7 @@
 > 최종 갱신: 2026-12-11
 
 ## 현재 상태
+- 2026-12-12 (아바타를 main에 합침): PR #144 아바타 브랜치를 main에 merge, 충돌 3개(README·base.html·home.html) 해결. 에이전트 표·역할·스켈레톤은 main 그대로, 사진(`gic` 매크로)을 카드와 빈 카드에 얹음. PNG 8개 그대로. `tests/test_avatars.py` 3개 통과, 전체 pytest는 아래 PR에 결과 적음, 브라우저 표시 미확인. (logs/sessions/2026-12-12-avatars-merge.md)
 - 2026-12-12 (문서함·저장소 속도·검색): `/repos`는 DB만 읽음(GitHub 목록·CI는 스케줄러 `github-sync`가 10분마다 `gh_repos`·`gh_ci`에 저장), `?q=` 이름 검색(쪽·저장 리다이렉트에 유지), `/events`는 인덱스 추가·같은 기록 `×N` 묶음·태그 칩. 시험용 DB에서 /repos 3.4s→약 20ms. 관련 테스트 185개 통과, 전체·실제 NAS 시간·브라우저 미확인. [[fixer-2026-12-12-runner-hook-20261211-024421-082cf8]]
 - 2026-12-12 (에이전트 카드 정리·속도): 홈 요청이 GBrain을 부르지 않고 마지막 좋은 목록(메모리·DB `kv`)으로 그림, 5분마다 백그라운드 갱신. `clean_profile`·`clip_profile`, 카드 360폭·min-height·"더 보기"·"—"·스켈레톤. 별칭은 기존 LEGACY 사용. 관련 테스트 통과, 전체·브라우저 표시 미확인. [[fixer-2026-12-12-runner-hook-20261210-213901-10d21e]]
 - 2026-12-12 (질문 체인 Hermes→Muse→Lucy): 질문에 처리 단계(hermes/muse/lucy), `escalate_to_muse`(Hermes)·`escalate_to_lucy`(Hermes·Muse, note 필수), 뮤즈 웹훅·30분 시간 초과·웹훅 실패 시 자동 루시, 루시 웹훅은 질문당 1번. 질문함 루시 탭은 루시 단계만+필터. 새 테스트 13개 통과, 전체 pytest는 끝까지 못 돌림. (logs/sessions/2026-12-12-question-chain.md)
@@ -14,6 +15,7 @@
 - 2026-12-11 (에이전트 신원·권한 표): 새 `agents.py` 표(lucy·lara·motoko·hermes·muse: 토큰 env, 레인, 허용 도구) 한 곳. MCP 호출마다 토큰으로 에이전트를 찾고 허용 안 된 도구는 403(`agent X is not allowed to call tool Y`), actor는 토큰에서 자동. 새 도구 append_note, muse 역할, 문서함에 actor 아이콘. 체인 로직은 아직 없음. (logs/sessions/2026-12-11-agent-identity-roles.md)
   - **용진이 NAS에서 할 일**: ① Muse 토큰 값을 직접 새로 만들기(다른 토큰과 겹치지 않게, 길고 무작위) ② FIXER `.env`에 `FIXER_MUSE_TOKEN=<값>` 넣기(비워 두면 Muse 꺼짐) ③ FIXER 컨테이너 다시 만들기(.env는 재생성해야 반영) ④ Hermes `data/config.yaml`의 MCP include 목록에 get_task_history, get_attachment, claim_event, append_note 추가(저장소 `deploy/hermes/config.yaml` 참고) 후 Hermes 재시작 ⑤ Muse 쪽 MCP 설정에 같은 토큰을 Bearer로. 토큰 값은 어디에도 커밋하지 말 것.
 - 2026-12-11 (루시 사용량 선을 문서함에서): report_event 메모의 "주간 사용량 n%"를 루시 표본으로 저장(event_id로 중복 방지), 시작 때 backfill, 범례 "문서함 기록". 새 테스트 통과, 전체 pytest·브라우저 미확인. (logs/sessions/2026-12-11-usage-from-events.md)
+- 2026-12-11 (에이전트 아바타): 흐름도 노드와 카드에 에이전트 사진(루시·탈리아·키위·레베카·바토·모토코·타치코마·V), 없으면 로봇 아이콘, 로드 실패 시 아이콘. 새 테스트 3개 통과. 브라우저 확인은 못 함. (logs/sessions/2026-12-11-agent-avatars.md)
 - 2026-12-11 (PR 수정 작업은 저장소 대기 건너뜀): 새 `tasks.fix_pr`(번호/URL)가 막고 있는 열린 PR이면 `waiting_repo`를 건너뜀(실행 중 작업 잠금은 유지). MCP create/update_task·작업 화면 안내 추가. 새 테스트는 test_automerge.py. (logs/sessions/2026-12-11-fix-pr-skips-repo-wait.md)
 - 2026-12-11 (저장소 집합 잠금): `repo_wait`가 repo+extra_repos 집합 교집합으로 실행·전송 중 작업과 열린 PR 단계를 막음(양방향). 새 테스트 9개 + 기존 repo_lock/review_pr 테스트 통과(test_automerge -k 11개). test_automerge·scheduler·mcp_dispatch·priority 합계 121개 통과. 전체 pytest는 미확인. (logs/sessions/2026-12-11-repo-set-lock.md)
 - 2026-12-11 (회사 탭 사용량 배너): 회사 탭에 모토코 기록만으로 배너, 없으면 "회사 사용량 기록 없음", 개인 숫자 안 나옴. test_usage.py 18개 통과, 전체 pytest·브라우저 미확인. main 이미 최신. [[2026-12-11-company-usage-banner]]
