@@ -436,7 +436,7 @@ def avatar_rows() -> list[dict]:
     st = flow.state()
     personal, company = flowsvg.agent_groups(st)
     rows, seen = [], set()
-    for ident, label, _role in [("lucy", "루시", ""), ("tachikoma", "타치코마", ""), *personal, *company]:
+    for ident, label, _role in [("lucy", "루시", ""), ("tachikoma", "타치코마", ""), ("hermes", "에르메스", ""), ("muse", "미우", ""), *personal, *company]:
         if ident in seen or not avatars_mod.valid_id(ident):
             continue
         seen.add(ident)

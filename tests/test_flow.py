@@ -590,7 +590,7 @@ def _node_hrefs(svg):
 def test_every_fixed_node_is_wired_and_has_tooltip_and_aria(client, env):
     svg = _svg(client.get("/").text)
     hrefs = _node_hrefs(svg)
-    assert hrefs == {"you": "/questions?to=owner", "tasks": "/inbox", "inbox": "/questions", "docs": "/events", "hermes": "/hermes",
+    assert hrefs == {"you": "/questions?to=owner", "tasks": "/inbox", "inbox": "/questions", "docs": "/events", "hermes": "/hermes", "miu": "/questions?to=muse",
                      "usage": "/usage", "repo": "/repos", "pr": "/events", "deploy": "/events"}
     for key in hrefs:
         node = re.search(r'<a href="[^"]+" aria-label="([^"]+)"><g class="node[^"]*" data-node="%s">(.*?)</g></g></a>' % key, svg, re.S)
@@ -619,8 +619,8 @@ def test_agent_names_wrap_to_two_lines():
 def test_hierarchy_sizes_and_one_way_divider(client, env):
     svg = _svg(client.get("/").text)
     def size(key):
-        n = re.search(r'data-node="%s".*?<rect class="sq"[^>]*width="(\d+)"' % key, svg, re.S)
-        return int(n.group(1))
+        n = re.search(r'data-node="%s".*?<(?:rect class="sq"[^>]*width="(\d+)"|circle class="sq"[^>]*r="([\d.]+)")' % key, svg, re.S)
+        return int(n.group(1) or float(n.group(2)) * 2)
     assert size("you") >= 1.4 * size("tasks") * 0.9 and size("you") > size("lucy") > size("tasks")
     assert 'data-lucide' not in svg and 'class="shield"' in svg and "회사 → 개인 열람 불가" in svg
     assert 'class="crown"' in svg

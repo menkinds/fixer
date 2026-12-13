@@ -41,7 +41,7 @@ LEADERSHIP = {"lucy", "tachikoma"}  # shown in their own tiers, never as worker 
 SUBS = {"lara-run": ("lara", "tr"), "lara-use": ("lara", "br"), "lucy-use": ("lucy", "br"),
         "inbox-q": ("inbox", "tr"), "confirm-n": ("you", "tr"), "hermes-q": ("hermes", "tr")}
 # Every fixed node opens a FIXER page. /events has no pr or deploy tag in the code, so those two open the whole list.
-LINKS = {"you": "/questions?to=owner", "tasks": "/inbox", "inbox": "/questions", "docs": "/events", "hermes": "/hermes",
+LINKS = {"you": "/questions?to=owner", "tasks": "/inbox", "inbox": "/questions", "docs": "/events", "hermes": "/hermes", "miu": "/questions?to=muse",
          "usage": "/usage", "repo": "/repos", "pr": "/events", "deploy": "/events"}
 
 
@@ -146,7 +146,7 @@ class _Svg:
     def node(self, key: str, cx: float, cy: float, size: float, icon: str, label: str, tier: int, *,
              tip: str = "", kind: str = "", side: str = "", role: str = "", accent: str = "",
              agent: str = "", href: str = "", wrap: bool = False, contact: dict | None = None,
-             hw: float = 0, hh: float = 0, wrap_per: int = 6) -> None:
+             hw: float = 0, hh: float = 0, wrap_per: int = 6, avatar: str = "", round_: bool = False) -> None:
         on = " on" if key in self.glow else ""
         on += " hot" if key in self.hot else ""
         on += " err" if key in self.err else (" wait" if key in self.wait else "")
@@ -168,13 +168,13 @@ class _Svg:
         out.append(f"<title>{escape(tip)}</title>")
         hw = hw or max(size, 56)  # tap area: width hw, from hw/2 above the centre down to the label
         out.append(f'<rect class="hit" x="{cx - hw / 2:g}" y="{cy - hw / 2:g}" width="{hw:g}" height="{hh or hw + 30:g}" fill="transparent"/>')
-        if kind == "agent":  # agent icons are circles
+        if kind == "agent" or round_:  # agent icons are circles
             out.append(f'<circle class="sq" cx="{cx:g}" cy="{cy:g}" r="{size / 2:g}" fill="url(#nf{self.sfx})"/>')
         else:
             out.append(f'<rect class="sq" x="{cx - size / 2:g}" y="{cy - size / 2:g}" width="{size}" height="{size}" rx="{size // 3.2:g}" fill="url(#nf{self.sfx})"/>')
         ic = _icon(icon, cx, cy, size * .5)
         out.append(ic.replace("<g ", '<g class="aic" ', 1) if contact is not None else ic)
-        pic = avatar_url(agent)
+        pic = avatar_url(avatar or agent)
         if pic:  # round picture over the icon; if it fails to load, it is removed and the icon shows
             cid = f"av-{key}{self.sfx}"
             out.append(f'<clipPath id="{escape(cid)}"><circle cx="{cx:g}" cy="{cy:g}" r="{size / 2 - 1.5:g}"/></clipPath>'
@@ -304,7 +304,8 @@ def _layout(state: dict, glow: set[str], subs: dict[str, str]) -> str:
     c1 = 176
     svg.tier_label(1, 128)
     svg.edge("edge-you-lucy", f"M{CX},{c0 + 40} V{c1 - 34}", "neon-yellow", arrow=True)
-    svg.node("lucy", CX, c1, 64, "bot", "루시", 1, tip="대장 · 질문 2차 답변, 작업 지시 · 카드 보기", side="r", role="대장 · 질문 2차", kind="lead", agent="lucy")
+    svg.node("lucy", CX, c1, 64, "bot", "루시", 1, tip="대장 · 질문 2차 답변, 작업 지시 · 카드 보기", side="r", role="대장 · 질문 2차", kind="lead", agent="lucy", round_=True)
+    svg.node("miu", 800, c1, 56, "bot", "미우", 1, tip="뮤즈 · 질문 2차 답변 · 미우가 답할 질문 보기", role="뮤즈", kind="lead", href=LINKS["miu"], avatar="muse", round_=True)
     svg.body.append(f'<g class="crown">{_icon("crown", CX + 28, c1 - 30, 18, "currentColor")}</g>')
     # tier 2: 운영 (FIXER panel)
     svg.tier(2)
@@ -319,9 +320,9 @@ def _layout(state: dict, glow: set[str], subs: dict[str, str]) -> str:
         svg.node(key, cx, ny, 56, ic, label, 2, tip=tip, kind="ops", href=LINKS[key])
     svg.body.append(f'<line class="vsep" x1="482" y1="{fy + 36}" x2="482" y2="{fy + fh - 14}"/>')
     svg.node("tachi", 600, ny, 56, "signpost", "타치코마", 2, tip="FIXER 안의 스케줄러(디스패처) · 카드 보기", kind="dispatch",
-             agent="tachikoma", role="디스패처")
+             agent="tachikoma", role="디스패처", round_=True)
     svg.node("hermes", 770, ny, 56, NAV_ICONS["hermes"], "에르메스", 2, tip="질문 1차 답변(무료 LLM). 못 풀면 루시에게 · 열기",
-             kind="ops", href=LINKS["hermes"], role="1차 응답")
+             kind="ops", href=LINKS["hermes"], role="1차 응답", avatar="hermes", round_=True)
     # a PR the merge rules hold back: Hermes asks Lucy (drawn above the FIXER panel, into the Lucy line)
     svg.edge("edge-review", f"M770,{ny - 32} V{fy - 14} H{CX + 6}", "neon-yellow", arrow=True)
     svg.body.append(f'<circle class="spin{" on" if active & {"edge-tachi-personal", "edge-tachi-company"} else ""}" cx="600" cy="{ny}" r="35"/>')
@@ -399,7 +400,8 @@ def _layout_phone(state: dict, glow: set[str], subs: dict[str, str]) -> str:
     svg.tier(1)
     c1 = 116
     svg.edge("edge-you-lucy", f"M{cx},64 V{c1 - 29}", "neon-yellow", arrow=True)
-    svg.node("lucy", cx, c1, 48, "bot", "루시", 1, tip="대장 · 질문 2차 답변, 작업 지시 · 카드 보기", side="r", role="대장 · 질문 2차", kind="lead", agent="lucy")
+    svg.node("lucy", cx, c1, 48, "bot", "루시", 1, tip="대장 · 질문 2차 답변, 작업 지시 · 카드 보기", side="r", role="대장 · 질문 2차", kind="lead", agent="lucy", round_=True)
+    svg.node("miu", 270, c1, 44, "bot", "미우", 1, tip="뮤즈 · 질문 2차 답변 · 미우가 답할 질문 보기", role="뮤즈", kind="lead", href=LINKS["miu"], avatar="muse", hw=64, hh=76, round_=True)
     svg.body.append(f'<g class="crown">{_icon("crown", cx + 24, c1 - 24, 16, "currentColor")}</g>')
     svg.tier(2)
     fy, fh = 160, 104
@@ -412,9 +414,9 @@ def _layout_phone(state: dict, glow: set[str], subs: dict[str, str]) -> str:
         svg.node(key, x, ny, 44, ic, label, 2, tip=tip, kind="ops", href=LINKS[key], hw=60, hh=76)
     svg.body.append(f'<line class="vsep" x1="214" y1="{fy + 36}" x2="214" y2="{fy + fh - 12}"/>')
     svg.node("tachi", 262, ny, 44, "signpost", "타치코마", 2, tip="FIXER 안의 스케줄러(디스패처) · 카드 보기", kind="dispatch",
-             agent="tachikoma", hw=64, hh=76)
+             agent="tachikoma", hw=64, hh=76, round_=True)
     svg.node("hermes", 340, ny, 44, NAV_ICONS["hermes"], "에르메스", 2, tip="질문 1차 답변(무료 LLM). 못 풀면 루시에게 · 열기",
-             kind="ops", href=LINKS["hermes"], hw=64, hh=76)
+             kind="ops", href=LINKS["hermes"], hw=64, hh=76, avatar="hermes", round_=True)
     svg.edge("edge-review", f"M340,{ny - 26} V{fy - 12} H{cx + 6}", "neon-yellow", arrow=True)
     svg.body.append(f'<circle class="spin{" on" if active & {"edge-tachi-personal", "edge-tachi-company"} else ""}" cx="262" cy="{ny}" r="29"/>')
     # tier 3: agents. The two groups keep the same rank and the one-way divider.
