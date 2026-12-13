@@ -54,7 +54,7 @@ def get_pr(repo: str, number: int) -> dict:
     d = _request("GET", f"/repos/{repo}/pulls/{number}")
     return {"state": d.get("state"), "merged": bool(d.get("merged")), "mergeable_state": d.get("mergeable_state"),
             "head_sha": (d.get("head") or {}).get("sha"), "head_ref": (d.get("head") or {}).get("ref"),
-            "draft": bool(d.get("draft")), "node_id": d.get("node_id")}
+            "base_ref": (d.get("base") or {}).get("ref"), "draft": bool(d.get("draft")), "node_id": d.get("node_id")}
 
 
 def mark_ready(node_id: str) -> None:
@@ -64,6 +64,12 @@ def mark_ready(node_id: str) -> None:
                  "{ pullRequest { isDraft } } }", "variables": {"id": node_id}})
     if d.get("errors"):
         raise GitHubError("GitHub GraphQL: " + str((d["errors"][0] or {}).get("message", "error"))[:120])
+
+
+def close_pr(repo: str, number: int, comment: str) -> None:
+    """Leave a comment, then close the PR without merging."""
+    _request("POST", f"/repos/{repo}/issues/{number}/comments", {"body": comment})
+    _request("PATCH", f"/repos/{repo}/pulls/{number}", {"state": "closed"})
 
 
 def pr_diff(repo: str, number: int) -> str:
