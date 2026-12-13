@@ -232,6 +232,8 @@ CREATE TABLE IF NOT EXISTS events (
 CREATE INDEX IF NOT EXISTS idx_events_day ON events (day, id);
 CREATE INDEX IF NOT EXISTS idx_events_task ON events (task_id, id);
 CREATE INDEX IF NOT EXISTS idx_events_created ON events (created_at);
+CREATE INDEX IF NOT EXISTS idx_events_kind ON events (kind, id);
+CREATE INDEX IF NOT EXISTS idx_events_result ON events (result, id);
 
 -- GitHub facts for /repos. A background loop writes them (automerge.refresh_github). The page reads only these tables.
 CREATE TABLE IF NOT EXISTS gh_repos (

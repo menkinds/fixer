@@ -634,20 +634,31 @@ def repos_save(request: Request, repo: str = Form(""), auto_merge: str = Form(""
 
 
 @router.get("/events", response_class=HTMLResponse)
-def events_page(request: Request, task: str = "", tag: str = ""):
+def events_page(request: Request, task: str = "", tag: str = "", kind: str = "", result: str = "", actor: str = "",
+                q: str = ""):
     """문서함: what Lucy did and every MCP state change, by day and task. Read only. 100 per page, newest first (?page=N).
-    Repeated rows (same day, task, kind and text, next to each other) show as one row with a ×N badge."""
+    Filters (task, tag, kind, result, actor, q) all run in SQL. Repeated rows show as one row with a ×N badge."""
     t0 = time.perf_counter()
-    pg = paging.build(request, "page", request.query_params.get("page"), events.count_events(task or None, tag or None))
+    pg = paging.build(request, "page", request.query_params.get("page"), events.count_events(task or None, tag or None, kind, result, actor, q))
     t1 = time.perf_counter()
-    rows = events.list_events(task or None, pg["limit"], pg["offset"], tag or None)
+    rows = events.list_events(task or None, pg["limit"], pg["offset"], tag or None, kind, result, actor, q)
     t2 = time.perf_counter()
     days: dict[str, list[dict]] = {}
     for grp in events.group_events(rows):
         days.setdefault(grp["day"], []).append(grp)
     tags = events.recent_tags()
     t3 = time.perf_counter()
-    resp = _page(request, "events.html", lane=None, active="events", days=days, task=task, tag=tag, pg=pg, tags=tags)
+    flt = {"task": task, "kind": kind, "result": result if result in events.RESULTS else "", "actor": actor,
+           "q": events.clean_q(q)}
+
+    def ev_qs(tag_value: str = "") -> str:
+        args = [(k, v) for k, v in flt.items() if v] + ([("tag", tag_value)] if tag_value else [])
+        return ("?" + urlencode(args)) if args else ""
+
+    resp = _page(request, "events.html", lane=None, active="events", ev_qs=ev_qs, days=days, task=task, tag=tag, pg=pg, tags=tags,
+                 kind=kind, result=result if result in events.RESULTS else "", actor=actor, q=events.clean_q(q),
+                 kind_list=events.kind_options(), actor_list=events.actor_options(),
+                 kind_label=events.kind_label, result_label=events.RESULT_LABEL, result_list=events.RESULTS)
     log.debug("/events count=%.0fms list=%.0fms group+tags=%.0fms render=%.0fms rows=%d", (t1 - t0) * 1000,
               (t2 - t1) * 1000, (t3 - t2) * 1000, (time.perf_counter() - t3) * 1000, len(rows))
     return resp
