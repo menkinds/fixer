@@ -128,18 +128,64 @@ def last_reported_at(actor: str = "lucy") -> str | None:
     return r[0] if r else None
 
 
-def _where(task_id: str | None, tag: str | None) -> tuple[str, list]:
+Q_MAX = 100
+KIND_LIST_MAX = 40
+ACTOR_LIST_MAX = 20
+# Korean label and Lucide icon for every kind the code writes. Unknown kinds print the raw text with a generic icon.
+KIND_LABEL = {
+    "pr_merged": ("PR 병합", "git-merge"), "pr_closed": ("PR 닫힘", "circle-x"), "pr_check": ("PR 검사", "git-pull-request"),
+    "deploy": ("배포", "rocket"), "ci": ("CI", "activity"), "task_closed": ("작업 종료", "archive"),
+    "task_created": ("작업 만듦", "plus"), "question_answered": ("질문 답변", "circle-help"),
+    "plan_approved": ("계획 승인", "circle-check"), "priority_work": ("우선 작업", "flame"),
+    "cloudflare": ("Cloudflare", "layers"), "gbrain": ("GBrain", "bot"), "repo": ("저장소", "github"),
+    "save": ("저장", "save"), "routine_failed": ("루틴 실패", "triangle-alert"), "runner": ("러너", "play"),
+    "other": ("기타", "ellipsis"), "report_result": ("결과 보고", "send"), "answer_question": ("질문 답변", "message-square"),
+    "approve_plan": ("계획 승인", "circle-check"), "ask_owner": ("주인에게 질문", "circle-help"),
+    "withdraw_owner_question": ("주인 질문 철회", "undo-2"), "owner_answered": ("주인 답변", "user-round-check"),
+    "status_change": ("상태 변경", "refresh-cw"), "dispatched": ("라라에게 보냄", "send"),
+    "dispatch_failed": ("보내기 실패", "triangle-alert"),
+}
+RESULT_LABEL = {"ok": ("성공", "check", "s-done"), "fail": ("실패", "circle-x", "s-failed"),
+                "skipped": ("건너뜀", "minus", "s-skipped"), "info": ("정보", "info", "")}
+
+
+def kind_label(kind: str) -> tuple[str, str]:
+    return KIND_LABEL.get(kind, (kind, "scroll-text"))
+
+
+def _like(text: str) -> str:
+    return "%" + text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+
+
+def clean_q(q) -> str:
+    return " ".join(str(q or "").split())[:Q_MAX]
+
+
+def _where(task_id: str | None, tag: str | None, kind: str | None = None, result: str | None = None,
+           actor: str | None = None, q: str | None = None) -> tuple[str, list]:
     conds, args = [], []
     if task_id:
         conds.append("e.task_id = ?"); args.append(task_id)
     if tag:
         conds.append("(',' || COALESCE(e.tags, '') || ',') LIKE ?"); args.append(f"%,{clean_tags(tag) or '-'},%")
+    if kind:
+        conds.append("e.kind = ?"); args.append(kind)
+    if result in RESULTS:
+        conds.append("e.result = ?"); args.append(result)
+    if actor:
+        conds.append("e.actor = ?"); args.append(actor)
+    q = clean_q(q)
+    if q:
+        conds.append("(e.note LIKE ? ESCAPE '\\' OR e.repo LIKE ? ESCAPE '\\' OR e.pr LIKE ? ESCAPE '\\')")
+        args.extend([_like(q)] * 3)
     return ("WHERE " + " AND ".join(conds)) if conds else "", args
 
 
-def list_events(task_id: str | None = None, limit: int = 300, offset: int = 0, tag: str | None = None) -> list[dict]:
+def list_events(task_id: str | None = None, limit: int = 300, offset: int = 0, tag: str | None = None,
+                kind: str | None = None, result: str | None = None, actor: str | None = None,
+                q: str | None = None) -> list[dict]:
     """Newest first. SQL slices with LIMIT/OFFSET."""
-    where, args = _where(task_id, tag)
+    where, args = _where(task_id, tag, kind, result, actor, q)
     conn = db.connect()
     try:
         rows = conn.execute("SELECT e.*, t.title AS task_title, t.lane AS task_lane FROM events e"
@@ -150,11 +196,32 @@ def list_events(task_id: str | None = None, limit: int = 300, offset: int = 0, t
     return [dict(r) for r in rows]
 
 
-def count_events(task_id: str | None = None, tag: str | None = None) -> int:
-    where, args = _where(task_id, tag)
+def count_events(task_id: str | None = None, tag: str | None = None, kind: str | None = None,
+                 result: str | None = None, actor: str | None = None, q: str | None = None) -> int:
+    where, args = _where(task_id, tag, kind, result, actor, q)
     conn = db.connect()
     try:
         return conn.execute(f"SELECT COUNT(*) FROM events e {where}", args).fetchone()[0]
+    finally:
+        conn.close()
+
+
+def kind_options() -> list[str]:
+    """Kinds that exist in the table, newest first, at most 40."""
+    conn = db.connect()
+    try:
+        return [r[0] for r in conn.execute("SELECT kind FROM events GROUP BY kind ORDER BY MAX(id) DESC LIMIT ?",
+                                           (KIND_LIST_MAX,)).fetchall()]
+    finally:
+        conn.close()
+
+
+def actor_options() -> list[str]:
+    """Actors that exist in the table, newest first, at most 20."""
+    conn = db.connect()
+    try:
+        return [r[0] for r in conn.execute("SELECT actor FROM events GROUP BY actor ORDER BY MAX(id) DESC LIMIT ?",
+                                           (ACTOR_LIST_MAX,)).fetchall()]
     finally:
         conn.close()
 
