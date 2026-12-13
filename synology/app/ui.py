@@ -158,15 +158,7 @@ def open_question_badge(lane: str | None) -> str:
     """Header badge text: open questions of both tabs. "" = none. "9+" above 9.
     Company view counts company questions only. Personal view counts personal and unlinked ones.
     Pages with no lane count all."""
-    def keep(q: dict) -> bool:
-        if lane == "company":
-            return q.get("lane") == "company"
-        if lane == "personal":
-            return q.get("lane") != "company"
-        return True
-
-    n = (sum(1 for q in db.list_questions("open") if keep(q)) + sum(1 for q in db.list_owner_questions("open") if keep(q))
-         + sum(1 for q in db.list_owner_tasks() if keep(q)))
+    n = db.count_open_badge(lane)
     return "" if n <= 0 else ("9+" if n > 9 else str(n))
 
 
@@ -648,7 +640,7 @@ def _inbox_page(request: Request, lane: str | None, p: str, pri: str = "", sort:
             sts = None
         pname = f"page_{key}"
         raw = request.query_params.get(pname)
-        items, info = db.page_tasks(lane, sts, excl or (), p, raw, pri, sort, owner)
+        items, info = db.page_tasks(lane, sts, excl or (), p, raw, pri, sort, owner, light=True)
         pg = paging.build(request, pname, raw, info["total"])
         totals[key] = info["total"]
         groups.append([key, label, ic, items, opened or raw is not None, pg])

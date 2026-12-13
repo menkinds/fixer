@@ -384,11 +384,12 @@ def _row(r: sqlite3.Row) -> dict:
             "job_id", "dispatch_status", "dispatched_at", "dispatch_note", "retry_count", "claimed_by",
             "pr_url", "result_note", "next_attempt_at", "resume_status", "source_key", "due",
             "timeout_min", "base", "sent_prompt", "job_branch", "job_result", "extra_repos", "finished_at", "fix_pr")
-    out = {k: r[k] for k in keys}
+    have = set(r.keys())  # light list selects leave the long columns out
+    out = {k: (r[k] if k in have else None) for k in keys}
     out["owner_only"] = bool(r["owner_only"])
     out["priority"] = r["priority"] if r["priority"] in PRIORITY_RANK else "normal"  # NULL = normal
     try:
-        out["extra_prs"] = json.loads(r["extra_prs"]) if r["extra_prs"] else []
+        out["extra_prs"] = json.loads(r["extra_prs"]) if "extra_prs" in have and r["extra_prs"] else []
     except ValueError:
         out["extra_prs"] = []
     return out
@@ -579,12 +580,19 @@ OWNER_OPEN_SQL = "(owner_only = 1 AND status NOT IN ('done', 'closed', 'archived
 _PRIORITY_ORDER_SQL = "CASE COALESCE(priority, 'normal') WHEN 'top' THEN 0 WHEN 'low' THEN 2 ELSE 1 END"
 
 
+# Columns a list card reads. The long ones (prompt, sent_prompt, body, job_result, result_note, extra_prs) stay out.
+_LIGHT_COLS = ("id, lane, title, status, triage, created_at, updated_at, repo, job_id, dispatch_status, dispatched_at,"
+               " dispatch_note, retry_count, claimed_by, pr_url, next_attempt_at, resume_status, source_key, due,"
+               " timeout_min, base, job_branch, extra_repos, finished_at, fix_pr, owner_only, priority")
+
+
 def page_tasks(lane: str | None, statuses: tuple[str, ...] | None, exclude: tuple[str, ...] = (), triage: str = "",
-               page=1, priority: str = "", sort: str = "", owner: str = "") -> tuple[list[dict], dict]:
+               page=1, priority: str = "", sort: str = "", owner: str = "", light: bool = False) -> tuple[list[dict], dict]:
     """One page of a lane list (lane None = both lanes), newest first. `statuses` keeps only those; `exclude` drops those.
     `triage` is "" (all), "none" (no triage), or a triage value.
     `priority` is "" (all) or top, normal, low (NULL counts as normal). `sort` "priority" puts top first, then newest first.
     `owner` is "" (no filter), "only" (open owner-only tasks, the 주인 결정 tab) or "exclude" (everything else).
+    `light` skips the long columns (their keys are None) for list pages.
     Filter and sort run in SQL before the page is cut. Return (rows, page info)."""
     from . import paging
 
@@ -621,7 +629,7 @@ def page_tasks(lane: str | None, statuses: tuple[str, ...] | None, exclude: tupl
     try:
         total = conn.execute(f"SELECT COUNT(*) FROM tasks WHERE {cond}", args).fetchone()[0]
         pg, pages, offset = paging.clamp(page, total)
-        rows = conn.execute(f"SELECT * FROM tasks WHERE {cond} ORDER BY {order} LIMIT ? OFFSET ?",
+        rows = conn.execute(f"SELECT {_LIGHT_COLS if light else '*'} FROM tasks WHERE {cond} ORDER BY {order} LIMIT ? OFFSET ?",
                             (*args, paging.PAGE_SIZE, offset)).fetchall()
     finally:
         conn.close()
@@ -1334,6 +1342,29 @@ def page_owner_inbox(page=1) -> tuple[list[dict], int]:
     finally:
         conn.close()
     return out, total
+
+
+def count_open_badge(lane: str | None) -> int:
+    """Open questions (any level) + open owner questions + open owner-only tasks, counted in SQL.
+    lane "company": company only. "personal": everything not company (owner questions without a task included).
+    None: all. Questions need a known lane, like `list_questions`."""
+    if lane == "company":
+        qf, of = "AND COALESCE(q.lane, t.lane) = 'company'", "AND t.lane = 'company'"
+    elif lane == "personal":
+        qf, of = "AND COALESCE(q.lane, t.lane) = 'personal'", "AND COALESCE(t.lane, '') != 'company'"
+    else:
+        qf, of = "", ""
+    tf = {"company": "AND lane = 'company'", "personal": "AND lane = 'personal'"}.get(lane or "", "")
+    conn = connect()
+    try:
+        n = conn.execute("SELECT COUNT(*) FROM questions q LEFT JOIN tasks t ON t.id = q.task_id WHERE q.status = 'open'"
+                         f" AND COALESCE(q.lane, t.lane) IN ('personal', 'company') {qf}").fetchone()[0]
+        n += conn.execute("SELECT COUNT(*) FROM owner_questions q LEFT JOIN tasks t ON t.id = q.task_id"
+                          f" WHERE q.status = 'open' {of}").fetchone()[0]
+        n += conn.execute(f"SELECT COUNT(*) FROM tasks WHERE {OWNER_OPEN_SQL} AND lane IN ('personal', 'company') {tf}").fetchone()[0]
+        return n
+    finally:
+        conn.close()
 
 
 def list_owner_tasks(lanes: tuple[str, ...] = LANES) -> list[dict]:
