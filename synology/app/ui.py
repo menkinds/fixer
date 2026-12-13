@@ -8,7 +8,7 @@ import time
 from datetime import datetime, timedelta, timezone
 import os
 from pathlib import Path
-from urllib.parse import urlencode, urlsplit
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
@@ -105,10 +105,33 @@ PRIORITY_ICON = {"top": "flame", "low": "arrow-down"}
 PRIORITY_TABS = [("", "전체"), ("now", "바로"), ("later", "나중"), ("prep", "준비 필요"), ("none", "미정")]
 PRIORITY_TABS_KEYS = {k for k, _ in PRIORITY_TABS}
 
-def inbox_url(l: str = "", p: str = "", pri: str = "", sort: str = "") -> str:
-    """Inbox link that keeps the lane, triage tab, priority filter and sort. Page numbers are dropped on purpose."""
-    q = [(k, v) for k, v in (("l", l), ("p", p), ("pri", pri), ("sort", sort)) if v]
-    return "/inbox" + ("?" + urlencode(q) if q else "")
+def inbox_url(l: str = "", p: str = "", pri: str = "", sort: str = "", q: str = "", repo: str = "") -> str:
+    """Inbox link that keeps the lane, triage tab, priority filter, sort, search text and repo. Page numbers are dropped on purpose."""
+    args = [(k, v) for k, v in (("l", l), ("p", p), ("pri", pri), ("sort", sort), ("q", q), ("repo", repo)) if v]
+    return "/inbox" + ("?" + urlencode(args) if args else "")
+
+
+def _safe_next(value: str | None, default: str) -> str:
+    """A local path only (starts with one "/", no backslash). Anything else gives `default`."""
+    v = value or ""
+    return v if v.startswith("/") and not v.startswith("//") and "\\" not in v else default
+
+
+# Fixed message codes shown after an action. Free text from the URL is never printed.
+MSG_TEXT = {"saved": "저장했습니다.", "done": "완료로 바꿨습니다.", "closed": "종료했습니다.", "reopened": "다시 열었습니다.",
+            "resent": "다시 보냈습니다.", "approved": "승인했습니다."}
+
+
+def _back(next_value: str | None, default: str, msg: str = "") -> str:
+    """Redirect target: `next` when it is safe (with `msg` added, an old msg replaced), else `default` as it is."""
+    dest = _safe_next(next_value, "")
+    if not dest:
+        return default
+    if not msg:
+        return dest
+    parts = urlsplit(dest)
+    args = [(k, v) for k, v in parse_qsl(parts.query, keep_blank_values=True) if k != "msg"] + [("msg", msg)]
+    return urlunsplit(("", "", parts.path, urlencode(args), ""))
 
 
 templates.env.globals.update(PRIORITY_TABS=PRIORITY_TABS, PRIORITY_CHOICES=PRIORITY_CHOICES,
@@ -189,6 +212,12 @@ def _lane(lane: str) -> str:
     return lane
 
 
+def _here(request: Request) -> str:
+    """Current path and query, for a `next` value."""
+    args = [(k, v) for k, v in request.query_params.multi_items() if k != "msg"]  # a shown message is not repeated
+    return request.url.path + ("?" + urlencode(args) if args else "")
+
+
 def _task(lane: str, task_id: str) -> dict:
     task = db.get_task(task_id)
     if task is None or task["lane"] != lane:  # A task of another lane is "not found" here.
@@ -206,7 +235,7 @@ def repo_choices(lane: str) -> list[str]:
             continue
         if repo:
             found.append(repo)
-    found += [t["repo"] for t in db.list_tasks(lane) if t["repo"]]
+    found += db.task_repos(lane)
     if lane == "personal":  # the GitHub token is the owner's own account
         found += automerge.github.list_repos()
     return sorted(dict.fromkeys(found))
@@ -250,7 +279,7 @@ def _task_page(request: Request, lane: str, task: dict, error, status_code: int 
                  held=_held(task) if task.get("dispatch_status") == "waiting_repo" and not wait else None,
                  now_utc=db._now(), fix_skip=automerge.fix_skip(task),
                  can_approve_merge=automerge.can_approve(task, automerge.get_row(task["id"])), revisions=revs, rpg=rpg,
-                 files=attachments.list_for_task(task["id"]), max_count=attachments.max_count(),
+                 next=_safe_next(request.query_params.get("next"), ""), files=attachments.list_for_task(task["id"]), max_count=attachments.max_count(),
                  links=db.task_links(task["id"]))
 
 
@@ -291,6 +320,7 @@ def error_page(request: Request, status_code: int, message: str | None = None) -
 
 
 def _page(request: Request, name: str, status_code: int = 200, **ctx) -> HTMLResponse:
+    ctx.setdefault("msg_text", MSG_TEXT.get(request.query_params.get("msg", ""), ""))
     return templates.TemplateResponse(request, name, ctx, status_code=status_code)
 
 
@@ -621,7 +651,7 @@ def events_page(request: Request, task: str = "", tag: str = ""):
     return resp
 
 
-def _inbox_page(request: Request, lane: str | None, p: str, pri: str = "", sort: str = ""):
+def _inbox_page(request: Request, lane: str | None, p: str, pri: str = "", sort: str = "", q: str = "", repo: str = ""):
     """Shared list page. `lane` None = personal and company merged. Each section is sliced in SQL, 100 per page."""
     # Priority tab = triage value. "" is all, "none" is tasks without triage.
     if p not in PRIORITY_TABS_KEYS:
@@ -629,6 +659,8 @@ def _inbox_page(request: Request, lane: str | None, p: str, pri: str = "", sort:
     if pri not in db.PRIORITIES:
         pri = ""
     sort = sort if sort == "priority" else ""
+    q = q.strip()[:100]
+    repo = repo.strip() if db._REPO_RE.match(repo.strip()) else ""
     named = tuple(st for sec in SECTIONS for st in sec[3])
     specs = [(key, label, ic, sts, None, opened) for key, label, ic, sts, opened in SECTIONS]
     specs.append(("other", "기타", "ellipsis", None, named, False))
@@ -640,7 +672,7 @@ def _inbox_page(request: Request, lane: str | None, p: str, pri: str = "", sort:
             sts = None
         pname = f"page_{key}"
         raw = request.query_params.get(pname)
-        items, info = db.page_tasks(lane, sts, excl or (), p, raw, pri, sort, owner, light=True)
+        items, info = db.page_tasks(lane, sts, excl or (), p, raw, pri, sort, owner, light=True, q=q, repo=repo)
         pg = paging.build(request, pname, raw, info["total"])
         totals[key] = info["total"]
         groups.append([key, label, ic, items, opened or raw is not None, pg])
@@ -654,22 +686,26 @@ def _inbox_page(request: Request, lane: str | None, p: str, pri: str = "", sort:
         n = sum(totals.get(k, 0) for k in keys)
         target = next((k for k in keys if totals.get(k)), None)
         summary.append((label, ic, n, target))
+    repos = sorted(set(repo_choices("personal") + repo_choices("company")) if lane is None else set(repo_choices(lane)))
+    if repo and repo not in repos:
+        repos = sorted([*repos, repo])
     return _page(request, "lane.html", lane=lane, active="inbox", groups=groups, summary=summary, tab=p, pri=pri, sort=sort,
+                 q=q, repo=repo, repo_list=repos, found=sum(totals.values()), next_here=_here(request),
                  usage=_usage_view() if lane in (None, "personal") else None,
                  company_usage=_company_usage_view() if lane == "company" else None)
 
 
 @router.get("/inbox", response_class=HTMLResponse)
-def inbox_page(request: Request, l: str = "", p: str = "", pri: str = "", sort: str = ""):
+def inbox_page(request: Request, l: str = "", p: str = "", pri: str = "", sort: str = "", q: str = "", repo: str = ""):
     """The one inbox. `l` picks personal or company. Empty = both lanes merged."""
-    return _inbox_page(request, l if l in db.LANES else None, p, pri, sort)
+    return _inbox_page(request, l if l in db.LANES else None, p, pri, sort, q, repo)
 
 
 @router.get("/{lane}", response_class=HTMLResponse)
-def lane_page(request: Request, lane: str, p: str = "", pri: str = "", sort: str = ""):
+def lane_page(request: Request, lane: str, p: str = "", pri: str = "", sort: str = "", q: str = "", repo: str = ""):
     """Lane list (kept for old links). Same page as /inbox?l=<lane>."""
     _lane(lane)
-    return _inbox_page(request, lane, p, pri, sort)
+    return _inbox_page(request, lane, p, pri, sort, q, repo)
 
 
 @router.get("/{lane}/new", response_class=HTMLResponse)
@@ -719,7 +755,7 @@ def detail(request: Request, lane: str, task_id: str):
 def edit(request: Request, lane: str, task_id: str,
          title: str = Form(""), body: str = Form(""), triage: str = Form(""), repo: str = Form(""),
          prompt: str = Form(""), timeout_min: str = Form(""), base: str = Form(""),
-         extra_repos: str | None = Form(None), priority: str | None = Form(None)):
+         extra_repos: str | None = Form(None), priority: str | None = Form(None), next: str = Form("")):
     _lane(lane)
     _task(lane, task_id)
     if priority is not None and priority not in db.PRIORITIES:
@@ -738,7 +774,7 @@ def edit(request: Request, lane: str, task_id: str,
         task = {**_task(lane, task_id), **fields}
         return _task_page(request, lane, task, e.message, e.code)
     tachikoma.kick()
-    return RedirectResponse(f"/{lane}", status_code=303)
+    return RedirectResponse(_back(next, f"/{lane}", "saved"), status_code=303)
 
 
 @router.post("/{lane}/tasks/{task_id}/priority", dependencies=_SAME_SITE)
@@ -754,12 +790,12 @@ def set_priority(request: Request, lane: str, task_id: str, priority: str = Form
         return _task_page(request, lane, task, e.message, e.code)
     tachikoma.kick()
     # Go back to where the owner was. Only a local path is accepted (no open redirect).
-    dest = next if next.startswith("/") and not next.startswith("//") and "\\" not in next else f"/{lane}/tasks/{task_id}"
-    return RedirectResponse(dest, status_code=303)
+    return RedirectResponse(_safe_next(next, f"/{lane}/tasks/{task_id}"), status_code=303)
 
 
 @router.post("/{lane}/tasks/{task_id}/attachments", dependencies=_SAME_SITE)
-async def add_attachments(request: Request, lane: str, task_id: str, images: list[UploadFile] = File(default_factory=list)):
+async def add_attachments(request: Request, lane: str, task_id: str, images: list[UploadFile] = File(default_factory=list),
+                          next: str = Form("")):
     _lane(lane)
     task = _task(lane, task_id)
     try:
@@ -769,18 +805,18 @@ async def add_attachments(request: Request, lane: str, task_id: str, images: lis
         attachments.add_many(task_id, items)
     except db.TaskError as e:
         return _task_page(request, lane, task, e.message, e.code)
-    return RedirectResponse(f"/{lane}/tasks/{task_id}", status_code=303)
+    return RedirectResponse(_back(next, f"/{lane}/tasks/{task_id}"), status_code=303)
 
 
 @router.post("/{lane}/tasks/{task_id}/attachments/{att_id}/delete", dependencies=_SAME_SITE)
-def delete_attachment(lane: str, task_id: str, att_id: str):
+def delete_attachment(lane: str, task_id: str, att_id: str, next: str = Form("")):
     _lane(lane)
     _task(lane, task_id)
     try:
         attachments.delete(task_id, att_id)
     except db.TaskError:
         raise HTTPException(status_code=404)
-    return RedirectResponse(f"/{lane}/tasks/{task_id}", status_code=303)
+    return RedirectResponse(_back(next, f"/{lane}/tasks/{task_id}"), status_code=303)
 
 
 @router.get("/{lane}/tasks/{task_id}/attachments/{att_id}")
@@ -795,7 +831,7 @@ def show_attachment(lane: str, task_id: str, att_id: str):
 
 
 @router.post("/{lane}/tasks/{task_id}/approve", dependencies=_SAME_SITE)
-def approve(request: Request, lane: str, task_id: str):
+def approve(request: Request, lane: str, task_id: str, next: str = Form("")):
     _lane(lane)
     task = _task(lane, task_id)
     try:
@@ -803,25 +839,25 @@ def approve(request: Request, lane: str, task_id: str):
     except db.TaskError as e:
         return _task_page(request, lane, task, "기획서 승인은 준비 상태에서만 할 수 있습니다.", e.code)
     tachikoma.kick()
-    return RedirectResponse(f"/{lane}/tasks/{task_id}", status_code=303)
+    return RedirectResponse(_back(next, f"/{lane}/tasks/{task_id}", "approved"), status_code=303)
 
 
 _CLOSE_NOTE = {"done": "완료", "closed": "종료", "new": "다시 열기"}
 
 
 @router.post("/{lane}/tasks/{task_id}/approve-merge", dependencies=_SAME_SITE)
-def approve_merge(request: Request, lane: str, task_id: str):
+def approve_merge(request: Request, lane: str, task_id: str, next: str = Form("")):
     """Owner merges a PR the auto merge rules held back. Deploy and main CI follow as usual."""
     _lane(lane)
     task = _task(lane, task_id)
     ok, msg = automerge.approve_merge(task_id)
     if not ok:
         return _task_page(request, lane, task, msg, 409)
-    return RedirectResponse(f"/{lane}/tasks/{task_id}", status_code=303)
+    return RedirectResponse(_back(next, f"/{lane}/tasks/{task_id}", "approved"), status_code=303)
 
 
 @router.post("/{lane}/tasks/{task_id}/status", dependencies=_SAME_SITE)
-def change_status(request: Request, lane: str, task_id: str, status: str = Form("")):
+def change_status(request: Request, lane: str, task_id: str, status: str = Form(""), next: str = Form("")):
     """Owner closes (done, closed) or reopens (new) a task. One 문서함 entry. A running job is not stopped."""
     _lane(lane)
     task = _task(lane, task_id)
@@ -834,11 +870,11 @@ def change_status(request: Request, lane: str, task_id: str, status: str = Form(
     events.record("task_closed", "info", actor="owner", task_id=task_id, repo=new["repo"],
                   note=f"{_CLOSE_NOTE[status]}: {before} -> {new['status']} · {new['title']}", notify=False)
     tachikoma.kick()
-    return RedirectResponse(f"/{lane}", status_code=303)
+    return RedirectResponse(_back(next, f"/{lane}", {"done": "done", "closed": "closed", "new": "reopened"}[status]), status_code=303)
 
 
 @router.post("/{lane}/tasks/{task_id}/recheck", dependencies=_SAME_SITE)
-def recheck(request: Request, lane: str, task_id: str):
+def recheck(request: Request, lane: str, task_id: str, next: str = Form("")):
     """Owner asks to check the repo lock now instead of waiting for the next tick. It never skips the lock."""
     _lane(lane)
     task = _task(lane, task_id)
@@ -846,11 +882,11 @@ def recheck(request: Request, lane: str, task_id: str):
         automerge.recheck(task)
     except Exception as e:  # noqa: BLE001 - show the page again; the tick loop keeps trying
         log.warning("recheck failed: %s", type(e).__name__)
-    return RedirectResponse(f"/{lane}/tasks/{task_id}", status_code=303)
+    return RedirectResponse(_back(next, f"/{lane}/tasks/{task_id}"), status_code=303)
 
 
 @router.post("/{lane}/tasks/{task_id}/resend", dependencies=_SAME_SITE)
-def resend(request: Request, lane: str, task_id: str):
+def resend(request: Request, lane: str, task_id: str, next: str = Form("")):
     """Owner sends a failed or escalated task again. The dispatcher does the actual send."""
     _lane(lane)
     task = _task(lane, task_id)
@@ -861,4 +897,4 @@ def resend(request: Request, lane: str, task_id: str):
     events.record("other", "info", actor="owner", task_id=task_id, repo=new["repo"],
                   note=f"다시 보내기: {before} -> {new['status']} · {new['title']}", notify=False)
     tachikoma.kick()
-    return RedirectResponse(f"/{lane}/tasks/{task_id}", status_code=303)
+    return RedirectResponse(_back(next, f"/{lane}/tasks/{task_id}", "resent"), status_code=303)
