@@ -438,7 +438,7 @@ def test_lane_inbox_shows_waiting_badge(client, env, hook, monkeypatch, fake):  
     waiting = b if row(env, a)["status"] == "running" else a
     assert row(env, waiting)["dispatch_status"] == "waiting_repo"
     html = client.get("/personal").text
-    assert html.count("data-waiting-repo") == 1 and "대기중" in html
+    assert html.count("data-waiting-repo") == 1 and "대기중" in html and "clock" in html
     assert "같은 저장소" in html
 
 
