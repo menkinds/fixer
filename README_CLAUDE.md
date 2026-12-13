@@ -3,6 +3,7 @@
 > 최종 갱신: 2026-12-13
 
 ## 현재 상태
+- 2026-12-14 (화면 POST 같은 사이트 검사·HTML 오류 화면): 브라우저 폼 POST 14개에 `require_same_origin`(Origin 불일치·`Sec-Fetch-Site: cross-site`면 403), 브라우저(Accept text/html)가 화면 경로에서 받는 400/403/404/409/422/500은 `templates/error.html`로 표시(예외 문구·traceback 없음, 500은 log.exception). /api·/mcp·/oauth 등은 기존 응답 그대로. 새 테스트 `tests/test_ui_guard.py` 39개 + 관련 기존 153개 통과, 전체 pytest 미확인. 아이콘은 triangle-alert만 사용(file-question 안 씀). [[fixer-2026-12-14-ui-guard]]
 - 2026-12-13 (Hermes→뮤즈 에스컬레이션): SOUL.md·config.yaml `fixer` 웹훅 prompt·README가 답 못 하는 질문은 `escalate_to_muse`, 위험 항목만 `escalate_to_lucy`로 안내. 새 테스트 포함 hermes·muse_chain 40개 통과, 전체 pytest 미확인. 주인이 NAS에 두 파일 복사 후 Hermes 재시작 필요. [[fixer-2026-12-13-runner-hook-20261213-144757-e437a8]]
 - 2026-12-13 (주인 결정 탭): 작업에 `owner_only` 표시(불리언 열). 발송 제외, 작업 목록 "주인 결정" 구역, 질문함 용용 목록에 작업으로 함께 표시·완료/메모(`owner_answered` 웹훅), MCP `owner_only`, `[주인 할 일]` 이전. 새 테스트 10개·관련 130개 통과, 전체 pytest·브라우저 미확인. [[fixer-2026-12-13-runner-d79cbc]]
 - 2026-12-13 (PR #170 충돌 해결): origin/main을 병합, README 상태 줄만 충돌해 양쪽 유지. 전체 pytest는 시간 제한으로 못 끝냄(일부 실패 없음). [[fixer-2026-12-13-runner-hook-20261213-050928-c60b83]]
