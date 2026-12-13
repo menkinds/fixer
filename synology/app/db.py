@@ -705,15 +705,36 @@ def list_revisions_range(task_id: str, limit: int = 100, offset: int = 0) -> dic
     return {"revisions": [dict(r) for r in rows], "total": total}
 
 
-def update_task(task_id: str, fields: dict, actor: str = "owner", append_note: str | None = None) -> dict:
+def _next_stamp(old: str | None) -> str:
+    """Now, but always later than `old`, so two saves in one second still change updated_at."""
+    now = _now()
+    prev = parse_ts(old)
+    if prev is not None and now <= prev.isoformat(timespec="seconds"):
+        return (prev + timedelta(seconds=1)).isoformat(timespec="seconds")
+    return now
+
+
+def update_task(task_id: str, fields: dict, actor: str = "owner", append_note: str | None = None,
+                expected_updated_at: str | None = None) -> dict:
     """Edit title, body, triage, repo, prompt. `fields` holds only keys the caller sent.
 
     append_note adds a headed paragraph to the end of the body. Every change of a revision field
-    writes one task_revisions row.
+    writes one task_revisions row. expected_updated_at (optional) is the updated_at the caller saw:
+    if the stored value differs, nothing is written and TaskError 409 is raised. The read, the
+    check and the write run in one write transaction.
     """
+    with immediate() as conn:
+        _update_task(conn, task_id, fields, actor, append_note, expected_updated_at)
+    return get_task(task_id)  # type: ignore[return-value]
+
+
+def _update_task(conn, task_id: str, fields: dict, actor: str, append_note: str | None,
+                 expected_updated_at: str | None) -> None:
     task = get_task(task_id)
     if task is None:
         raise TaskError("task not found", 404)
+    if expected_updated_at is not None and (task["updated_at"] or "") != expected_updated_at:
+        raise TaskError("task changed since the form was opened", 409)
     title, body, triage, status = task["title"], task["body"], task["triage"], task["status"]
     if "title" in fields:
         title = norm_title(fields["title"])
@@ -751,21 +772,19 @@ def update_task(task_id: str, fields: dict, actor: str = "owner", append_note: s
     # A changed spec input makes an old sent_prompt stale: drop it so the next send builds a new one.
     stale = (title, body, repo, extra_repos, prompt, base) != (
         task["title"], task["body"], task["repo"], task["extra_repos"], task["prompt"], task["base"])
-    now = _now()
-    with connect() as conn:
-        conn.execute(
-            "UPDATE tasks SET title = ?, body = ?, triage = ?, status = ?, repo = ?, prompt = ?,"
-            " timeout_min = ?, base = ?, extra_repos = ?, priority = ?, fix_pr = ?, owner_only = ?, sent_prompt = CASE WHEN ? THEN NULL ELSE sent_prompt END,"
-            " updated_at = ? WHERE id = ?",
-            (title, body, triage, status, repo, prompt, timeout_min, base, extra_repos, priority, fix_pr, int(owner_only), stale, now, task_id),
-        )
-        new = {"title": title, "body": body, "prompt": prompt, "repo": repo, "triage": triage,
-               "extra_repos": extra_repos, "priority": priority}
-        for f in REVISION_FIELDS:
-            if (task[f] or None) != (new[f] or None):
-                conn.execute("INSERT INTO task_revisions (task_id, field, old_value, new_value, actor, created_at)"
-                             " VALUES (?, ?, ?, ?, ?, ?)", (task_id, f, task[f], new[f], actor, now))
-    return get_task(task_id)  # type: ignore[return-value]
+    now = _next_stamp(task["updated_at"])
+    conn.execute(
+        "UPDATE tasks SET title = ?, body = ?, triage = ?, status = ?, repo = ?, prompt = ?,"
+        " timeout_min = ?, base = ?, extra_repos = ?, priority = ?, fix_pr = ?, owner_only = ?, sent_prompt = CASE WHEN ? THEN NULL ELSE sent_prompt END,"
+        " updated_at = ? WHERE id = ?",
+        (title, body, triage, status, repo, prompt, timeout_min, base, extra_repos, priority, fix_pr, int(owner_only), stale, now, task_id),
+    )
+    new = {"title": title, "body": body, "prompt": prompt, "repo": repo, "triage": triage,
+           "extra_repos": extra_repos, "priority": priority}
+    for f in REVISION_FIELDS:
+        if (task[f] or None) != (new[f] or None):
+            conn.execute("INSERT INTO task_revisions (task_id, field, old_value, new_value, actor, created_at)"
+                         " VALUES (?, ?, ?, ?, ?, ?)", (task_id, f, task[f], new[f], actor, now))
 
 
 CLOSE_TARGETS = ("done", "closed", "new")

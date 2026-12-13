@@ -268,7 +268,8 @@ def _held(task: dict) -> str:
     return "곧 보냅니다(15초마다 확인합니다)."
 
 
-def _task_page(request: Request, lane: str, task: dict, error, status_code: int = 200) -> HTMLResponse:
+def _task_page(request: Request, lane: str, task: dict, error, status_code: int = 200, conflict: dict | None = None,
+               form_rev: str | None = None) -> HTMLResponse:
     rp = request.query_params.get("rp", "")
     revs, info = db.list_revisions(task["id"], rp)
     rpg = paging.build(request, "rp", rp, info["total"])
@@ -280,7 +281,8 @@ def _task_page(request: Request, lane: str, task: dict, error, status_code: int 
                  now_utc=db._now(), fix_skip=automerge.fix_skip(task),
                  can_approve_merge=automerge.can_approve(task, automerge.get_row(task["id"])), revisions=revs, rpg=rpg,
                  next=_safe_next(request.query_params.get("next"), ""), files=attachments.list_for_task(task["id"]), max_count=attachments.max_count(),
-                 links=db.task_links(task["id"]))
+                 links=db.task_links(task["id"]), conflict=conflict, form_rev=form_rev,
+                 stored_repo=(db.get_task(task["id"]) or {}).get("repo"))
 
 
 ERROR_TEXT = {
@@ -755,7 +757,8 @@ def detail(request: Request, lane: str, task_id: str):
 def edit(request: Request, lane: str, task_id: str,
          title: str = Form(""), body: str = Form(""), triage: str = Form(""), repo: str = Form(""),
          prompt: str = Form(""), timeout_min: str = Form(""), base: str = Form(""),
-         extra_repos: str | None = Form(None), priority: str | None = Form(None), next: str = Form("")):
+         extra_repos: str | None = Form(None), priority: str | None = Form(None), next: str = Form(""),
+         rev: str | None = Form(None), force: str = Form("")):
     _lane(lane)
     _task(lane, task_id)
     if priority is not None and priority not in db.PRIORITIES:
@@ -769,10 +772,15 @@ def edit(request: Request, lane: str, task_id: str,
     try:
         if not repo.strip() and not _task(lane, task_id)["repo"]:  # still no repo: Hermes picks one
             fields["repo"] = repo_pick.pick(lambda: repo_choices(lane), title, body, prompt) or ""
-        db.update_task(task_id, fields)
+        # rev is the updated_at the form was rendered with. force=1 or no rev: no check.
+        db.update_task(task_id, fields, expected_updated_at=None if force == "1" else rev)
     except db.TaskError as e:
-        task = {**_task(lane, task_id), **fields}
-        return _task_page(request, lane, task, e.message, e.code)
+        stored = _task(lane, task_id)
+        task = {**stored, **fields}
+        if e.code == 409:
+            differs = {k: stored[k] for k in ("title", "body", "prompt") if (stored[k] or "") != (fields[k] or "")}
+            return _task_page(request, lane, task, None, 409, conflict=differs, form_rev=rev)
+        return _task_page(request, lane, task, e.message, e.code, form_rev=rev)
     tachikoma.kick()
     return RedirectResponse(_back(next, f"/{lane}", "saved"), status_code=303)
 

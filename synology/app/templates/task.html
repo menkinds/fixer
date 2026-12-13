@@ -10,6 +10,34 @@
 {% if task.owner_only %}<p><span class="badge" data-owner-only title="주인만 할 수 있는 작업. 코딩 에이전트에 보내지 않습니다" aria-label="주인 결정">{{ icon('user-round-check') }} 주인 결정</span></p>{% endif %}
 <p>우선순위: <span class="badge pri-{{ task.priority }}" aria-label="우선순위: {{ PRIORITY_LABEL[task.priority] }}">{% if task.priority in PRIORITY_ICON %}{{ icon(PRIORITY_ICON[task.priority]) }} {% endif %}{{ PRIORITY_LABEL[task.priority] }}</span></p>
 <p>저장소: {% if task.repo %}<span class="badge">{{ task.repo }}</span>{% for r in (task.extra_repos or '').split(',') if r %}<span class="badge">+ {{ r }}</span>{% endfor %}{% else %}<span class="muted">없음</span>{% endif %}</p>
+<div class="taskacts" id="task-actions">
+{% if task.status == 'prep' %}
+<form method="post" action="/{{ lane }}/tasks/{{ task.id }}/approve"><input type="hidden" name="next" value="{{ next }}">
+  <button type="submit" class="ok">{{ icon('circle-check') }} 기획서 승인</button>
+</form>
+{% endif %}
+{% if task.status in ('escalated', 'failed') or (task.dispatch_status == 'failed' and task.status not in ('running', 'queued', 'done', 'closed')) %}
+<form method="post" action="/{{ lane }}/tasks/{{ task.id }}/resend" onsubmit="return confirm('이 작업을 라라에게 다시 보낼까요?')"><input type="hidden" name="next" value="{{ next }}">
+  <button type="submit" class="ok">{{ icon('send') }} 다시 보내기</button>
+</form>
+{% endif %}
+{% if task.status in ('done', 'closed') %}
+<form method="post" action="/{{ lane }}/tasks/{{ task.id }}/status" onsubmit="return confirm('이 작업을 다시 열까요? (인박스로 돌아갑니다)')"><input type="hidden" name="next" value="{{ next }}">
+  <input type="hidden" name="status" value="new">
+  <button type="submit">{{ icon('rotate-ccw') }} 다시 열기</button>
+</form>
+{% else %}
+{% if task.status == 'running' %}<p class="err">{{ icon('triangle-alert') }} 실행 중입니다. 닫아도 라라 작업은 강제로 멈추지 않습니다.</p>{% endif %}
+<form method="post" action="/{{ lane }}/tasks/{{ task.id }}/status" onsubmit="return confirm('이 작업을 완료로 바꿀까요?{{ ' (실행 중인 작업은 멈추지 않습니다)' if task.status == 'running' }}')"><input type="hidden" name="next" value="{{ next }}">
+  <input type="hidden" name="status" value="done">
+  <button type="submit" class="ok">{{ icon('check') }} 완료</button>
+</form>
+<form method="post" action="/{{ lane }}/tasks/{{ task.id }}/status" onsubmit="return confirm('이 작업을 종료할까요?{{ ' (실행 중인 작업은 멈추지 않습니다)' if task.status == 'running' }}')"><input type="hidden" name="next" value="{{ next }}">
+  <input type="hidden" name="status" value="closed">
+  <button type="submit">{{ icon('circle-x') }} 종료</button>
+</form>
+{% endif %}
+</div>
 {% if task.extra_prs %}<p>{{ icon('git-pull-request') }} 함께 고친 저장소 PR: {% for x in task.extra_prs %}{% if x.pr_url and x.pr_url.startswith('https://') %}<a href="{{ x.pr_url }}" rel="noopener">{{ x.repo }}</a>{% else %}{{ x.repo }}{% endif %}{{ ' · ' if not loop.last }}{% endfor %} <span class="muted">(여러 저장소 작업은 자동 병합하지 않습니다. 아래 '확인하고 병합'은 PR을 모두 확인한 뒤 다른 저장소부터 함께 병합합니다)</span></p>{% endif %}
 {% if task.job_id %}<p class="muted">{{ icon('send') }} 러너 작업 {{ task.job_id }}</p>{% endif %}
 {% if dispatch_reason(task) %}<p class="err">{{ dispatch_reason(task) }}</p>{% endif %}
@@ -27,8 +55,14 @@
 {% if task.created_at %}<p class="muted">{{ icon('clock') }} 작성 {{ task.created_at|kst }}{% if task.updated_at and task.updated_at != task.created_at %} · 수정 {{ task.updated_at|kst }}{% endif %}</p>{% endif %}
 {% if task.due %}<p>기한: {{ task.due|kst }}</p>{% endif %}
 {% if error %}<p class="err">{{ error }}</p>{% endif %}
+{% if conflict is not none %}<div class="card" role="alert" id="conflict"><p class="err">{{ icon('triangle-alert') }} 다른 곳에서 먼저 바뀌었습니다. 입력한 내용은 아래에 그대로 있어요.</p>
+<details open><summary>지금 저장된 값</summary>
+{% for k, label in (('title', '제목'), ('body', '메모'), ('prompt', '작업 지시서')) if k in conflict %}<p class="muted">{{ label }}</p><pre style="white-space:pre-wrap">{{ conflict[k] or '(비어 있음)' }}</pre>
+{% else %}<p class="muted">제목·메모·작업 지시서는 같고 다른 항목만 바뀌었습니다.</p>{% endfor %}</details>
+<p><button type="submit" form="edittask" name="force" value="1">{{ icon('save') }} 그래도 덮어쓰기</button> <a class="btn btn-outline" href="/{{ lane }}/tasks/{{ task.id }}{{ '?next=' ~ (next|urlencode) if next }}">{{ icon('refresh-cw') }} 새로고침해서 다시 열기</a></p></div>{% endif %}
 <form method="post" action="/{{ lane }}/tasks/{{ task.id }}" id="edittask" data-saving>
   <input type="hidden" name="next" value="{{ next }}">
+  <input type="hidden" name="rev" value="{{ form_rev if form_rev is not none else (task.updated_at or '') }}">
   <label for="pri-select">우선순위 (보내는 순서만 바뀝니다)</label>
   <select id="pri-select" name="priority">{% for v, l in PRIORITY_CHOICES %}<option value="{{ v }}" {{ 'selected' if task.priority == v }}>{{ l }}</option>{% endfor %}</select>
   <label for="title">제목</label>
@@ -41,11 +75,14 @@
   </select>
   <label for="repo">저장소 (선택)</label>
   <input type="text" id="repo" name="repo" list="repo-list" value="{{ task.repo or '' }}" placeholder="owner/name" autocomplete="off">
+  {% if not stored_repo %}<p class="muted">비워 두면 저장 때 에르메스가 저장소를 고릅니다.</p>{% endif %}
   <datalist id="repo-list">{% for r in repos %}<option value="{{ r }}">{% endfor %}</datalist>
   <label for="extra_repos">함께 고칠 저장소 (선택 · 쉼표로 구분, 최대 4개)</label>
   <input type="text" id="extra_repos" name="extra_repos" value="{{ task.extra_repos or '' }}" placeholder="owner/name, owner/name" autocomplete="off">
-  <label for="prompt">작업 지시서 (선택)</label>
-  <textarea id="prompt" name="prompt" rows="10">{{ task.prompt or '' }}</textarea>
+  <details id="prompt-box"{% if task.status in ('new', 'prep', 'held', 'needs_answer') or not (task.prompt or '').strip() %} open{% endif %}>
+    <summary><label for="prompt">작업 지시서 (선택)</label></summary>
+    <textarea id="prompt" name="prompt" rows="10">{{ task.prompt or '' }}</textarea>
+  </details>
   <label for="timeout_min">제한 시간(분, 10~120, 선택)</label>
   <input type="number" id="timeout_min" name="timeout_min" min="10" max="120" value="{{ task.timeout_min or '' }}" placeholder="45">
   <label for="base">기준 브랜치 (선택)</label>
@@ -97,34 +134,8 @@
   <button type="submit">{{ icon('image-plus') }} 이미지 추가</button>
 </form>
 {% if task.sent_prompt %}
-<label for="sent_prompt">{{ icon('send') }} 보낸 지시서</label>
-<textarea id="sent_prompt" rows="10" readonly>{{ task.sent_prompt }}</textarea>
-{% endif %}
-{% if task.status == 'prep' %}
-<form method="post" action="/{{ lane }}/tasks/{{ task.id }}/approve"><input type="hidden" name="next" value="{{ next }}">
-  <button type="submit" class="ok">{{ icon('circle-check') }} 기획서 승인</button>
-</form>
-{% endif %}
-{% if task.status in ('escalated', 'failed') or (task.dispatch_status == 'failed' and task.status not in ('running', 'queued', 'done', 'closed')) %}
-<form method="post" action="/{{ lane }}/tasks/{{ task.id }}/resend" onsubmit="return confirm('이 작업을 라라에게 다시 보낼까요?')"><input type="hidden" name="next" value="{{ next }}">
-  <button type="submit" class="ok">{{ icon('send') }} 다시 보내기</button>
-</form>
-{% endif %}
-{% if task.status in ('done', 'closed') %}
-<form method="post" action="/{{ lane }}/tasks/{{ task.id }}/status" onsubmit="return confirm('이 작업을 다시 열까요? (인박스로 돌아갑니다)')"><input type="hidden" name="next" value="{{ next }}">
-  <input type="hidden" name="status" value="new">
-  <button type="submit">{{ icon('rotate-ccw') }} 다시 열기</button>
-</form>
-{% else %}
-{% if task.status == 'running' %}<p class="err">{{ icon('triangle-alert') }} 실행 중입니다. 닫아도 라라 작업은 강제로 멈추지 않습니다.</p>{% endif %}
-<form method="post" action="/{{ lane }}/tasks/{{ task.id }}/status" onsubmit="return confirm('이 작업을 완료로 바꿀까요?{{ ' (실행 중인 작업은 멈추지 않습니다)' if task.status == 'running' }}')"><input type="hidden" name="next" value="{{ next }}">
-  <input type="hidden" name="status" value="done">
-  <button type="submit" class="ok">{{ icon('check') }} 완료</button>
-</form>
-<form method="post" action="/{{ lane }}/tasks/{{ task.id }}/status" onsubmit="return confirm('이 작업을 종료할까요?{{ ' (실행 중인 작업은 멈추지 않습니다)' if task.status == 'running' }}')"><input type="hidden" name="next" value="{{ next }}">
-  <input type="hidden" name="status" value="closed">
-  <button type="submit">{{ icon('circle-x') }} 종료</button>
-</form>
+<details class="card" id="sent-prompt"><summary>{{ icon('send') }} 보낸 지시서</summary>
+<textarea id="sent_prompt" rows="10" readonly>{{ task.sent_prompt }}</textarea></details>
 {% endif %}
 <p><a href="{{ next or '/' ~ lane }}">{{ icon('arrow-left') }} 인박스로</a></p>
 {% endblock %}
