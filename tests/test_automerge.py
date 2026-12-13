@@ -876,3 +876,67 @@ def test_no_fix_pr_means_no_change(client, fake):  # noqa: F811
         conn.execute("UPDATE tasks SET status='done', pr_url=?, job_id='jx' WHERE id=?", (FIX_PR, other["id"]))
     automerge.advance(parent["id"])
     assert fake.wakes == []
+
+
+# ---- a review PR that is stuck: conflict shown, Lucy told, replaced PR closed ---------------
+
+
+def test_dirty_review_pr_is_shown_as_conflict_not_green(client, env, fake):  # noqa: F811
+    blocker, waiter = _review_blocking(client, env, fake, hours=0, ci="green")
+    fake.pr["mergeable_state"] = "dirty"
+    automerge.advance(blocker["id"])
+    reason = automerge.repo_blocker(db.get_task(waiter["id"]))
+    assert "PR #9: 충돌, 해결 필요" in reason and "머지 대기" not in reason
+    fake.pr["mergeable_state"] = "clean"  # resolved on the branch
+    automerge.advance(blocker["id"])
+    assert "충돌" not in automerge.repo_blocker(db.get_task(waiter["id"]))
+
+
+def test_dirty_review_pr_that_blocks_wakes_lucy_once(client, env, fake):  # noqa: F811
+    blocker, waiter = _review_blocking(client, env, fake, hours=3, ci="green")
+    fake.pr["mergeable_state"] = "dirty"
+    automerge.advance(blocker["id"])
+    w = [x for x in fake.wakes if x["job"] == "j1+conflict"]
+    assert len(w) == 1 and w[0]["event_type"] == "conflict"
+    db.register_lucy_event(lucy_webhook.job_event_id(blocker["id"], "j1+conflict", "conflict"), "job_ended",
+                           blocker["id"], "j1+conflict", "{}")
+    automerge.advance(blocker["id"])
+    assert len([x for x in fake.wakes if x["job"] == "j1+conflict"]) == 1
+
+
+def test_dirty_review_pr_young_or_blocking_nobody_does_not_wake(client, env, fake):  # noqa: F811
+    blocker, waiter = _review_blocking(client, env, fake, hours=1, ci="green")
+    fake.pr["mergeable_state"] = "dirty"
+    automerge.advance(blocker["id"])
+    db.set_dispatch(waiter["id"], "sent", "x")
+    automerge._upd(blocker["id"], stage_since=db.ts_after(-3 * 3600))
+    automerge.advance(blocker["id"])
+    assert fake.wakes == []
+
+
+def test_parent_replaced_by_merged_pr_on_main_is_closed(client, fake, monkeypatch):  # noqa: F811
+    parent, fix, prs = parent_and_fix(client, fake)
+    prs[9]["mergeable_state"] = "dirty"
+    prs[10]["base_ref"] = "main"
+    closed = []
+
+    def close(r, n, comment):
+        closed.append((r, n, comment))
+        prs[n]["state"] = "closed"
+    monkeypatch.setattr(github, "get_pr", lambda r, n: dict(prs[n]))
+    monkeypatch.setattr(github, "close_pr", close)
+    automerge.advance(parent["id"])
+    assert closed and closed[0][:2] == ("menkinds/fixer", 9) and FIX_PR in closed[0][2]
+    assert automerge.get_row(parent["id"])["pr_state"] == "closed"
+    assert fix_wakes(fake, parent) == []  # nothing left to review
+    other = db.create_task("personal", "n", triage="now", repo="menkinds/fixer")
+    assert automerge.repo_blocker(other) is None
+
+
+def test_fix_pr_merged_into_parent_branch_does_not_close_parent(client, fake, monkeypatch):  # noqa: F811
+    parent, fix, prs = parent_and_fix(client, fake)
+    prs[10]["base_ref"] = fake.pr["head_ref"]
+    monkeypatch.setattr(github, "get_pr", lambda r, n: dict(prs[n]))
+    monkeypatch.setattr(github, "close_pr", lambda *a: pytest.fail("must not close"))
+    automerge.advance(parent["id"])
+    assert len(fix_wakes(fake, parent)) == 1
