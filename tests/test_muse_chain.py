@@ -253,3 +253,20 @@ def test_inbox_shows_levels_with_filter(client, hermes_wh, monkeypatch):
     assert "에르메스단계질문" in client.get("/questions?to=lucy&level=hermes").text
     allp = client.get("/questions?to=lucy&level=all").text
     assert all(t in allp for t in ("루시단계질문", "뮤즈단계질문", "에르메스단계질문"))
+
+
+def test_miu_inbox_tab_lists_only_muse_level(client, wh, hermes_wh, monkeypatch):
+    """The 미우 tab of 질문함 shows open questions at the Muse level, and its count matches the list."""
+    webhook_on(monkeypatch, wh)
+    route_on(monkeypatch, hermes_wh)
+    muse_on(monkeypatch)
+    _, q1 = ask(client, LARA)
+    _, q2 = ask(client, LARA)
+    html = client.get("/questions?to=muse").text
+    assert "미우에게 열린 질문 없음" in html and 'aria-label="미우(뮤즈)가 답할 질문 (0)"' in html
+    mcp(client, HERMES, "escalate_to_muse", id=q1["id"], note="미우가 볼 질문")
+    html = client.get("/questions?to=muse").text
+    assert 'aria-label="미우(뮤즈)가 답할 질문 (1)"' in html and html.count('<div class="card">') == 1
+    assert "미우가 볼 질문" in html
+    lucy = client.get("/questions?to=lucy").text
+    assert "미우가 볼 질문" not in lucy and lucy.count('<div class="card">') == 0  # q2 is at the Hermes level, not Lucy
