@@ -282,7 +282,7 @@ def _usage_view() -> dict | None:
     return usage.view(usage.latest())
 
 
-QTAB_NAMES = {"hermes": "에르메스가 답한 질문", "lucy": "루시가 답할 질문", "owner": "용용이 답할 질문"}
+QTAB_NAMES = {"hermes": "에르메스가 답한 질문", "muse": "미우(뮤즈)가 답할 질문", "lucy": "루시가 답할 질문", "owner": "용용이 답할 질문"}
 
 
 QLEVELS = {"lucy": "루시", "hermes": "에르메스", "muse": "뮤즈", "all": "전체"}
@@ -293,6 +293,8 @@ def _qfilter(to: str, archive: bool, level: str | None = None):
     Tab hermes is always the archive list. The tab count and the list come from this function only."""
     if to == "hermes":
         statuses, extra = ("answered",), {"by_hermes": True}
+    elif to == "muse":  # Miu's box: open questions at the Muse level only, no archive view
+        statuses, extra = ("open",), {"level": "muse"}
     elif not archive:
         statuses, extra = ("open",), ({"level": level or "lucy"} if to == "lucy" else {})  # lucy tab: lucy level unless filtered
     elif to == "owner":
@@ -315,19 +317,19 @@ def _questions_ctx(request: Request, to: str) -> dict:
     pg = paging.build(request, "page", q.get("page"), count())
     rows, _ = page(pg["page"])
     tabs = [dict(key=t, name=QTAB_NAMES[t], count=counts[t], label=f"{QTAB_NAMES[t]} ({counts[t]})",
-                 href=f"/questions?to={t}" + ("&view=archive" if archive_view and t != "hermes" else ""))
+                 href=f"/questions?to={t}" + ("&view=archive" if archive_view and t not in ("hermes", "muse") else ""))
             for t in QTAB_NAMES]
     levels = [dict(key=k, name=n, active=k == level, href=f"/questions?to=lucy&level={k}",
                    count=db.count_questions(("open",), level=None if k == "all" else k)) for k, n in QLEVELS.items()]
     return dict(lane=None, active="questions", to=to, archive_view=archive_view, rows=rows, pg=pg, tabs=tabs,
                 levels=levels if to == "lucy" and not archive_view else None, level=level,
-                archive_count=_qfilter(to, True)[0]() if to != "hermes" else counts[to])
+                archive_count=_qfilter(to, True)[0]() if to not in ("hermes", "muse") else counts[to])
 
 
 @router.get("/questions", response_class=HTMLResponse)
 def questions_page(request: Request, to: str = "owner"):
     """질문함 with two parts. lucy: questions from Lara, Lucy answers by MCP. owner: questions from Lucy, the owner answers here."""
-    if to not in ("hermes", "lucy", "owner"):
+    if to not in ("hermes", "muse", "lucy", "owner"):
         to = "owner"
     return _page(request, "questions.html", **_questions_ctx(request, to))
 

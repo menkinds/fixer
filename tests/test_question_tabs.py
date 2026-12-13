@@ -7,7 +7,7 @@ from tests.test_owner_questions import ask  # noqa: F401
 from tests.test_flow import WH_SECRET, webhook_on, wh  # noqa: F401
 from tests.test_telegram import on, tg  # noqa: F401
 
-TABS = ("hermes", "lucy", "owner")
+TABS = ("hermes", "muse", "lucy", "owner")
 
 
 def tab_counts(html):
