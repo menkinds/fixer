@@ -3,6 +3,7 @@
 > 최종 갱신: 2026-12-12
 
 ## 현재 상태
+- 2026-12-13 (미우용 질문함): 질문함에 "미우(뮤즈)가 답할 질문" 탭(`/questions?to=muse`, 뮤즈 단계 열린 질문만, 보관함 없음) 추가. 참고 이미지는 못 받음(302). 새 테스트 통과, 브라우저 미확인. [[fixer-2026-12-13-runner-hook-20261213-005001-a7540d]]
 - 2026-12-12 (PR #165 다시 적용): `escalate_to_lucy` note를 Hermes·Muse 모두 필수로(없거나 공백이면 400). 충돌 난 #165를 main에서 새 브랜치로 다시 만듦, 자동 에스컬레이션 사유는 그대로. [[fixer-2026-12-12-runner-hook-20261212-140942-4bf920]]
 - 2026-12-12 (멈춤 방지·관리자 탭, 클라우드 세션): #149 다시 보낸 작업이 `waiting_repo`에 들어가면 영영 안 나가던 것 고침(`is_eligible` 예외에 waiting_repo). #150 확인 대기 PR이 다른 작업을 막으면 CI 빨강 2시간 뒤 `[CI 수정]` 작업(fix_pr)·24시간 뒤 텔레그램(하루 1번)·PR 상태 못 읽음을 메모·대기 사유에 표시. #151 막는 작업이 없는데 대기면 옛 메모 대신 아직 안 나간 이유 표시. #154 헤더 관리자 탭(/agents)에서 API 키 칸만 있는 앱용 `fxo_` MCP 키 발급(해시만 저장·한 번만 보임·기간 30/90/365/끝 없음), /mcp가 `Authorization: 키`·`X-Api-Key`도 받음, 폰 헤더 8아이콘 한 줄. 같은 세션: #133 홈 폰 앱 칩, #134 에이전트 목록 GBrain group, #140 충돌 해결. 전체 pytest 711 통과·CI 초록, 관리자 화면은 Playwright 360·390px 확인. Meta AI(Miu)가 muse 역할 키로 연결됨(주인 확인).
 - 2026-12-12 (질문 체인 코드 진짜로 추가): `escalate_to_muse`(Hermes)·`escalate_to_lucy`(Hermes·Muse), `questions.route_to='muse'`+`muse_sent_at`, Hermes 10분 시간 초과·무료 LLM 넘김은 뮤즈가 준비됐으면 뮤즈 단계 먼저(아니면 바로 루시), 뮤즈 웹훅(선택)·`MUSE_ANSWER_TIMEOUT_MIN`(기본 30) 시간 초과·웹훅 실패 시 루시, 루시 웹훅은 질문당 1번. 질문함 루시 탭은 루시 단계만(+`?level=` 필터). 새 `tests/test_muse_chain.py` 15개 포함 관련 파일 통과, 전체 pytest는 느려서 못 돌림. (logs/sessions/2026-12-12-muse-chain-code.md)
