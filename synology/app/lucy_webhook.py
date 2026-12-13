@@ -146,6 +146,8 @@ def notify_owner_answered(question: dict) -> bool:
             "task_id": question.get("task_id"), "repo": question.get("repo"), "pr": question.get("pr"),
             "answer": _clean(question.get("answer") or "", secret), "answered_at": question.get("answered_at"),
         }
+        if question.get("kind") == "task":  # an owner-only task, not an owner question: id is the task id
+            body["owner_task"] = True
         return _send_new(f"owner_answered:{question['id']}", "owner_answered", body, secret, url,
                          question.get("task_id"))
     except Exception as e:  # noqa: BLE001

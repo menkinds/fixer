@@ -31,6 +31,10 @@ _PRIORITY = {"type": "string", "enum": ["", *db.PRIORITIES],
              "description": "Send order: top (최우선) first, then normal (보통, default), then low (낮음). Does not change triage."}
 _TASK_FIELDS = {"title": _S, "body": _S, "triage": _TRIAGE, "priority": _PRIORITY, "repo": _S, "prompt": _S,
                 "timeout_min": {"type": ["integer", "string"]}, "base": _S,
+                "owner_only": {"type": "boolean",
+                               "description": "true = only the owner can do this task (put a key in .env, add a Cloudflare rule, decide a permission). "
+                                              "It shows in the 주인 결정 tab and the 질문함 owner list, and the dispatcher never sends it to a coding agent. "
+                                              "repo and prompt are not needed. When the owner finishes it, an owner_answered event comes with the task id."},
                 "fix_pr": {"type": ["integer", "string"],
                            "description": "PR number or URL this task fixes. If it is the open PR that blocks the repo, the task does not wait for it."},
                 "extra_repos": {"type": "array", "items": _S, "maxItems": 4,
@@ -50,7 +54,7 @@ TOOLS = [
                         "description": "Page size. With limit, the result is {tasks, total, next_cursor}."},
               "cursor": {"type": "string", "description": "next_cursor of the last page."}})),
     ("get_task", "Get one task by id.", _schema({"id": _S}, ["id"])),
-    ("create_task", "Create a task.", _schema({"lane": _LANE, **_TASK_FIELDS, "attachments": _ATT_IN}, ["lane", "title"])),
+    ("create_task", "Create a task. owner_only=true makes a task for the owner (no repo or prompt needed; never sent to a coding agent).", _schema({"lane": _LANE, **_TASK_FIELDS, "attachments": _ATT_IN}, ["lane", "title"])),
     ("update_task",
      "Edit a task. A lane change is not allowed. "
      "Body replace is blocked; use append_note to add text (FIXER adds it at the end under a [actor date KST] header). "
@@ -409,6 +413,8 @@ def _hermes_call(name: str, args: dict, lanes: tuple[str, ...], actor: str = "he
     if name == "create_task":
         if args.get("triage") not in (None, "", "now"):
             raise ToolFail(403, "hermes may create tasks only with triage now")
+        if args.get("owner_only") not in (None, False):
+            raise ToolFail(403, "hermes cannot create owner-only tasks")
         if args.get("priority") not in (None, "", "normal"):
             raise ToolFail(403, "hermes cannot set priority")  # owner decides; Hermes keeps its current rights
         task = _run(name, {**args, "triage": "now"}, lanes, actor, "hermes")
@@ -489,7 +495,7 @@ def _run(name: str, args: dict, lanes: tuple[str, ...], actor: str, role: str | 
         checked = attachments.validate_many(None, _att_items(args))  # reject before any row exists
         task = db.create_task(lane, args.get("title"), args.get("body"), args.get("triage"),
                               args.get("repo"), args.get("prompt"), args.get("timeout_min"), args.get("base"),
-                              args.get("extra_repos"), args.get("priority"), args.get("fix_pr"))
+                              args.get("extra_repos"), args.get("priority"), args.get("fix_pr"), args.get("owner_only"))
         if checked:
             try:
                 attachments.store(task["id"], checked)
