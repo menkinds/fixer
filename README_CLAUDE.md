@@ -3,6 +3,7 @@
 > 최종 갱신: 2026-12-13
 
 ## 현재 상태
+- 2026-12-13 (Hermes→뮤즈 에스컬레이션): SOUL.md·config.yaml `fixer` 웹훅 prompt·README가 답 못 하는 질문은 `escalate_to_muse`, 위험 항목만 `escalate_to_lucy`로 안내. 새 테스트 포함 hermes·muse_chain 40개 통과, 전체 pytest 미확인. 주인이 NAS에 두 파일 복사 후 Hermes 재시작 필요. [[fixer-2026-12-13-runner-hook-20261213-144757-e437a8]]
 - 2026-12-13 (주인 결정 탭): 작업에 `owner_only` 표시(불리언 열). 발송 제외, 작업 목록 "주인 결정" 구역, 질문함 용용 목록에 작업으로 함께 표시·완료/메모(`owner_answered` 웹훅), MCP `owner_only`, `[주인 할 일]` 이전. 새 테스트 10개·관련 130개 통과, 전체 pytest·브라우저 미확인. [[fixer-2026-12-13-runner-d79cbc]]
 - 2026-12-13 (PR #170 충돌 해결): origin/main을 병합, README 상태 줄만 충돌해 양쪽 유지. 전체 pytest는 시간 제한으로 못 끝냄(일부 실패 없음). [[fixer-2026-12-13-runner-hook-20261213-050928-c60b83]]
 - 2026-12-13 (아바타 보여주기): 루시·타치코마·에르메스 노드를 동그라미로, 루시 오른쪽에 미우 노드(`/questions?to=muse` 링크) 추가, 에르메스·미우도 관리자 탭에서 그림 올리기 가능. 아바타·흐름도·폰 테스트 통과(전체 pytest는 너무 느려 못 끝냄), 브라우저 미확인. [[fixer-2026-12-13-runner-hook-20261213-013116-387c78]]
