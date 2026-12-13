@@ -30,7 +30,8 @@ CREATE TABLE IF NOT EXISTS tasks (
     sent_prompt     TEXT,
     job_branch      TEXT,
     job_result      TEXT,
-    finished_at     TEXT
+    finished_at     TEXT,
+    owner_only      INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS idx_tasks_lane_status ON tasks (lane, status);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_tasks_source_key ON tasks (source_key) WHERE source_key IS NOT NULL;

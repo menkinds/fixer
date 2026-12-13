@@ -79,6 +79,7 @@ SECTIONS = [
     ("ready", "준비·승인", "list-checks", ("prep", "approved"), True),
     ("active", "진행 중", "play", ("queued", "running"), True),
     ("trouble", "상위 전달·실패", "triangle-alert", ("escalated", "failed"), True),
+    ("owner", "주인 결정", "user-round-check", (), False),  # open owner-only tasks, picked by the owner flag, not by status
     ("held", "보류", "pause", ("held",), False),
     ("finished", "완료·종료", "check", ("done", "closed"), False),
     ("archived", "보관", "archive", ("archived",), False),
@@ -90,6 +91,7 @@ SUMMARY = [
     ("진행중", "play", ("active",)),
     ("대기", "clock", ("inbox", "answer", "ready")),
     ("상위 전달·실패", "triangle-alert", ("trouble",)),
+    ("주인 결정", "user-round-check", ("owner",)),
     ("보류", "pause", ("held",)),
     ("완료·종료", "check", ("finished",)),
 ]
@@ -162,7 +164,8 @@ def open_question_badge(lane: str | None) -> str:
             return q.get("lane") != "company"
         return True
 
-    n = sum(1 for q in db.list_questions("open") if keep(q)) + sum(1 for q in db.list_owner_questions("open") if keep(q))
+    n = (sum(1 for q in db.list_questions("open") if keep(q)) + sum(1 for q in db.list_owner_questions("open") if keep(q))
+         + sum(1 for q in db.list_owner_tasks() if keep(q)))
     return "" if n <= 0 else ("9+" if n > 9 else str(n))
 
 
@@ -303,6 +306,8 @@ def _qfilter(to: str, archive: bool, level: str | None = None):
         statuses, extra = ("answered", "escalated"), {"by_hermes": False}
     count = db.count_owner_questions if to == "owner" else db.count_questions
     page = db.page_owner_questions if to == "owner" else db.page_questions
+    if to == "owner" and not archive:  # the open list also holds owner-only tasks
+        return db.count_owner_inbox, db.page_owner_inbox
     return (lambda: count(statuses, **extra)), (lambda n: page(statuses, n, **extra))
 
 
@@ -345,6 +350,23 @@ def owner_answer(request: Request, qid: str, answer: str = Form("")):
         return _page(request, "questions.html", status_code=e.code, error="답변이 비었거나 너무 길거나 이미 답한 질문입니다.",
                      **_questions_ctx(request, "owner"))
     events.record("owner_answered", "ok", actor="owner", task_id=q["task_id"], repo=q["repo"], pr=q["pr"],
+                  note=f"{q['title']}: {q['answer'][:150]}", notify=False)
+    lucy_webhook.notify_owner_answered(q)
+    return RedirectResponse("/questions?to=owner", status_code=303)
+
+
+@router.post("/questions/owner-task/{task_id}/answer")
+def owner_task_answer(request: Request, task_id: str, answer: str = Form("")):
+    """The owner finishes an owner-only task from 질문함. A non-empty answer is appended to the task body.
+    The task becomes done and Lucy gets an owner_answered webhook with the task id."""
+    try:
+        q = db.answer_owner_task(task_id, answer)
+    except db.TaskError as e:
+        if e.code == 404:
+            raise HTTPException(status_code=404)
+        return _page(request, "questions.html", status_code=e.code, error="답변이 너무 길거나 이미 끝난 작업입니다.",
+                     **_questions_ctx(request, "owner"))
+    events.record("owner_answered", "ok", actor="owner", task_id=task_id, repo=q["repo"], pr=q["pr"],
                   note=f"{q['title']}: {q['answer'][:150]}", notify=False)
     lucy_webhook.notify_owner_answered(q)
     return RedirectResponse("/questions?to=owner", status_code=303)
@@ -568,9 +590,12 @@ def _inbox_page(request: Request, lane: str | None, p: str, pri: str = "", sort:
     groups = []
     totals = {}
     for key, label, ic, sts, excl, opened in specs:
+        owner = "only" if key == "owner" else "exclude"
+        if key == "owner":
+            sts = None
         pname = f"page_{key}"
         raw = request.query_params.get(pname)
-        items, info = db.page_tasks(lane, sts, excl or (), p, raw, pri, sort)
+        items, info = db.page_tasks(lane, sts, excl or (), p, raw, pri, sort, owner)
         pg = paging.build(request, pname, raw, info["total"])
         totals[key] = info["total"]
         groups.append([key, label, ic, items, opened or raw is not None, pg])

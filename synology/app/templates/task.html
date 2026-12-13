@@ -6,6 +6,7 @@
 <div class="pagehead"><h1>{{ LANE_LABEL[lane] }} · 작업</h1>
   <button type="submit" form="edittask" aria-label="저장" title="저장">{{ icon('save') }}</button></div>
 <p>상태: <span class="badge s-{{ task.status }}">{{ STATUS_LABEL[task.status] }}</span></p>
+{% if task.owner_only %}<p><span class="badge" data-owner-only title="주인만 할 수 있는 작업. 코딩 에이전트에 보내지 않습니다" aria-label="주인 결정">{{ icon('user-round-check') }} 주인 결정</span></p>{% endif %}
 <p>우선순위: <span class="badge pri-{{ task.priority }}" aria-label="우선순위: {{ PRIORITY_LABEL[task.priority] }}">{% if task.priority in PRIORITY_ICON %}{{ icon(PRIORITY_ICON[task.priority]) }} {% endif %}{{ PRIORITY_LABEL[task.priority] }}</span></p>
 <p>저장소: {% if task.repo %}<span class="badge">{{ task.repo }}</span>{% for r in (task.extra_repos or '').split(',') if r %}<span class="badge">+ {{ r }}</span>{% endfor %}{% else %}<span class="muted">없음</span>{% endif %}</p>
 {% if task.extra_prs %}<p>{{ icon('git-pull-request') }} 함께 고친 저장소 PR: {% for x in task.extra_prs %}{% if x.pr_url and x.pr_url.startswith('https://') %}<a href="{{ x.pr_url }}" rel="noopener">{{ x.repo }}</a>{% else %}{{ x.repo }}{% endif %}{{ ' · ' if not loop.last }}{% endfor %} <span class="muted">(여러 저장소 작업은 자동 병합하지 않습니다. 아래 '확인하고 병합'은 PR을 모두 확인한 뒤 다른 저장소부터 함께 병합합니다)</span></p>{% endif %}

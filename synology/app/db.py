@@ -32,6 +32,7 @@ NEW_COLUMNS = (
     ("due", "TEXT"), ("timeout_min", "INTEGER"), ("base", "TEXT"), ("sent_prompt", "TEXT"),
     ("job_branch", "TEXT"), ("job_result", "TEXT"), ("extra_repos", "TEXT"), ("extra_prs", "TEXT"),
     ("priority", "TEXT"), ("finished_at", "TEXT"), ("fix_pr", "TEXT"),
+    ("owner_only", "INTEGER NOT NULL DEFAULT 0"),
 )
 MAX_EXTRA_REPOS = 4  # the runner takes at most 4 repositories besides the main one
 MAX_SENDS = 3
@@ -249,11 +250,17 @@ def run_startup_migrations() -> dict:
     """Run after init_db at app start. Writes one 문서함 record only when something moved."""
     res = migrate_confirm_tasks()
     moved = migrate_archived_to_closed()
+    marked = migrate_owner_tasks()
     if moved:
         from . import events
 
         events.record("other", "info", actor="system", notify=False,
                       note=f"보관 작업 {moved}건(개인·회사 레인)을 '종료'(완료·종료)로 옮김")
+    if marked:
+        from . import events
+
+        events.record("other", "info", actor="system", notify=False,
+                      note=f"'[주인 할 일]' 작업 {marked}건에 '주인 결정' 표시를 붙임")
     if res["total"]:
         from . import events
 
@@ -378,6 +385,7 @@ def _row(r: sqlite3.Row) -> dict:
             "pr_url", "result_note", "next_attempt_at", "resume_status", "source_key", "due",
             "timeout_min", "base", "sent_prompt", "job_branch", "job_result", "extra_repos", "finished_at", "fix_pr")
     out = {k: r[k] for k in keys}
+    out["owner_only"] = bool(r["owner_only"])
     out["priority"] = r["priority"] if r["priority"] in PRIORITY_RANK else "normal"  # NULL = normal
     try:
         out["extra_prs"] = json.loads(r["extra_prs"]) if r["extra_prs"] else []
@@ -509,8 +517,19 @@ def _status_after_triage(status: str, triage: str | None) -> str:
     return {"later": "held", "prep": "prep", "now": "new"}[triage]
 
 
+def norm_owner_only(value) -> bool:
+    """The owner-only mark. Only a real boolean (or 0/1) is accepted, so "false" text cannot turn it on."""
+    if value is None:
+        return False
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, int) and value in (0, 1):
+        return bool(value)
+    raise TaskError("owner_only must be true or false", 400)
+
+
 def create_task(lane: str, title, body=None, triage=None, repo=None, prompt=None, timeout_min=None,
-                base=None, extra_repos=None, priority=None, fix_pr=None) -> dict:
+                base=None, extra_repos=None, priority=None, fix_pr=None, owner_only=None) -> dict:
     if lane not in LANES:
         raise TaskError("lane must be personal or company", 400)
     title, body, triage = norm_title(title), norm_body(body), norm_triage(triage)
@@ -519,15 +538,16 @@ def create_task(lane: str, title, body=None, triage=None, repo=None, prompt=None
     timeout_min, base = norm_timeout(timeout_min), norm_base(base)
     priority = norm_priority(priority)
     fix_pr = norm_fix_pr(fix_pr)
+    owner_only = norm_owner_only(owner_only)
     now = _now()
     task_id = uuid.uuid4().hex
     status = _status_after_triage("new", triage)
     with connect() as conn:
         conn.execute(
             "INSERT INTO tasks (id, lane, title, body, status, triage, created_at, updated_at, repo, prompt,"
-            " timeout_min, base, extra_repos, priority, fix_pr) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            " timeout_min, base, extra_repos, priority, fix_pr, owner_only) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (task_id, lane, title, body or None, status, triage, now, now, repo, prompt, timeout_min, base,
-             extra_repos, priority, fix_pr),
+             extra_repos, priority, fix_pr, int(owner_only)),
         )
     return get_task(task_id)  # type: ignore[return-value]
 
@@ -554,14 +574,17 @@ def list_tasks(lane: str) -> list[dict]:
     return [_row(r) for r in rows]
 
 
+# An owner-only task that still waits for the owner. Done, closed and archived ones go to the finished lists.
+OWNER_OPEN_SQL = "(owner_only = 1 AND status NOT IN ('done', 'closed', 'archived', 'running', 'queued'))"
 _PRIORITY_ORDER_SQL = "CASE COALESCE(priority, 'normal') WHEN 'top' THEN 0 WHEN 'low' THEN 2 ELSE 1 END"
 
 
 def page_tasks(lane: str | None, statuses: tuple[str, ...] | None, exclude: tuple[str, ...] = (), triage: str = "",
-               page=1, priority: str = "", sort: str = "") -> tuple[list[dict], dict]:
+               page=1, priority: str = "", sort: str = "", owner: str = "") -> tuple[list[dict], dict]:
     """One page of a lane list (lane None = both lanes), newest first. `statuses` keeps only those; `exclude` drops those.
     `triage` is "" (all), "none" (no triage), or a triage value.
     `priority` is "" (all) or top, normal, low (NULL counts as normal). `sort` "priority" puts top first, then newest first.
+    `owner` is "" (no filter), "only" (open owner-only tasks, the 주인 결정 tab) or "exclude" (everything else).
     Filter and sort run in SQL before the page is cut. Return (rows, page info)."""
     from . import paging
 
@@ -574,6 +597,10 @@ def page_tasks(lane: str | None, statuses: tuple[str, ...] | None, exclude: tupl
     if exclude:
         where.append("status NOT IN (%s)" % ",".join("?" * len(exclude)))
         args += list(exclude)
+    if owner == "only":
+        where.append(OWNER_OPEN_SQL)
+    elif owner == "exclude":
+        where.append(f"NOT ({OWNER_OPEN_SQL})")
     if triage == "none":
         where.append("(triage IS NULL OR triage = '')")
     elif triage:
@@ -681,6 +708,9 @@ def update_task(task_id: str, fields: dict, actor: str = "owner", append_note: s
     fix_pr = task["fix_pr"]
     if "fix_pr" in fields:
         fix_pr = norm_fix_pr(fields["fix_pr"])
+    owner_only = task["owner_only"]
+    if "owner_only" in fields:
+        owner_only = norm_owner_only(fields["owner_only"])
     # A changed spec input makes an old sent_prompt stale: drop it so the next send builds a new one.
     stale = (title, body, repo, extra_repos, prompt, base) != (
         task["title"], task["body"], task["repo"], task["extra_repos"], task["prompt"], task["base"])
@@ -688,9 +718,9 @@ def update_task(task_id: str, fields: dict, actor: str = "owner", append_note: s
     with connect() as conn:
         conn.execute(
             "UPDATE tasks SET title = ?, body = ?, triage = ?, status = ?, repo = ?, prompt = ?,"
-            " timeout_min = ?, base = ?, extra_repos = ?, priority = ?, fix_pr = ?, sent_prompt = CASE WHEN ? THEN NULL ELSE sent_prompt END,"
+            " timeout_min = ?, base = ?, extra_repos = ?, priority = ?, fix_pr = ?, owner_only = ?, sent_prompt = CASE WHEN ? THEN NULL ELSE sent_prompt END,"
             " updated_at = ? WHERE id = ?",
-            (title, body, triage, status, repo, prompt, timeout_min, base, extra_repos, priority, fix_pr, stale, now, task_id),
+            (title, body, triage, status, repo, prompt, timeout_min, base, extra_repos, priority, fix_pr, int(owner_only), stale, now, task_id),
         )
         new = {"title": title, "body": body, "prompt": prompt, "repo": repo, "triage": triage,
                "extra_repos": extra_repos, "priority": priority}
@@ -785,6 +815,8 @@ def is_eligible(task: dict) -> bool:
     waiting_repo is set only by the dispatch pass on a task that was already eligible (its old job over),
     so it stays eligible: otherwise a resent task that waits for the repo lock would never be checked again.
     """
+    if task.get("owner_only"):  # only the owner can do it: never send it to a coding agent
+        return False
     if task["retry_count"] >= MAX_SENDS or task["dispatch_status"] in ("sent", "sending"):
         return False
     if task["job_id"] and task["dispatch_status"] not in ("waiting_limit", "failed", "waiting_repo"):
@@ -1259,6 +1291,111 @@ def answer_owner_question(qid: str, answer: str) -> dict:
         conn.execute("UPDATE owner_questions SET status = 'answered', answer = ?, answered_at = ? WHERE id = ?",
                      (answer, _now(), qid))
     return get_owner_question(qid)  # type: ignore[return-value]
+
+
+def _owner_task(r: sqlite3.Row) -> dict:
+    """An open owner-only task shaped like an owner question row, with kind='task' and id = task id."""
+    return {"id": r["id"], "task_id": r["id"], "repo": r["repo"], "pr": r["pr_url"], "title": r["title"],
+            "body": r["body"], "created_at": r["created_at"], "status": "open", "answer": None, "answered_at": None,
+            "withdrawn_note": None, "withdrawn_at": None, "task_title": r["title"], "lane": r["lane"],
+            "direction": "owner", "kind": "task"}
+
+
+_OWNER_OPEN_UNION = (
+    "SELECT 'q' AS kind, id, created_at, rowid AS rid FROM owner_questions WHERE status = 'open'"
+    f" UNION ALL SELECT 't' AS kind, id, created_at, rowid AS rid FROM tasks WHERE {OWNER_OPEN_SQL}")
+
+
+def count_owner_inbox() -> int:
+    """Open owner questions plus open owner-only tasks (the open list of 질문함, tab 용용)."""
+    conn = connect()
+    try:
+        return conn.execute(f"SELECT COUNT(*) FROM ({_OWNER_OPEN_UNION})").fetchone()[0]
+    finally:
+        conn.close()
+
+
+def page_owner_inbox(page=1) -> tuple[list[dict], int]:
+    """One page (100) of the open owner list: owner questions and owner-only tasks together, newest first."""
+    from . import paging
+
+    conn = connect()
+    try:
+        total = conn.execute(f"SELECT COUNT(*) FROM ({_OWNER_OPEN_UNION})").fetchone()[0]
+        _, _, offset = paging.clamp(page, total)
+        keys = conn.execute(f"SELECT kind, id FROM ({_OWNER_OPEN_UNION}) ORDER BY created_at DESC, rid DESC"
+                            " LIMIT ? OFFSET ?", (paging.PAGE_SIZE, offset)).fetchall()
+        out = []
+        for k in keys:
+            if k["kind"] == "t":
+                out.append(_owner_task(conn.execute("SELECT * FROM tasks WHERE id = ?", (k["id"],)).fetchone()))
+            else:
+                out.append(_owner_q(conn.execute(_OQ_SELECT + " WHERE q.id = ?", (k["id"],)).fetchone()))
+    finally:
+        conn.close()
+    return out, total
+
+
+def list_owner_tasks(lanes: tuple[str, ...] = LANES) -> list[dict]:
+    """Open owner-only tasks of the given lanes, newest first."""
+    conn = connect()
+    try:
+        rows = conn.execute(f"SELECT * FROM tasks WHERE {OWNER_OPEN_SQL} ORDER BY created_at DESC, rowid DESC").fetchall()
+    finally:
+        conn.close()
+    return [_owner_task(r) for r in rows if r["lane"] in lanes]
+
+
+def answer_owner_task(task_id: str, answer: str | None) -> dict:
+    """The owner closes an owner-only task from 질문함. A non-empty answer is appended to the body as a note.
+
+    Return a dict shaped like an answered owner question (id = task id) for the owner_answered event."""
+    answer = (answer or "").strip()
+    if len(answer) > OWNER_ANSWER_MAX:
+        raise TaskError(f"answer is too long (max {OWNER_ANSWER_MAX})", 400)
+    now = _now()
+    with immediate() as conn:
+        r = conn.execute("SELECT * FROM tasks WHERE id = ?", (task_id,)).fetchone()
+        if r is None or not r["owner_only"]:
+            raise TaskError("owner task not found", 404)
+        if r["status"] in ("done", "closed", "archived"):
+            raise TaskError("task is already finished", 409)
+        body = append_to_body(r["body"], answer, "owner") if answer else r["body"]
+        conn.execute("UPDATE tasks SET status = 'done', body = ?, updated_at = ? WHERE id = ?", (body, now, task_id))
+        if answer:
+            conn.execute("INSERT INTO task_revisions (task_id, field, old_value, new_value, actor, created_at)"
+                         " VALUES (?, 'body', ?, ?, 'owner', ?)", (task_id, r["body"], body, now))
+    return {"id": task_id, "task_id": task_id, "repo": r["repo"], "pr": r["pr_url"], "title": r["title"],
+            "answer": answer or "(용용이 완료함)", "answered_at": now, "kind": "task"}
+
+
+OWNER_TASK_PREFIX = "[주인 할 일]"
+
+
+def migrate_owner_tasks(conn: sqlite3.Connection | None = None) -> int:
+    """Mark open tasks whose title starts with "[주인 할 일]" as owner-only. Idempotent: a second run changes 0 rows.
+
+    Done, closed and archived tasks are not touched. Only owner_only and updated_at change.
+    """
+    own = conn is None
+    if own:
+        conn = sqlite3.connect(db_path())
+    try:
+        conn.isolation_level = None
+        conn.execute("BEGIN IMMEDIATE")
+        try:
+            n = conn.execute(
+                "UPDATE tasks SET owner_only = 1, updated_at = ? WHERE owner_only = 0"
+                " AND substr(title, 1, ?) = ? AND status NOT IN ('done', 'closed', 'archived')",
+                (_now(), len(OWNER_TASK_PREFIX), OWNER_TASK_PREFIX)).rowcount
+            conn.execute("COMMIT")
+        except BaseException:
+            conn.execute("ROLLBACK")
+            raise
+    finally:
+        if own:
+            conn.close()
+    return n
 
 
 def withdraw_owner_question(qid: str, note: str | None) -> dict:

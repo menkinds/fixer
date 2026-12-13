@@ -52,6 +52,17 @@
 {% else %}
 {% if not archive_view %}<p class="muted">용용이 답할 질문입니다. Lucy가 혼자 정할 수 없어 남겼습니다(머지 OK, 권한·데이터 삭제, NAS 수동 작업 등). 답을 적으면 보관함으로 가고 Lucy에게 전달됩니다.</p>{% endif %}
 {% for q in rows %}
+{% if q.kind == 'task' %}
+<div class="card" data-owner-task="{{ q.id }}">
+  <p><strong>{{ q.title }}</strong> <span class="badge" title="작업" aria-label="작업">{{ icon('list-checks') }} 작업</span></p>
+  {% if q.body %}<p style="white-space:pre-wrap">{{ q.body }}</p>{% endif %}
+  <p class="muted"><a href="/{{ q.lane }}/tasks/{{ q.id }}">{{ icon('list-checks') }} {{ q.task_title }}</a> · <span class="badge">{{ icon(LANE_ICON[q.lane]) }} {{ LANE_LABEL[q.lane] }}</span> · {% if q.repo %}{{ q.repo }} · {% endif %}{{ q.created_at|kst }}</p>
+  <form method="post" action="/questions/owner-task/{{ q.id }}/answer">
+    <textarea name="answer" maxlength="5000" placeholder="메모 (비워도 완료 가능)" aria-label="메모"></textarea>
+    <button type="submit">{{ icon('check') }} 완료</button>
+  </form>
+</div>
+{% else %}
 <div class="card">
   <p><strong>{{ q.title }}</strong></p>
   {% if q.body %}<p style="white-space:pre-wrap">{{ q.body }}</p>{% endif %}
@@ -71,6 +82,7 @@
   </form>
   {% endif %}
 </div>
+{% endif %}
 {% else %}{{ qempty('보관된 질문 없음' if archive_view else '미우에게 열린 질문 없음' if to == 'muse' else '열린 질문 없음') }}{% endfor %}
 {% endif %}
 {{ pager(pg) }}
