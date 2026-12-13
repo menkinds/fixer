@@ -61,8 +61,9 @@ def test_first_nonempty_work_section_open_and_summary(client):
     html = client.get("/inbox").text
     assert re.search(r'<details class="sec" id="sec-active" open>', html)
     assert not re.search(r'id="sec-(held|finished)" open', html)
-    assert re.search(r'진행중 <b>1</b>', html) and re.search(r'보류 <b>1</b>', html)
-    assert re.search(r'완료·종료 <b>1</b>', html) and re.search(r'상위 전달·실패 <b>0</b>', html)
+    assert 'aria-label="진행중 1"' in html and 'aria-label="보류 1"' in html
+    assert 'aria-label="완료·종료 1"' in html and 'aria-label="상위 전달·실패 0"' in html
+    assert 'title="진행중"' in html and not re.search(r'진행중 <b>', html)
     assert 'href="#sec-held"' in html
 
 
@@ -71,7 +72,7 @@ def test_company_inbox_summary_has_no_personal(client):
     db.create_task("company", "S-COMP", "", "", None, "", "", "")
     _set(p, "held")
     html = client.get("/inbox?l=company").text
-    assert "S-PERS" not in html and "보류 <b>0</b>" in html
+    assert "S-PERS" not in html and 'aria-label="보류 0"' in html
 
 
 def test_section_paging_100(client):
