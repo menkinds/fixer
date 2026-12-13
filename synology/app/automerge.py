@@ -26,7 +26,8 @@ ACTIVE = ("ci_wait", "deploy_wait", "mainci_wait")
 GOOD_CONCLUSIONS = ("success", "neutral", "skipped")
 # A review PR that blocks other tasks of its repo (no time limit there, a person must act):
 CI_FIX_AFTER_HOURS = 2     # its CI is red this long: FIXER makes one task that fixes that PR
-STALL_ALERT_HOURS = 24     # blocked this long: one Telegram alert a day
+STALL_ALERT_HOURS = 3      # blocked this long: one Telegram alert a day
+CONFLICT = "conflict"      # ci_result of a review PR that GitHub reports as dirty (merge conflict)
 CHECK_FAIL = "PR 상태를 확인하지 못함"  # pipeline note prefix when the PR state could not be read
 _lock = threading.RLock()
 
@@ -390,7 +391,8 @@ def _pr_state_note(r: dict) -> str:
     ref = github.parse_pr_url(r.get("pr_url"))
     if not ref:
         return ""
-    ci = {"green": "CI 통과, 머지 대기", "red": "CI 실패, 수정 필요", "timeout": "CI 시간 초과, 확인 필요"}
+    ci = {"green": "CI 통과, 머지 대기", "red": "CI 실패, 수정 필요", "timeout": "CI 시간 초과, 확인 필요",
+          CONFLICT: "충돌, 해결 필요"}
     return f"PR #{ref[1]}: " + ci.get(r.get("ci_result") or "", "CI 확인 중")
 
 
@@ -637,9 +639,32 @@ def _refresh_pr_state(task: dict, row: dict) -> None:
     elif pr["state"] == "closed":
         _upd(task["id"], pr_state="closed")
         _close_review(task["id"], "closed")
-    else:
+    elif not _close_if_replaced(task, row, ref, pr):
+        if pr["mergeable_state"] == "dirty":
+            _upd(task["id"], ci_result=CONFLICT)
+        elif row.get("ci_result") == CONFLICT:
+            _upd(task["id"], ci_result=None)
         if not _review_after_fix(task, row, ref, pr):
             _review_stall(task, get_row(task["id"]) or row, ref, pr)
+
+
+def _close_if_replaced(task: dict, row: dict, ref: tuple[str, int], pr: dict) -> bool:
+    """A fix task (fix_pr = this PR) re-applied the change in its own PR and that PR merged into another branch
+    (main), not into this PR's branch: this PR is replaced. Close it so the repo lock opens. Return True when closed."""
+    for t in _landed_fix_tasks(row, ref):
+        base = t.get("fix_base")
+        if not base or base == pr.get("head_ref"):
+            continue
+        try:
+            github.close_pr(*ref, f"{t['pr_url']}에서 같은 변경을 {base}에 다시 적용해 병합했으므로 FIXER가 이 PR을 닫습니다.")
+        except github.GitHubError as e:
+            _check_failed(task, row, f"대체된 PR을 닫지 못함 ({type(e).__name__})")
+            return False
+        _upd(task["id"], pr_state="closed")
+        _close_review(task["id"], "closed")
+        _ev("pr_closed", "info", task, f"{t['pr_url']}로 대체되어 PR을 닫음")
+        return True
+    return False
 
 
 def _landed_fix_tasks(row: dict, ref: tuple[str, int]) -> list[dict]:
@@ -660,10 +685,12 @@ def _landed_fix_tasks(row: dict, ref: tuple[str, int]) -> list[dict]:
             if not fix_ref:
                 continue
             try:
-                if not github.get_pr(*fix_ref)["merged"]:
-                    continue
+                fix_pr = github.get_pr(*fix_ref)
             except github.GitHubError:
                 continue
+            if not fix_pr["merged"]:
+                continue
+            t = {**t, "fix_base": fix_pr.get("base_ref")}
         out.append(t)
     return out
 
@@ -750,6 +777,13 @@ def _review_stall(task: dict, row: dict, ref: tuple[str, int], pr: dict) -> None
             from . import tachikoma
 
             tachikoma.kick()
+    if pr["mergeable_state"] == "dirty" and row.get("job_id"):
+        job = f"{row['job_id']}+conflict"
+        if db.get_lucy_event(lucy_webhook.job_event_id(task["id"], job, "conflict")) is None:
+            lucy_webhook.notify(task, job, row.get("test_summary") or "", event_type="conflict", rules=["review_conflict"],
+                                detail=f"open PR has a merge conflict and blocks {len(waiting)} task(s) of the same repo:"
+                                       " resolve it on the same branch, or close it if it was replaced")
+            _ev("other", "info", task, f"충돌 난 PR이 {len(waiting)}개 작업을 막아 루시에게 알림")
     if hours >= STALL_ALERT_HOURS:
         from . import telegram
 
