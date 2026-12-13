@@ -8,13 +8,14 @@ import time
 from datetime import datetime, timedelta, timezone
 import os
 from pathlib import Path
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlsplit
 
-from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 
 from . import agents as agents_mod
+from . import oauth
 from . import attachments, automerge, db, events, flow, flowsvg, hermes_status, lucy_webhook, paging, repo_pick, tachikoma
 from .config import load_settings
 from . import avatars as avatars_mod
@@ -173,6 +174,22 @@ templates.env.globals.update(open_question_badge=open_question_badge)
 
 router = APIRouter()
 
+class Refused(HTTPException):
+    """A refused request. The error page shows a fixed sentence, never the detail."""
+
+    def __init__(self, status_code: int = 403, page_message: str = "잘못된 요청입니다."):
+        super().__init__(status_code=status_code, detail="forbidden")
+        self.page_message = page_message
+
+
+def require_same_origin(request: Request) -> None:
+    """Dependency for browser form POSTs: refuse another site. No Origin and no Sec-Fetch-Site stays allowed."""
+    if not oauth.same_origin(request) or request.headers.get("sec-fetch-site", "").strip().lower() == "cross-site":
+        raise Refused()
+
+
+_SAME_SITE = [Depends(require_same_origin)]
+
 
 def _lane(lane: str) -> str:
     if lane not in db.LANES:
@@ -243,6 +260,42 @@ def _task_page(request: Request, lane: str, task: dict, error, status_code: int 
                  can_approve_merge=automerge.can_approve(task, automerge.get_row(task["id"])), revisions=revs, rpg=rpg,
                  files=attachments.list_for_task(task["id"]), max_count=attachments.max_count(),
                  links=db.task_links(task["id"]))
+
+
+ERROR_TEXT = {
+    400: "요청을 처리하지 못했습니다.",
+    403: "허용되지 않은 요청입니다.",
+    404: "찾는 화면이나 작업이 없습니다. 지워졌거나 주소가 틀렸을 수 있어요.",
+    409: "다른 곳에서 먼저 바뀌었습니다. 새로고침하고 다시 해 주세요.",
+    422: "요청을 처리하지 못했습니다.",
+    500: "서버에서 문제가 생겼습니다. 잠시 뒤 다시 해 보세요.",
+}
+_NON_UI = ("/api", "/mcp", "/oauth", "/.well-known", "/agent-pending", "/hook", "/health", "/flow.json", "/sw.js", "/static")
+
+
+def wants_error_page(request: Request) -> bool:
+    """Browsers on UI paths get the HTML error page. Everything else keeps its JSON/plain answer."""
+    path = request.url.path
+    if any(path == p or path.startswith(p + "/") for p in _NON_UI):
+        return False
+    return "text/html" in request.headers.get("accept", "")
+
+
+def _back_link(request: Request) -> str:
+    ref = request.headers.get("referer", "")
+    if ref.startswith("/"):
+        path = ref
+    else:
+        parts = urlsplit(ref)
+        path = parts.path + ("?" + parts.query if parts.query else "") if ref and parts.netloc == request.headers.get("host") else ""
+    return path if path.startswith("/") and not path.startswith("//") else ""
+
+
+def error_page(request: Request, status_code: int, message: str | None = None) -> HTMLResponse:
+    """Fixed sentence per status. Never an exception text, traceback or path."""
+    code = status_code if status_code in ERROR_TEXT else (400 if status_code < 500 else 500)
+    return _page(request, "error.html", status_code, code=status_code, message=message or ERROR_TEXT[code],
+                 back=_back_link(request))
 
 
 def _page(request: Request, name: str, status_code: int = 200, **ctx) -> HTMLResponse:
@@ -339,7 +392,7 @@ def questions_page(request: Request, to: str = "owner"):
     return _page(request, "questions.html", **_questions_ctx(request, to))
 
 
-@router.post("/questions/owner/{qid}/answer")
+@router.post("/questions/owner/{qid}/answer", dependencies=_SAME_SITE)
 def owner_answer(request: Request, qid: str, answer: str = Form("")):
     """The owner answers one question from Lucy. It goes to the archive. Lucy gets an owner_answered webhook."""
     try:
@@ -355,7 +408,7 @@ def owner_answer(request: Request, qid: str, answer: str = Form("")):
     return RedirectResponse("/questions?to=owner", status_code=303)
 
 
-@router.post("/questions/owner-task/{task_id}/answer")
+@router.post("/questions/owner-task/{task_id}/answer", dependencies=_SAME_SITE)
 def owner_task_answer(request: Request, task_id: str, answer: str = Form("")):
     """The owner finishes an owner-only task from 질문함. A non-empty answer is appended to the task body.
     The task becomes done and Lucy gets an owner_answered webhook with the task id."""
@@ -372,7 +425,7 @@ def owner_task_answer(request: Request, task_id: str, answer: str = Form("")):
     return RedirectResponse("/questions?to=owner", status_code=303)
 
 
-@router.post("/questions/lucy/{qid}/answer")
+@router.post("/questions/lucy/{qid}/answer", dependencies=_SAME_SITE)
 def owner_answers_lucy(request: Request, qid: str, answer: str = Form(""), action: str = Form("close")):
     """The owner answers a question meant for Lucy (when Lucy is out). close: answer and close.
     follow_up: a hook job question gets the answer and its job continues on the same branch."""
@@ -545,7 +598,7 @@ def repos_page(request: Request, q: str = ""):
     return resp
 
 
-@router.post("/repos")
+@router.post("/repos", dependencies=_SAME_SITE)
 def repos_save(request: Request, repo: str = Form(""), auto_merge: str = Form(""), deploy_task: str = Form(""),
                ci_mode: str = Form("auto"), page: str = Form(""), q: str = Form("")):
     try:
@@ -634,7 +687,7 @@ def new_form(request: Request, lane: str):
                  max_count=attachments.max_count())
 
 
-@router.post("/{lane}/tasks")
+@router.post("/{lane}/tasks", dependencies=_SAME_SITE)
 async def create(request: Request, lane: str, title: str = Form(""), body: str = Form(""), triage: str = Form(""),
                  priority: str = Form(""), repo: list[str] = Form(default_factory=list), prompt: str = Form(""), timeout_min: str = Form(""),
                  base: str = Form(""), images: list[UploadFile] = File(default_factory=list)):
@@ -670,7 +723,7 @@ def detail(request: Request, lane: str, task_id: str):
     return _task_page(request, lane, _task(lane, task_id), None)
 
 
-@router.post("/{lane}/tasks/{task_id}")
+@router.post("/{lane}/tasks/{task_id}", dependencies=_SAME_SITE)
 def edit(request: Request, lane: str, task_id: str,
          title: str = Form(""), body: str = Form(""), triage: str = Form(""), repo: str = Form(""),
          prompt: str = Form(""), timeout_min: str = Form(""), base: str = Form(""),
@@ -696,7 +749,7 @@ def edit(request: Request, lane: str, task_id: str,
     return RedirectResponse(f"/{lane}", status_code=303)
 
 
-@router.post("/{lane}/tasks/{task_id}/priority")
+@router.post("/{lane}/tasks/{task_id}/priority", dependencies=_SAME_SITE)
 def set_priority(request: Request, lane: str, task_id: str, priority: str = Form(""), next: str = Form("")):
     """Change only the priority. It does not read or write the body, prompt or triage."""
     _lane(lane)
@@ -713,7 +766,7 @@ def set_priority(request: Request, lane: str, task_id: str, priority: str = Form
     return RedirectResponse(dest, status_code=303)
 
 
-@router.post("/{lane}/tasks/{task_id}/attachments")
+@router.post("/{lane}/tasks/{task_id}/attachments", dependencies=_SAME_SITE)
 async def add_attachments(request: Request, lane: str, task_id: str, images: list[UploadFile] = File(default_factory=list)):
     _lane(lane)
     task = _task(lane, task_id)
@@ -727,7 +780,7 @@ async def add_attachments(request: Request, lane: str, task_id: str, images: lis
     return RedirectResponse(f"/{lane}/tasks/{task_id}", status_code=303)
 
 
-@router.post("/{lane}/tasks/{task_id}/attachments/{att_id}/delete")
+@router.post("/{lane}/tasks/{task_id}/attachments/{att_id}/delete", dependencies=_SAME_SITE)
 def delete_attachment(lane: str, task_id: str, att_id: str):
     _lane(lane)
     _task(lane, task_id)
@@ -749,7 +802,7 @@ def show_attachment(lane: str, task_id: str, att_id: str):
     return Response(content=data, media_type=att["mime"], headers={"X-Content-Type-Options": "nosniff"})
 
 
-@router.post("/{lane}/tasks/{task_id}/approve")
+@router.post("/{lane}/tasks/{task_id}/approve", dependencies=_SAME_SITE)
 def approve(request: Request, lane: str, task_id: str):
     _lane(lane)
     task = _task(lane, task_id)
@@ -764,7 +817,7 @@ def approve(request: Request, lane: str, task_id: str):
 _CLOSE_NOTE = {"done": "완료", "closed": "종료", "new": "다시 열기"}
 
 
-@router.post("/{lane}/tasks/{task_id}/approve-merge")
+@router.post("/{lane}/tasks/{task_id}/approve-merge", dependencies=_SAME_SITE)
 def approve_merge(request: Request, lane: str, task_id: str):
     """Owner merges a PR the auto merge rules held back. Deploy and main CI follow as usual."""
     _lane(lane)
@@ -775,7 +828,7 @@ def approve_merge(request: Request, lane: str, task_id: str):
     return RedirectResponse(f"/{lane}/tasks/{task_id}", status_code=303)
 
 
-@router.post("/{lane}/tasks/{task_id}/status")
+@router.post("/{lane}/tasks/{task_id}/status", dependencies=_SAME_SITE)
 def change_status(request: Request, lane: str, task_id: str, status: str = Form("")):
     """Owner closes (done, closed) or reopens (new) a task. One 문서함 entry. A running job is not stopped."""
     _lane(lane)
@@ -792,7 +845,7 @@ def change_status(request: Request, lane: str, task_id: str, status: str = Form(
     return RedirectResponse(f"/{lane}", status_code=303)
 
 
-@router.post("/{lane}/tasks/{task_id}/recheck")
+@router.post("/{lane}/tasks/{task_id}/recheck", dependencies=_SAME_SITE)
 def recheck(request: Request, lane: str, task_id: str):
     """Owner asks to check the repo lock now instead of waiting for the next tick. It never skips the lock."""
     _lane(lane)
@@ -804,7 +857,7 @@ def recheck(request: Request, lane: str, task_id: str):
     return RedirectResponse(f"/{lane}/tasks/{task_id}", status_code=303)
 
 
-@router.post("/{lane}/tasks/{task_id}/resend")
+@router.post("/{lane}/tasks/{task_id}/resend", dependencies=_SAME_SITE)
 def resend(request: Request, lane: str, task_id: str):
     """Owner sends a failed or escalated task again. The dispatcher does the actual send."""
     _lane(lane)
