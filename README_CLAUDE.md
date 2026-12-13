@@ -3,6 +3,7 @@
 > 최종 갱신: 2026-12-13
 
 ## 현재 상태
+- 2026-12-14 (작업함 검색·복귀): /inbox·/{lane}에 q(제목·저장소·번호)·repo 필터(SQL), 작업 카드 `?next=`와 처리 뒤 목록 복귀 + `msg` 안내(saved·done·closed·reopened·resent·approved). 새 테스트 `tests/test_inbox_search.py`·`tests/test_task_next.py`, 관련 기존 174개 통과, 전체 pytest 미확인. 실패한 POST 화면은 next를 잃음. logs/sessions/fixer-2026-12-14-inbox-search.md
 - 2026-12-14 (화면 비용 줄이기): 배지는 SQL COUNT 3개(`db.count_open_badge`), 작업함은 긴 열을 안 읽는 `light=True`, 화면은 그대로. 인덱스는 이득 없어 추가 안 함. 새 테스트 `tests/test_ui_cost.py`. 자세한 건 logs/sessions/fixer-2026-12-14-ui-cost.md
 - 2026-12-14 (화면 POST 같은 사이트 검사·HTML 오류 화면): 브라우저 폼 POST 14개에 `require_same_origin`(Origin 불일치·`Sec-Fetch-Site: cross-site`면 403), 브라우저(Accept text/html)가 화면 경로에서 받는 400/403/404/409/422/500은 `templates/error.html`로 표시(예외 문구·traceback 없음, 500은 log.exception). /api·/mcp·/oauth 등은 기존 응답 그대로. 새 테스트 `tests/test_ui_guard.py` 39개 + 관련 기존 153개 통과, 전체 pytest 미확인. 아이콘은 triangle-alert만 사용(file-question 안 씀). [[fixer-2026-12-14-ui-guard]]
 - 2026-12-13 (Hermes→뮤즈 에스컬레이션): SOUL.md·config.yaml `fixer` 웹훅 prompt·README가 답 못 하는 질문은 `escalate_to_muse`, 위험 항목만 `escalate_to_lucy`로 안내. 새 테스트 포함 hermes·muse_chain 40개 통과, 전체 pytest 미확인. 주인이 NAS에 두 파일 복사 후 Hermes 재시작 필요. [[fixer-2026-12-13-runner-hook-20261213-144757-e437a8]]

@@ -575,6 +575,16 @@ def list_tasks(lane: str) -> list[dict]:
     return [_row(r) for r in rows]
 
 
+def task_repos(lane: str) -> list[str]:
+    """Distinct main repos of one lane. Reads one short column, not whole rows."""
+    conn = connect()
+    try:
+        rows = conn.execute("SELECT DISTINCT repo FROM tasks WHERE lane = ? AND repo IS NOT NULL AND repo != ''", (lane,)).fetchall()
+    finally:
+        conn.close()
+    return [r[0] for r in rows]
+
+
 # An owner-only task that still waits for the owner. Done, closed and archived ones go to the finished lists.
 OWNER_OPEN_SQL = "(owner_only = 1 AND status NOT IN ('done', 'closed', 'archived', 'running', 'queued'))"
 _PRIORITY_ORDER_SQL = "CASE COALESCE(priority, 'normal') WHEN 'top' THEN 0 WHEN 'low' THEN 2 ELSE 1 END"
@@ -586,13 +596,19 @@ _LIGHT_COLS = ("id, lane, title, status, triage, created_at, updated_at, repo, j
                " timeout_min, base, job_branch, extra_repos, finished_at, fix_pr, owner_only, priority")
 
 
+_REPO_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
+
+
 def page_tasks(lane: str | None, statuses: tuple[str, ...] | None, exclude: tuple[str, ...] = (), triage: str = "",
-               page=1, priority: str = "", sort: str = "", owner: str = "", light: bool = False) -> tuple[list[dict], dict]:
+               page=1, priority: str = "", sort: str = "", owner: str = "", light: bool = False,
+               q: str = "", repo: str = "") -> tuple[list[dict], dict]:
     """One page of a lane list (lane None = both lanes), newest first. `statuses` keeps only those; `exclude` drops those.
     `triage` is "" (all), "none" (no triage), or a triage value.
     `priority` is "" (all) or top, normal, low (NULL counts as normal). `sort` "priority" puts top first, then newest first.
     `owner` is "" (no filter), "only" (open owner-only tasks, the 주인 결정 tab) or "exclude" (everything else).
     `light` skips the long columns (their keys are None) for list pages.
+    `q` (max 100 chars) matches title, repo or id prefix, case-insensitive, % and _ literal. `repo` (owner/name) matches
+    the main repo or one of extra_repos exactly. Both run in SQL.
     Filter and sort run in SQL before the page is cut. Return (rows, page info)."""
     from . import paging
 
@@ -619,6 +635,19 @@ def page_tasks(lane: str | None, statuses: tuple[str, ...] | None, exclude: tupl
             raise TaskError("priority must be top, normal, or low", 400)
         where.append("COALESCE(priority, 'normal') = ?")
         args.append(priority)
+    q = (q or "").strip()[:100]
+    if q:
+        like = "%" + q.lower().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+        parts = ["LOWER(title) LIKE ? ESCAPE '\\'", "LOWER(COALESCE(repo, '')) LIKE ? ESCAPE '\\'"]
+        args += [like, like]
+        if len(q) >= 8:  # id prefix: first 8+ characters of the id
+            parts.append("LOWER(id) LIKE ? ESCAPE '\\'")
+            args.append(like[1:])
+        where.append("(" + " OR ".join(parts) + ")")
+    repo = (repo or "").strip()
+    if _REPO_RE.match(repo):
+        where.append("(repo = ? OR instr(',' || COALESCE(extra_repos, '') || ',', ?) > 0)")
+        args += [repo, f",{repo},"]
     order = "created_at DESC, rowid DESC"
     if statuses is not None and set(statuses) <= {"done", "closed"}:  # finished lists: newest finish first
         order = "COALESCE(finished_at, updated_at) DESC, created_at DESC, rowid DESC"
