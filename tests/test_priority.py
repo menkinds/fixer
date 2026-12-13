@@ -167,3 +167,11 @@ def test_inbox_filter_sort_and_paging(client):
     assert rows2[-1]["title"] == "LOW"
     assert info["total"] == 107
     assert "sort=priority" in client.get("/inbox?sort=priority&page_inbox=2").text  # pager keeps sort
+
+
+def test_inbox_icon_only_summary_and_no_priority_filter(client):
+    db.create_task("personal", "x", triage="now")
+    page = client.get("/inbox").text
+    assert "모든 우선순위" not in page and "우선순위 필터" not in page
+    assert 'aria-label="대기' in page and "> 대기 <b>" not in page
+    assert "sort=priority" in page
