@@ -125,7 +125,8 @@ def test_phone_hierarchy_and_order(client, env):
     svg = phone_svg(client.get("/").text)
 
     def size(key):
-        return int(re.search(r'data-node="%s".*?<rect class="sq"[^>]*width="(\d+)"' % key, svg, re.S).group(1))
+        n = re.search(r'data-node="%s".*?<(?:rect class="sq"[^>]*width="(\d+)"|circle class="sq"[^>]*r="([\d.]+)")' % key, svg, re.S)
+        return int(n.group(1) or float(n.group(2)) * 2)
     assert size("you") > size("lucy") > size("tasks") and size("tasks") >= 44
     ys = {k: int(re.search(r'data-node="%s".*?class="hit" x="[\d.]+" y="([\d.-]+)"' % k, svg, re.S).group(1))
           for k in ("you", "lucy", "tasks", "lara", "repo", "pr")}
