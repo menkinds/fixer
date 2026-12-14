@@ -13,12 +13,15 @@
 {% for s in chart.series if s.n %}
   <div class="stat-card" data-card="{{ s.key }}" style="--sc:{{ s.color }}">
     <h3>{{ s.label }}</h3>
-    <dl><dt>현재</dt><dd>{{ s.cur }}%</dd><dt>기간 최대</dt><dd>{{ s.max }}%</dd><dt>리셋까지</dt><dd>{{ s.reset_text }}</dd></dl>
+    {% if s.stale %}<span class="badge-stale" data-stale>{{ icon('clock') }} 오래됨</span>{% endif %}
+    <dl><dt>현재</dt><dd{% if s.stale %} class="muted" title="표본이 48시간 넘게 없어요. 현재 값이 아닐 수 있어요."{% endif %}>{{ s.cur }}%</dd><dt>기간 최대</dt><dd>{{ s.max }}%</dd><dt>리셋까지</dt><dd>{{ s.reset_text }}</dd></dl>
+    {% set w = s.last_at|when_kst %}<p class="muted last-at" data-last-at>마지막 표본 {{ w.text }} ({{ w.rel }})</p>
   </div>
 {% endfor %}
 </div>
 {% set p = chart.plot %}
 <div class="card chart-wrap">
+  <div class="chart-scroll" tabindex="0" role="group" aria-label="사용률 그래프 (좌우로 밀어서 보기)">
   <svg class="chart" viewBox="0 0 {{ p.w }} {{ p.h }}" width="100%" role="img" aria-label="사용률 추이 그래프, {{ range }}일, 표본 {{ chart.n }}개" data-chart>
     <g data-y-axis>{% for t in chart.y_ticks %}
       <line x1="{{ chart.x0 }}" x2="{{ chart.x1 }}" y1="{{ t.y }}" y2="{{ t.y }}" stroke="var(--line)" {% if t.label not in ('0%',) %}stroke-dasharray="3 4"{% endif %}/>
@@ -31,9 +34,10 @@
     {% for r in chart.resets %}<g data-reset><line x1="{{ r.x }}" x2="{{ r.x }}" y1="{{ p.t }}" y2="{{ p.h - p.b }}" stroke="var(--muted)" stroke-dasharray="4 3"/><text x="{{ r.x + 3 }}" y="{{ p.t + 10 }}" class="axis">리셋</text></g>{% endfor %}
     {% for s in chart.series if s.n %}
     <path data-series="{{ s.key }}" d="{{ s.path }}" fill="none" stroke="{{ s.color }}" stroke-width="2" {% if s.dash %}stroke-dasharray="{{ s.dash }}"{% endif %} stroke-linejoin="round"/>
-    {% for pt in s.points %}<circle class="pt{{ ' spike' if pt.spike }}" cx="{{ pt.x }}" cy="{{ pt.y }}" r="{{ 4 if pt.spike else 3 }}" tabindex="0" data-tip="{{ pt.tip }}" {% if pt.spike %}data-spike fill="var(--neon-yellow)" stroke="var(--bg)"{% else %}fill="{{ s.color }}"{% endif %}><title>{{ pt.tip }}</title></circle>{% endfor %}
+    {% for pt in s.points %}<circle class="hit" cx="{{ pt.x }}" cy="{{ pt.y }}" r="12" fill="transparent" pointer-events="all" tabindex="-1" data-tip="{{ pt.tip }}"/><circle class="pt{{ ' spike' if pt.spike }}" cx="{{ pt.x }}" cy="{{ pt.y }}" r="{{ 4 if pt.spike else 3 }}" tabindex="0" data-tip="{{ pt.tip }}" {% if pt.spike %}data-spike fill="var(--neon-yellow)" stroke="var(--bg)"{% else %}fill="{{ s.color }}"{% endif %}><title>{{ pt.tip }}</title></circle>{% endfor %}
     {% endfor %}
   </svg>
+  </div>
   <div class="chart-tip" role="tooltip" hidden></div>
   <ul class="legend" data-legend>
   {% for s in chart.series %}
@@ -44,14 +48,19 @@
   </ul>
 </div>
 <h2>{{ icon('clock') }} 날짜별 최고치</h2>
+<div class="table-scroll">
 <table data-peaks>
   <thead><tr><th>날짜(KST)</th><th>5시간</th><th>주간</th></tr></thead>
   <tbody>{% for p in peaks %}<tr><td>{{ p.day }}</td><td>{{ p.five }}%</td><td>{{ p.seven }}%</td></tr>{% endfor %}</tbody>
 </table>
+</div>
 <script>
 (function(){
   var tip=document.querySelector('.chart-tip'),wrap=document.querySelector('.chart-wrap');
   if(!tip||!wrap)return;
+  var sc=wrap.querySelector('.chart-scroll');
+  if(sc&&sc.scrollWidth>sc.clientWidth){var rm=window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if(sc.scrollTo&&!rm)sc.scrollTo({left:sc.scrollWidth,behavior:'auto'});else sc.scrollLeft=sc.scrollWidth;}
   function show(e){var c=e.target;if(!c.dataset||!c.dataset.tip)return;var r=c.getBoundingClientRect(),w=wrap.getBoundingClientRect();
     tip.textContent=c.dataset.tip;tip.hidden=false;
     tip.style.left=Math.max(0,Math.min(r.left-w.left+r.width/2-tip.offsetWidth/2,w.width-tip.offsetWidth))+'px';
@@ -68,6 +77,11 @@ table[data-peaks]{width:100%;border-collapse:collapse}table[data-peaks] td,table
 .chart-wrap{position:relative}.chart{height:auto;max-height:320px}.chart .axis{fill:var(--muted);font-size:11px;font-family:var(--mono)}
 .chart circle.pt{cursor:pointer;outline:none}.chart circle.pt:focus-visible{stroke:var(--text);stroke-width:2}
 .chart-tip{position:absolute;z-index:5;white-space:nowrap;padding:3px 8px;border:1px solid var(--neon-cyan);border-radius:8px;background:var(--surface);color:var(--text);font-size:.76rem;box-shadow:var(--glow-cyan);pointer-events:none}
+.chart-scroll{overflow-x:auto;-webkit-overflow-scrolling:touch}.table-scroll{overflow-x:auto}
+.chart circle.hit{display:none}@media (pointer:coarse){.chart circle.hit{display:inline}}
+@media (max-width:720px){.chart{min-width:720px}.stat-cards{grid-template-columns:repeat(auto-fit,minmax(130px,1fr))}}
+.badge-stale{display:inline-flex;align-items:center;gap:4px;font-size:.74rem;color:var(--muted);border:1px solid var(--line);border-radius:999px;padding:0 8px;margin-bottom:4px}
+.badge-stale svg{width:12px;height:12px}.last-at{margin:6px 0 0;font-size:.76rem}
 .legend{list-style:none;margin:8px 0 0;padding:0;display:flex;flex-wrap:wrap;gap:6px 16px;font-size:.82rem}
 .legend .sw{display:inline-block;width:14px;height:3px;vertical-align:middle;margin-right:4px}
 .legend li.off{color:var(--muted);opacity:.6}.legend li.off span{font-style:italic}

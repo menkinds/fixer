@@ -232,6 +232,7 @@ PLOT = {"w": 720, "h": 280, "l": 46, "r": 14, "t": 14, "b": 34}
 RESET_DROP = 50.0  # a drop of more than 50 points between two samples is a reset
 SPIKE_RISE = 30.0  # a rise of more than 30 points between two samples is a spike
 KST_TZ = timezone(timedelta(hours=9))
+STALE_HOURS = 48  # a series whose newest sample is older than this is flagged stale
 # Color tokens from static/theme.css: Lara cyan, Lucy magenta, Motoko yellow.
 AGENT_COLORS = {"lara": "var(--neon-cyan)", "lucy": "var(--neon-magenta)", "motoko": "var(--neon-yellow)"}
 
@@ -294,7 +295,8 @@ def chart_model(days: int, now_unix: float | None = None) -> dict:
     out, resets = [], []
     for key, label, agent, dash, pts, reset_at in raw:
         item = {"key": key, "label": label, "agent": agent, "color": AGENT_COLORS[agent], "dash": dash,
-                "n": len(pts), "path": "", "points": [], "cur": None, "max": None, "reset_text": "—"}
+                "n": len(pts), "path": "", "points": [], "cur": None, "max": None, "reset_text": "—",
+                "last_at": None, "age_min": None, "stale": False}
         if pts:
             coords, prev = [], None
             for t, v in pts:
@@ -309,6 +311,9 @@ def chart_model(days: int, now_unix: float | None = None) -> dict:
                 item["points"].append({"x": x, "y": y, "tip": tip, "spike": spike})
                 prev = v
             item["path"] = "M" + " L".join(coords)
+            item["last_at"] = datetime.fromtimestamp(pts[-1][0], timezone.utc).isoformat(timespec="seconds")
+            item["age_min"] = int((t1 - pts[-1][0]) // 60)
+            item["stale"] = item["age_min"] > STALE_HOURS * 60
             item["cur"], item["max"] = f"{pts[-1][1]:g}", f"{max(v for _, v in pts):g}"
             if reset_at:
                 item["reset_text"] = _fmt_time(reset_at)
