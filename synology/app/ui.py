@@ -185,7 +185,11 @@ def open_question_badge(lane: str | None) -> str:
     return "" if n <= 0 else ("9+" if n > 9 else str(n))
 
 
-templates.env.globals.update(open_question_badge=open_question_badge)
+def open_question_count(lane: str | None) -> int:
+    return max(0, db.count_open_badge(lane))
+
+
+templates.env.globals.update(open_question_badge=open_question_badge, open_question_count=open_question_count)
 
 router = APIRouter()
 
@@ -338,6 +342,14 @@ def home(request: Request):
              for a in st["agents"]}
     return _page(request, "home.html", lane=None, st=st, flow_svg=flowsvg.render(st), idents=idents, lane_of=lane_of, roles=roles,
                  stubs=flowsvg.stub_cards(st), fresh_none=flow.FRESH_NONE)
+
+
+@router.get("/badge.json")
+def badge_json(lane: str = ""):
+    """Header badge for the live script. Counts only: no question text, no ids."""
+    n = open_question_count(lane if lane in ("personal", "company") else None)
+    return JSONResponse({"questions": open_question_badge(lane if lane in ("personal", "company") else None), "n": n},
+                        headers={"Cache-Control": "no-store"})
 
 
 @router.get("/flow.json")

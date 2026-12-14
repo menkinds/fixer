@@ -4,6 +4,7 @@
 {% block title %}인박스<style>.sumbar{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}.sumbar a,.sumbar span{display:inline-flex;gap:6px;align-items:center;padding:6px 12px;border:1px solid var(--line);border-radius:99px;font-size:.88rem;text-decoration:none;color:var(--text)}.sumbar a:hover,.sumbar a:focus-visible{border-color:var(--brand);color:var(--brand)}.sumbar .zero{color:var(--muted)}</style>
 <script>document.querySelectorAll('[data-open-sec]').forEach(function(a){a.addEventListener('click',function(e){var d=document.getElementById(a.dataset.openSec);if(!d)return;e.preventDefault();d.open=true;var r=matchMedia('(prefers-reduced-motion: reduce)').matches;d.scrollIntoView({behavior:r?'auto':'smooth',block:'start'})})})</script>
 {% endblock %}
+{% block livemode %}bar{% endblock %}
 {% block main %}
 <h1>{{ icon('inbox') }} 인박스{% if lane %} · {{ LANE_LABEL[lane] }}{% endif %}</h1>
 {% if msg_text %}<p class="muted" role="status">{{ icon('check') }} {{ msg_text }}</p>{% endif %}

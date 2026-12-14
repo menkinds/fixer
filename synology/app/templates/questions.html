@@ -2,6 +2,7 @@
 {% from "_pager.html" import pager with context %}
 {% block title %}질문함{% endblock %}
 {% macro qempty(reason) %}<div class="empty-state" role="status">{{ icon('archive') }}<p>{{ reason }}</p>{% if not archive_view and to not in ('hermes', 'muse') %}<a href="/questions?to={{ to }}&view=archive">{{ icon('archive') }} 보관함 보기 ({{ archive_count }})</a>{% elif archive_view and to not in ('hermes', 'muse') %}<a href="/questions?to={{ to }}">{{ icon('circle-help') }} 열린 질문 보기</a>{% endif %}</div>{% endmacro %}
+{% block livemode %}bar{% endblock %}
 {% block main %}
 <h1>{{ icon('circle-help') }} 질문함</h1>
 <nav class="qtabs" aria-label="질문 종류">
