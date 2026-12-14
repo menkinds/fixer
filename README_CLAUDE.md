@@ -3,6 +3,7 @@
 > 최종 갱신: 2026-12-13
 
 ## 현재 상태
+- 2026-12-15 (환경 키 인벤토리): fixer·macromium만 읽음(나머지 16개 clone 인증 실패). 84키 secret 23/setting 37/infra 16/dead 7/unsure 1, 대장 묶음 12, LEAK 0. 문서만 변경. docs/env-inventory/2026-12-15.md, logs/sessions/fixer-2026-12-15-env-inventory.md
 - 2026-12-15 (Hermes가 뮤즈 건너뛰기 막음): 뮤즈가 준비됐을 때 Hermes의 `escalate_to_lucy`는 뮤즈로 보냄(뮤즈 웹훅, 안내 message), 미설정이면 루시, 뮤즈 역할은 그대로. Hermes 지침(SOUL·config·README)은 모두 `escalate_to_muse`. 새 테스트 4개 포함 관련 54개 통과, 전체 pytest는 시간 제한으로 일부만. 주인이 NAS에 SOUL.md·config.yaml 복사 후 Hermes 재시작 필요. [[fixer-2026-12-15-hermes-no-skip-muse]]
 - 2026-12-15 (Lara 발굴): 비공개 저장소 15개는 clone 인증 실패, macromium·fixer만 점검해 과제 5개(registered: no) 작성. docs/backlog/2026-12-15-lara-discovery.md, logs/sessions/lara-discovery-2026-12-15.md
 - 2026-12-14 (main CI 수정): PR #194의 brand 링크 `data-debug-id`가 `test_ui_brand_is_fixer`를 깨서 그 속성만 뺌. 관련 11개 통과, 전체 pytest 미확인. [[fixer-2026-12-14-runner-hook-20261214-141955-5c0f68]]
