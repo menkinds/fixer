@@ -3,6 +3,8 @@
 > 최종 갱신: 2026-12-13
 
 ## 현재 상태
+- 2026-12-14 (화면 실시간 갱신): `/badge.json`(개수만), base.html `fixerLive`(30초 폴링·2회 실패 시 연결 끊김 배너·새 항목 바, 자동 새로고침 없음), 홈 /flow.json도 같은 규칙으로 보고. 바뀐 파일 ui.py·icons.py·base.html·home.html·lane.html·questions.html·agents.html, 새 테스트 `tests/test_live_refresh.py`. 전체 pytest 일부만 확인, 브라우저 미확인. logs/sessions/fixer-2026-12-14-live-refresh.md
+- 2026-12-14 (테스트 수정): fixerLive 스크립트가 모든 페이지에 하나씩 늘어 `test_ui_html_features`의 script 개수를 `len(pages) * 2 + 3`으로 고침 (템플릿 중복 없음).
 - 2026-12-14 (PR #182 flaky 테스트): `test_muse_status`가 import 때 잡은 `NOW`로 질문 시각을 만들고 `view()`는 실제 시계를 써서 CI가 느리면 나이가 늘던 것을 `view(NOW)`·`== 31`로 고정(코드 변경 없음). 전체 pytest는 시간 제한으로 일부만 확인.
 - 2026-12-14 (에르메스·미우 상태): /hermes에 미우 카드(알림 경로·마지막 MCP 호출·열린 질문·24시간 수치)와 정상/주의/경고 배지, 질문함 미우 탭에 배지 한 줄. Hermes 조회는 병렬 + 3초 마감. 바뀐 파일 hermes_status.py·muse_status.py(새)·question_route.py·ui.py·hermes.html·questions.html·base.html·test_header_nav.py, 새 테스트 `tests/test_muse_status.py`. 전체 pytest 미확인(관련 테스트만). logs/sessions/fixer-2026-12-14-muse-status.md
 - 2026-12-14 (문서함 필터·라벨): /events에 kind·result·actor·q 필터(SQL, q는 %·_ 글자 그대로), 한글 종류 라벨·결과 배지·empty-state, idx_events_kind/result 추가. 바뀐 파일 events.py·ui.py·events.html·base.html·icons.py·schema.sql, 새 테스트 `tests/test_events_filters.py`. 전체 pytest 미확인, 브라우저 미확인. logs/sessions/fixer-2026-12-14-events-filters.md

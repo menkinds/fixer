@@ -2,6 +2,7 @@
 {% block header %}{% endblock %}
 {% block mainclass %}wide{% endblock %}
 {% block bodyclass %}noscroll{% endblock %}
+{% block livemode %}home{% endblock %}
 {% block main %}
 {% macro gic(ident, name, ic) %}{% set pic = avatar_url(ident) %}<span class="gic{{ ' disp' if ident == 'tachikoma' }}{{ ' av' if pic }}">{{ icon(ic) }}{% if pic %}<img src="{{ pic }}" alt="{{ name }}" loading="lazy" onerror="this.remove()">{% endif %}</span>{% endmacro %}
 <div class="fx home">
@@ -216,11 +217,17 @@
   }
   function poll() {
     if (document.hidden) return;
-    fetch("/flow.json", {cache: "no-store"}).then(function (r) { return r.ok ? r.json() : null; })
+    var live = window.fixerLive;
+    fetch("/flow.json", {cache: "no-store", redirect: "manual", credentials: "same-origin"})
+      .then(function (r) { if (!live.good(r)) throw new Error("bad"); return r.json(); })
       .then(function (d) {
-        if (d) apply(d);
+        live.report(true);
+        apply(d);
         if (!loaded) { loaded = true; if (shown) show(shown, opener); }
-      }).catch(function () { if (!loaded) { loaded = true; if (shown) show(shown, opener); } });
+      }).catch(function () {
+        live.report(false);  // keep the old data; the banner tells the owner
+        if (!loaded) { loaded = true; if (shown) show(shown, opener); }
+      });
   }
   setInterval(poll, 15000);
   poll();
