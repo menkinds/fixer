@@ -3,7 +3,7 @@
 > 최종 갱신: 2026-12-13
 
 ## 현재 상태
-- 2026-12-15 (Lara 발굴): `gh repo list`가 권한 거부되어 과제 0개, 막힘 사실만 기록. docs/backlog/2026-12-15-lara-discovery.md, logs/sessions/lara-discovery-2026-12-15.md
+- 2026-12-15 (Lara 발굴): 비공개 저장소 15개는 clone 인증 실패, macromium·fixer만 점검해 과제 5개(registered: no) 작성. docs/backlog/2026-12-15-lara-discovery.md, logs/sessions/lara-discovery-2026-12-15.md
 - 2026-12-14 (main CI 수정): PR #194의 brand 링크 `data-debug-id`가 `test_ui_brand_is_fixer`를 깨서 그 속성만 뺌. 관련 11개 통과, 전체 pytest 미확인. [[fixer-2026-12-14-runner-hook-20261214-141955-5c0f68]]
 - 2026-12-14 (수정 체인 PR 대기 제외): fix_pr 작업이 같은 체인의 열린 PR(쌓인 PR·같은 fix_pr의 이전 PR)에 `waiting_repo`로 막히지 않고, 대체된 이전 PR은 자동으로 닫음. 새 테스트 7개 + 관련 203개 통과, 전체 pytest는 시간 제한으로 일부만. [[fixer-2026-12-14-runner-hook-20261214-125501-871862]]
 - 2026-12-14 (PR #191 pytest 수정): 태그 줄 class가 `chips hscroll`이 되어 `test_events_101_two_pages_and_tag_chips`가 실패 → 테스트 기대값만 수정. 전체 pytest 894 통과(6묶음). [[fixer-2026-12-14-pr191-pytest-fix]]
