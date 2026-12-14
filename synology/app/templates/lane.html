@@ -14,7 +14,7 @@
 </nav>
 {% if usage %}<p class="muted usage">{{ icon('gauge') }} 사용량 5시간 {{ usage.five_pct }}%{% if usage.five_reset %} (리셋 {{ usage.five_reset }}){% endif %} · 7일 {{ usage.seven_pct }}%{% if usage.seven_reset %} (리셋 {{ usage.seven_reset }}){% endif %}</p>{% endif %}
 {% if company_usage %}<p class="muted usage">{{ icon('gauge') }} {{ company_usage.text }}</p>{% endif %}
-{% if lane %}<a class="btn" href="/{{ lane }}/new">{{ icon('plus') }} 새 작업</a>{% else %}<a class="btn" href="/personal/new">{{ icon('plus') }} 개인 새 작업</a> <a class="btn" href="/company/new">{{ icon('plus') }} 회사 새 작업</a>{% endif %}
+<div class="newacts">{% if lane %}<a class="btn" href="/{{ lane }}/new">{{ icon('plus') }} 새 작업</a>{% else %}<a class="btn" href="/personal/new">{{ icon('plus') }} 개인 새 작업</a> <a class="btn" href="/company/new">{{ icon('plus') }} 회사 새 작업</a>{% endif %}</div>
 {% set filtered = q or repo %}
 <form method="get" action="/inbox" class="rsearch" role="search">
   {% if lane %}<input type="hidden" name="l" value="{{ lane }}">{% endif %}{% if tab %}<input type="hidden" name="p" value="{{ tab }}">{% endif %}{% if pri %}<input type="hidden" name="pri" value="{{ pri }}">{% endif %}{% if sort %}<input type="hidden" name="sort" value="{{ sort }}">{% endif %}
