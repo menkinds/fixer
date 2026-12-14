@@ -1,7 +1,0 @@
-{% extends "base.html" %}
-{% block title %}오류{% endblock %}
-{% block main %}
-<h1>{{ icon('triangle-alert') }} {{ code }}</h1>
-<p role="alert">{{ message }}</p>
-<p class="qview"><a href="/inbox">{{ icon('inbox') }} 작업함으로</a>{% if back %} · <a href="{{ back }}">{{ icon('arrow-left') }} 이전 화면</a>{% endif %}</p>
-{% endblock %}
