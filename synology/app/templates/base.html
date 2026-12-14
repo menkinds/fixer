@@ -238,17 +238,17 @@ body.noscroll main{padding-bottom:max(24px,calc(10px + env(safe-area-inset-botto
 </head>
 <body class="{% block bodyclass %}{% endblock %}">
 {% block header %}<header id="hdr">
-  <a href="/" class="brand" aria-label="FIXER 작업 흐름">FIXER</a>
-  <nav class="hnav" aria-label="주요 메뉴">
-  <a href="/" class="ib" aria-label="작업 흐름" data-tip="작업 흐름">{{ icon(NAV_ICONS['flow']) }}</a>
-  <a href="/inbox" class="ib {{ 'on' if active == 'inbox' or lane in ('personal', 'company') }}" {% if active == 'inbox' or lane in ('personal', 'company') %}aria-current="page" {% endif %}aria-label="작업함" data-tip="작업함">{{ icon(NAV_ICONS['tasks']) }}</a>
-  {% set qb = open_question_badge(lane) %}<a href="/questions" class="ib {{ 'on' if active == 'questions' }}" {% if active == 'questions' %}aria-current="page" {% endif %}aria-label="질문함{% if qb %} (열린 질문 {{ qb }}){% endif %}" data-tip="질문함">{{ icon(NAV_ICONS['questions']) }}{% if qb %}<span class="qbadge" data-qbadge>{{ qb }}</span>{% endif %}</a>
-  <a href="/events" class="ib {{ 'on' if active == 'events' }}" {% if active == 'events' %}aria-current="page" {% endif %}aria-label="문서함" data-tip="문서함">{{ icon(NAV_ICONS['docs']) }}</a>
-  <a href="/hermes" class="ib {{ 'on' if active == 'hermes' }}" {% if active == 'hermes' %}aria-current="page" {% endif %}aria-label="에르메스·미우" data-tip="에르메스·미우">{{ icon(NAV_ICONS['hermes']) }}</a>
+  <a href="/" class="brand" data-debug-id="nav-brand" aria-label="FIXER 작업 흐름">FIXER</a>
+  <nav class="hnav" data-debug-id="nav" aria-label="주요 메뉴">
+  <a href="/" class="ib" aria-label="작업 흐름" data-debug-id="nav-flow" data-tip="작업 흐름">{{ icon(NAV_ICONS['flow']) }}</a>
+  <a href="/inbox" class="ib {{ 'on' if active == 'inbox' or lane in ('personal', 'company') }}" {% if active == 'inbox' or lane in ('personal', 'company') %}aria-current="page" {% endif %}aria-label="작업함" data-debug-id="nav-inbox" data-tip="작업함">{{ icon(NAV_ICONS['tasks']) }}</a>
+  {% set qb = open_question_badge(lane) %}<a href="/questions" class="ib {{ 'on' if active == 'questions' }}" {% if active == 'questions' %}aria-current="page" {% endif %}aria-label="질문함{% if qb %} (열린 질문 {{ qb }}){% endif %}" data-debug-id="nav-questions" data-tip="질문함">{{ icon(NAV_ICONS['questions']) }}{% if qb %}<span class="qbadge" data-qbadge>{{ qb }}</span>{% endif %}</a>
+  <a href="/events" class="ib {{ 'on' if active == 'events' }}" {% if active == 'events' %}aria-current="page" {% endif %}aria-label="문서함" data-debug-id="nav-events" data-tip="문서함">{{ icon(NAV_ICONS['docs']) }}</a>
+  <a href="/hermes" class="ib {{ 'on' if active == 'hermes' }}" {% if active == 'hermes' %}aria-current="page" {% endif %}aria-label="에르메스·미우" data-debug-id="nav-hermes" data-tip="에르메스·미우">{{ icon(NAV_ICONS['hermes']) }}</a>
   <span class="hsep" role="separator" aria-orientation="vertical"></span>
-  <a href="/usage" class="ib {{ 'on' if active == 'usage' }}" {% if active == 'usage' %}aria-current="page" {% endif %}aria-label="추이" data-tip="추이">{{ icon(NAV_ICONS['usage']) }}</a>
-  <a href="/repos" class="ib {{ 'on' if active == 'repos' }}" {% if active == 'repos' %}aria-current="page" {% endif %}aria-label="저장소 설정" data-tip="저장소 설정">{{ icon(NAV_ICONS['repo']) }}</a>
-  <a href="/agents" class="ib {{ 'on' if active == 'agents' }}" {% if active == 'agents' %}aria-current="page" {% endif %}aria-label="관리자" data-tip="관리자">{{ icon(NAV_ICONS['admin']) }}</a>
+  <a href="/usage" class="ib {{ 'on' if active == 'usage' }}" {% if active == 'usage' %}aria-current="page" {% endif %}aria-label="추이" data-debug-id="nav-usage" data-tip="추이">{{ icon(NAV_ICONS['usage']) }}</a>
+  <a href="/repos" class="ib {{ 'on' if active == 'repos' }}" {% if active == 'repos' %}aria-current="page" {% endif %}aria-label="저장소 설정" data-debug-id="nav-repos" data-tip="저장소 설정">{{ icon(NAV_ICONS['repo']) }}</a>
+  <a href="/agents" class="ib {{ 'on' if active == 'agents' }}" {% if active == 'agents' %}aria-current="page" {% endif %}aria-label="관리자" data-debug-id="nav-agents" data-tip="관리자">{{ icon(NAV_ICONS['admin']) }}</a>
   </nav>
 </header>{% endblock %}
 <main class="{% block mainclass %}{% endblock %}">{% block main %}{% endblock %}</main>

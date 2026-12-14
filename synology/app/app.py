@@ -11,7 +11,7 @@ from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import __version__, db, scheduler, tachikoma
+from . import __version__, db, debug_fixture, scheduler, tachikoma
 from .config import load_settings
 from .api import file_router as api_file_router, router as api_router
 from .mcp import router as mcp_router
@@ -26,14 +26,18 @@ log = get_logger("fixer.app")
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
+    debug_fixture.guard()
     db.init_db()  # Apply the schema on process start.
     db.run_startup_migrations()
     log.info("database ready")
-    tachikoma.start()
-    try:
-        scheduler.start(load_settings())
-    except ValueError as e:
-        log.warning("scheduler not started: %s", e)
+    if debug_fixture.enabled():
+        log.warning("DEBUG_FIXTURE=1: fake data, no scheduler, no tachikoma")
+    else:
+        tachikoma.start()
+        try:
+            scheduler.start(load_settings())
+        except ValueError as e:
+            log.warning("scheduler not started: %s", e)
     try:
         yield
     finally:
