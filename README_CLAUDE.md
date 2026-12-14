@@ -3,6 +3,7 @@
 > 최종 갱신: 2026-12-13
 
 ## 현재 상태
+- 2026-12-14 (사용량 화면 모바일·오래됨): /usage 그래프를 `.chart-scroll`(가로 스크롤, 720px 이하 svg min-width 720, 로드 시 오른쪽 끝, 터치용 r=12 히트 원)로 감싸고 날짜별 최고치 표를 스크롤 래퍼에 넣음. `usage.chart_model`이 시리즈마다 last_at·age_min·stale(STALE_HOURS=48) 제공, 카드에 "마지막 표본 …"과 "오래됨" 배지. 바뀐 파일 usage.py·usage.html, 새 테스트 `tests/test_usage_mobile.py`. 브라우저 미확인.
 - 2026-12-14 (화면 실시간 갱신): `/badge.json`(개수만), base.html `fixerLive`(30초 폴링·2회 실패 시 연결 끊김 배너·새 항목 바, 자동 새로고침 없음), 홈 /flow.json도 같은 규칙으로 보고. 바뀐 파일 ui.py·icons.py·base.html·home.html·lane.html·questions.html·agents.html, 새 테스트 `tests/test_live_refresh.py`. 전체 pytest 일부만 확인, 브라우저 미확인. logs/sessions/fixer-2026-12-14-live-refresh.md
 - 2026-12-14 (테스트 수정): fixerLive 스크립트가 모든 페이지에 하나씩 늘어 `test_ui_html_features`의 script 개수를 `len(pages) * 2 + 3`으로 고침 (템플릿 중복 없음).
 - 2026-12-14 (PR #182 flaky 테스트): `test_muse_status`가 import 때 잡은 `NOW`로 질문 시각을 만들고 `view()`는 실제 시계를 써서 CI가 느리면 나이가 늘던 것을 `view(NOW)`·`== 31`로 고정(코드 변경 없음). 전체 pytest는 시간 제한으로 일부만 확인.
