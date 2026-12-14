@@ -238,7 +238,7 @@ body.noscroll main{padding-bottom:max(24px,calc(10px + env(safe-area-inset-botto
 </head>
 <body class="{% block bodyclass %}{% endblock %}">
 {% block header %}<header id="hdr">
-  <a href="/" class="brand" data-debug-id="nav-brand" aria-label="FIXER 작업 흐름">FIXER</a>
+  <a href="/" class="brand" aria-label="FIXER 작업 흐름">FIXER</a>
   <nav class="hnav" data-debug-id="nav" aria-label="주요 메뉴">
   <a href="/" class="ib" aria-label="작업 흐름" data-debug-id="nav-flow" data-tip="작업 흐름">{{ icon(NAV_ICONS['flow']) }}</a>
   <a href="/inbox" class="ib {{ 'on' if active == 'inbox' or lane in ('personal', 'company') }}" {% if active == 'inbox' or lane in ('personal', 'company') %}aria-current="page" {% endif %}aria-label="작업함" data-debug-id="nav-inbox" data-tip="작업함">{{ icon(NAV_ICONS['tasks']) }}</a>
