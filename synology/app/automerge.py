@@ -363,12 +363,13 @@ def repo_wait(task: dict) -> dict | None:
         stages = ACTIVE + (("review",) if github.enabled() else ())
         found = None
         for r in conn.execute(
-                "SELECT t.id, t.lane, t.title, t.extra_repos, p.repo, p.stage, p.stage_since, p.pr_url, p.note,"
-                " p.ci_result FROM task_pipeline p JOIN tasks t ON t.id = p.task_id WHERE p.task_id != ?"
+                "SELECT t.id, t.lane, t.title, t.extra_repos, t.fix_pr, t.status, p.repo, p.stage, p.stage_since, p.pr_url,"
+                " p.note, p.ci_result FROM task_pipeline p JOIN tasks t ON t.id = p.task_id WHERE p.task_id != ?"
                 f" AND p.stage IN ({','.join('?' * len(stages))}) AND (p.stage != 'review' OR p.pr_state = 'open')"
                 " AND t.status NOT IN ('closed', 'archived')", (task["id"], *stages)):
             shared = sorted(mine & repo_set(dict(r)))
-            if shared and not _fixes_pr(task, r["pr_url"]):  # a task that fixes this very PR must not wait for it
+            # a task that fixes this very PR, or any PR of its fix chain, must not wait for it
+            if shared and not _fixes_pr(task, r["pr_url"]) and not chain_kind(task, dict(r)):
                 found = (dict(r), shared[0])
                 break
     finally:
@@ -408,6 +409,93 @@ def _fixes_pr(task: dict, pr_url: str | None) -> bool:
     return fix.isdigit() and int(fix) == pr[1] and pr[0] in repo_set(task)
 
 
+def _same_fix(a: dict, b: dict) -> bool:
+    """True when both tasks have a fix_pr and name the same PR (a bare number is read in the task repos)."""
+    fa, fb = (a.get("fix_pr") or "").strip(), (b.get("fix_pr") or "").strip()
+    if not fa or not fb:
+        return False
+    ua, ub = github.parse_pr_url(fa), github.parse_pr_url(fb)
+    if ua and ub:
+        return ua == ub
+    if ua:
+        return fb.isdigit() and int(fb) == ua[1] and ua[0] in repo_set(b)
+    if ub:
+        return fa.isdigit() and int(fa) == ub[1] and ub[0] in repo_set(a)
+    return fa.isdigit() and fa == fb and bool(repo_set(a) & repo_set(b))
+
+
+def _fix_target(task: dict) -> tuple[str, int] | None:
+    """(repo, number) of PR N named by task.fix_pr, or None when it cannot be told."""
+    fix = (task.get("fix_pr") or "").strip()
+    ref = github.parse_pr_url(fix)
+    if ref:
+        return ref
+    repos = sorted(repo_set(task))
+    return (repos[0], int(fix)) if fix.isdigit() and repos else None
+
+
+def chain_kind(task: dict, other: dict) -> str | None:
+    """Why an open PR of another task is part of this task's fix chain, or None.
+
+    'same_fix': the other task has the same repo and the same fix_pr N.
+    'stacked': the other PR has the head branch of PR N as its base branch.
+    PR N itself is not in the chain here (see _fixes_pr). A GitHub error means: not in the chain.
+    """
+    if not task.get("fix_pr"):
+        return None
+    if _same_fix(task, other):
+        return "same_fix"
+    if not github.enabled():
+        return None
+    other_ref, target = github.parse_pr_url(other.get("pr_url")), _fix_target(task)
+    if not other_ref or not target or other_ref == target:
+        return None
+    try:
+        heads = {h for h in (task.get("base"), github.get_pr(*target).get("head_ref")) if h}
+        base = github.get_pr(*other_ref).get("base_ref")
+    except github.GitHubError:
+        return None
+    return "stacked" if base and base in heads else None
+
+
+CHAIN_NOTE = {"stacked": "수정 PR이 쌓인 PR(원래 PR 브랜치 위)이라 기다리지 않습니다.",
+              "same_fix": "같은 PR을 고친 이전 수정 PR이라 기다리지 않습니다."}
+
+
+def supersede_chain(task: dict) -> list[str]:
+    """Close the older fix PRs (same repo, same fix_pr) of finished tasks: this task replaces them.
+
+    Only a PR in the review stage whose task is done/closed/archived is closed. PR N and PRs outside the chain stay open.
+    Returns the closed PR urls.
+    """
+    if not task.get("fix_pr") or not github.enabled():
+        return []
+    target = _fix_target(task)
+    conn = db.connect()
+    try:
+        rows = [dict(r) for r in conn.execute(
+            "SELECT t.*, p.pr_url AS p_url FROM task_pipeline p JOIN tasks t ON t.id = p.task_id"
+            " WHERE p.task_id != ? AND p.stage = 'review' AND p.pr_state = 'open' AND t.status IN ('done', 'closed', 'archived')",
+            (task["id"],))]
+    finally:
+        conn.close()
+    closed = []
+    for r in rows:
+        ref = github.parse_pr_url(r["p_url"])
+        if not ref or ref == target or not (repo_set(task) & repo_set(r)) or not _same_fix(task, r):
+            continue
+        try:
+            github.close_pr(*ref, f"Superseded by FIXER task {task['id']}")
+        except github.GitHubError as e:
+            log.warning("closing superseded PR %s failed: %s", r["p_url"], type(e).__name__)
+            continue
+        _upd(r["id"], pr_state="closed")
+        _close_review(r["id"], "closed")
+        _ev("pr_closed", "info", r, f"FIXER 작업 {task['id']}가 대체해 이전 수정 PR을 닫음: {r['p_url']}")
+        closed.append(r["p_url"])
+    return closed
+
+
 def fix_skip(task: dict) -> dict | None:
     """The open PR stage this task skips the repo wait for (it fixes that PR), or None. Keys: task_id, lane, title, pr_url."""
     if not task.get("fix_pr"):
@@ -417,12 +505,18 @@ def fix_skip(task: dict) -> dict | None:
     conn = db.connect()
     try:
         for r in conn.execute(
-                "SELECT t.id, t.lane, t.title, t.extra_repos, p.repo, p.pr_url FROM task_pipeline p"
+                "SELECT t.id, t.lane, t.title, t.extra_repos, t.fix_pr, p.repo, p.pr_url FROM task_pipeline p"
                 " JOIN tasks t ON t.id = p.task_id WHERE p.task_id != ?"
                 f" AND p.stage IN ({','.join('?' * len(stages))}) AND (p.stage != 'review' OR p.pr_state = 'open')"
                 " AND t.status NOT IN ('closed', 'archived')", (task["id"], *stages)):
-            if mine & repo_set(dict(r)) and _fixes_pr(task, r["pr_url"]):
+            if not mine & repo_set(dict(r)):
+                continue
+            if _fixes_pr(task, r["pr_url"]):
                 return {"task_id": r["id"], "lane": r["lane"], "title": r["title"], "pr_url": r["pr_url"]}
+            kind = chain_kind(task, dict(r))
+            if kind:
+                return {"task_id": r["id"], "lane": r["lane"], "title": r["title"], "pr_url": r["pr_url"],
+                        "chain": CHAIN_NOTE[kind]}
     finally:
         conn.close()
     return None

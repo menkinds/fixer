@@ -274,6 +274,7 @@ def run_pass() -> int:
                 if wait:
                     db.set_dispatch(task["id"], "waiting_repo", wait)
                     continue
+                automerge.supersede_chain(task)  # older fix PRs of the same fix_pr are replaced by this task
                 if sender(task):
                     free -= 1
                 touched += 1
