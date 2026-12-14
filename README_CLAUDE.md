@@ -3,6 +3,7 @@
 > 최종 갱신: 2026-12-13
 
 ## 현재 상태
+- 2026-12-14 (사용량 그래프 한 화면): /usage 그래프의 min-width 720·가로 스크롤·오른쪽 끝 이동 제거, 폭 100%로 줄이고 폰에서 축 글자만 18로 키움. usage 테스트 41개 통과, 브라우저 미확인. [[fixer-2026-12-14-runner-hook-20261214-084043-f7407b]]
 - 2026-12-14 (작업함 레이아웃): 검색줄 select 폭·버튼 margin-top 어긋남 수정, 새 작업 버튼 줄 정렬. 참고 이미지 못 받음, 브라우저 미확인. [[fixer-2026-12-14-runner-hook-20261214-064745-3b443e]]
 - 2026-12-14 (miu=미우): GBrain 토큰 miu를 muse로 별칭(KNOWN, hermes도), agent_groups가 muse·hermes 타일을 건너뜀 → 지도·아바타 목록에 미우 1개. 새 테스트 `tests/test_miu_alias.py`, 전체 pytest는 시간 제한으로 일부만. logs/sessions/fixer-2026-12-14-miu-alias.md
 - 2026-12-14 (아바타 칸 모바일): /agents 아바타 줄을 1줄(그림·이름·id) + 2줄(파일 선택 라벨·올리기·기본으로)로 나눔. 네이티브 file input은 시각적으로만 숨김(포커스·required 유지), `label.avpick`이 파일명을 말줄임으로 보여 줌. 360px 이하는 세로 쌓기, 라벨은 nowrap, 버튼 margin-top:0·높이 42px 통일. 스타일은 `#avatars` 범위. 확인: `pytest tests/test_avatar_upload.py`(새 마크업 테스트). 브라우저 미확인. logs/sessions/fixer-2026-12-14-avatar-mobile.md

@@ -30,10 +30,12 @@ def test_chart_scroll_container(client, env, hook, on):
     t = client.get("/usage").text
     box = t.split('class="chart-scroll"')[1].split("</div>")[0]
     assert "<svg" in box and "</svg>" in box
-    assert 'aria-label="사용률 그래프 (좌우로 밀어서 보기)"' in t and 'role="group"' in t and 'tabindex="0"' in t
-    assert "overflow-x:auto" in t and "-webkit-overflow-scrolling:touch" in t
-    assert "@media (max-width:720px){.chart{min-width:720px}" in t
-    assert "pointer:coarse" in t and 'r="12"' in t and "prefers-reduced-motion" in t
+    assert 'role="group"' in t and "밀어서" not in t
+    # the chart must fit the screen: no min-width, no horizontal scroll, no scroll-to-end script
+    assert "min-width:720px" not in t and "scrollWidth" not in t and "scrollLeft" not in t
+    assert ".chart-scroll{overflow-x:hidden}" in t and 'width="100%"' in t and 'viewBox="0 0 720 280"' in t
+    assert "@media (max-width:720px){.chart .axis{font-size:18px}" in t
+    assert "pointer:coarse" in t and 'r="12"' in t
     assert '<div class="table-scroll">' in t
 
 

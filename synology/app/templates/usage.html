@@ -21,7 +21,7 @@
 </div>
 {% set p = chart.plot %}
 <div class="card chart-wrap">
-  <div class="chart-scroll" tabindex="0" role="group" aria-label="사용률 그래프 (좌우로 밀어서 보기)">
+  <div class="chart-scroll" role="group" aria-label="사용률 그래프">
   <svg class="chart" viewBox="0 0 {{ p.w }} {{ p.h }}" width="100%" role="img" aria-label="사용률 추이 그래프, {{ range }}일, 표본 {{ chart.n }}개" data-chart>
     <g data-y-axis>{% for t in chart.y_ticks %}
       <line x1="{{ chart.x0 }}" x2="{{ chart.x1 }}" y1="{{ t.y }}" y2="{{ t.y }}" stroke="var(--line)" {% if t.label not in ('0%',) %}stroke-dasharray="3 4"{% endif %}/>
@@ -58,9 +58,6 @@
 (function(){
   var tip=document.querySelector('.chart-tip'),wrap=document.querySelector('.chart-wrap');
   if(!tip||!wrap)return;
-  var sc=wrap.querySelector('.chart-scroll');
-  if(sc&&sc.scrollWidth>sc.clientWidth){var rm=window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if(sc.scrollTo&&!rm)sc.scrollTo({left:sc.scrollWidth,behavior:'auto'});else sc.scrollLeft=sc.scrollWidth;}
   function show(e){var c=e.target;if(!c.dataset||!c.dataset.tip)return;var r=c.getBoundingClientRect(),w=wrap.getBoundingClientRect();
     tip.textContent=c.dataset.tip;tip.hidden=false;
     tip.style.left=Math.max(0,Math.min(r.left-w.left+r.width/2-tip.offsetWidth/2,w.width-tip.offsetWidth))+'px';
@@ -77,9 +74,9 @@ table[data-peaks]{width:100%;border-collapse:collapse}table[data-peaks] td,table
 .chart-wrap{position:relative}.chart{height:auto;max-height:320px}.chart .axis{fill:var(--muted);font-size:11px;font-family:var(--mono)}
 .chart circle.pt{cursor:pointer;outline:none}.chart circle.pt:focus-visible{stroke:var(--text);stroke-width:2}
 .chart-tip{position:absolute;z-index:5;white-space:nowrap;padding:3px 8px;border:1px solid var(--neon-cyan);border-radius:8px;background:var(--surface);color:var(--text);font-size:.76rem;box-shadow:var(--glow-cyan);pointer-events:none}
-.chart-scroll{overflow-x:auto;-webkit-overflow-scrolling:touch}.table-scroll{overflow-x:auto}
+.chart-scroll{overflow-x:hidden}.table-scroll{overflow-x:auto}
 .chart circle.hit{display:none}@media (pointer:coarse){.chart circle.hit{display:inline}}
-@media (max-width:720px){.chart{min-width:720px}.stat-cards{grid-template-columns:repeat(auto-fit,minmax(130px,1fr))}}
+@media (max-width:720px){.chart .axis{font-size:18px}.stat-cards{grid-template-columns:repeat(auto-fit,minmax(130px,1fr))}}
 .badge-stale{display:inline-flex;align-items:center;gap:4px;font-size:.74rem;color:var(--muted);border:1px solid var(--line);border-radius:999px;padding:0 8px;margin-bottom:4px}
 .badge-stale svg{width:12px;height:12px}.last-at{margin:6px 0 0;font-size:.76rem}
 .legend{list-style:none;margin:8px 0 0;padding:0;display:flex;flex-wrap:wrap;gap:6px 16px;font-size:.82rem}
