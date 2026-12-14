@@ -37,7 +37,10 @@ LEGACY = {"claudia": "lara", "클라우디아": "lara", "kusanagi": "motoko", "�
           "codex": "v", "코덱스": "v", "valerie": "v"}
 # Names of the agents that FIXER knows by id (fixed nodes). Matched case-insensitively.
 KNOWN = {"탈리아": "talia", "talia": "talia", "키위": "kiwi", "kiwi": "kiwi", "레베카": "rebecca", "rebecca": "rebecca",
-         "바토": "bato", "bato": "bato", "v": "v"}
+         "바토": "bato", "bato": "bato", "v": "v",
+         # fixed leadership nodes: the GBrain token "miu" is the 미우 (muse) agent, not a separate worker
+         "miu": "muse", "미우": "muse", "muse": "muse", "뮤즈": "muse",
+         "hermes": "hermes", "에르메스": "hermes", "헤르메스": "hermes"}
 DISPLAY = {"lara": "라라", "motoko": "모토코", "v": "V"}
 _warned: set[str] = set()
 
