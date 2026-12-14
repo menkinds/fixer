@@ -14,8 +14,10 @@ import os
 from datetime import datetime, timezone
 import urllib.error
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor, wait
 
-TIMEOUT = 4.0
+TIMEOUT = 4.0  # per request; the overall deadline below is what the page waits
+DEADLINE = 3.0
 DEFAULT_URL = "http://127.0.0.1:8642"
 LIMIT = 10
 USER_AGENT = "fixer-hermes-status/1"
@@ -101,17 +103,31 @@ def fetch() -> dict:
     """Return {"state": "up"|"down", "version", "sessions", "sessions_state"}.
 
     sessions_state: ok | no_key (key not set) | denied (401/403) | error (other failure).
+    Health and sessions run in parallel under one DEADLINE. A request still running at the deadline counts as no answer.
     """
-    code, data = _get("/health")
-    if code != 200 or not isinstance(data, dict) or data.get("status") != "ok":
-        return {"state": "down", "version": "", "sessions": [], "sessions_state": "error"}
-    res = {"state": "up", "version": _text(data.get("version"), 30), "sessions": [], "sessions_state": "no_key"}
     key = os.environ.get("FIXER_HERMES_API_KEY", "").strip()
-    if not key:
+    pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="hermes")
+    try:
+        f_health = pool.submit(_get, "/health")
+        f_sess = pool.submit(_get, f"/api/sessions?limit={LIMIT}", key) if key else None
+        wait([f for f in (f_health, f_sess) if f], timeout=DEADLINE)
+
+        def result(f):
+            if f is None or not f.done() or f.exception() is not None:
+                return 0, None
+            return f.result()
+
+        code, data = result(f_health)
+        if code != 200 or not isinstance(data, dict) or data.get("status") != "ok":
+            return {"state": "down", "version": "", "sessions": [], "sessions_state": "error"}
+        res = {"state": "up", "version": _text(data.get("version"), 30), "sessions": [], "sessions_state": "no_key"}
+        if not key:
+            return res
+        code, sdata = result(f_sess)
+        if code == 200 and sdata is not None:
+            res["sessions"], res["sessions_state"] = _sessions(sdata), "ok"
+        else:
+            res["sessions_state"] = "denied" if code in (401, 403) else "error"
         return res
-    code, sdata = _get(f"/api/sessions?limit={LIMIT}", key)
-    if code == 200 and sdata is not None:
-        res["sessions"], res["sessions_state"] = _sessions(sdata), "ok"
-    else:
-        res["sessions_state"] = "denied" if code in (401, 403) else "error"
-    return res
+    finally:
+        pool.shutdown(wait=False, cancel_futures=True)  # never wait for a slow request

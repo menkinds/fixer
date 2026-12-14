@@ -16,7 +16,7 @@ from fastapi.templating import Jinja2Templates
 
 from . import agents as agents_mod
 from . import oauth
-from . import attachments, automerge, db, events, flow, flowsvg, hermes_status, lucy_webhook, paging, repo_pick, tachikoma
+from . import attachments, automerge, db, events, flow, flowsvg, hermes_status, lucy_webhook, muse_status, paging, repo_pick, tachikoma
 from .config import load_settings
 from . import avatars as avatars_mod
 from .avatars import avatar_url
@@ -403,7 +403,7 @@ def _questions_ctx(request: Request, to: str) -> dict:
             for t in QTAB_NAMES]
     levels = [dict(key=k, name=n, active=k == level, href=f"/questions?to=lucy&level={k}",
                    count=db.count_questions(("open",), level=None if k == "all" else k)) for k, n in QLEVELS.items()]
-    return dict(lane=None, active="questions", to=to, archive_view=archive_view, rows=rows, pg=pg, tabs=tabs,
+    return dict(lane=None, active="questions", to=to, m=muse_status.view() if to == "muse" else None, archive_view=archive_view, rows=rows, pg=pg, tabs=tabs,
                 levels=levels if to == "lucy" and not archive_view else None, level=level,
                 archive_count=_qfilter(to, True)[0]() if to not in ("hermes", "muse") else counts[to])
 
@@ -479,7 +479,7 @@ def owner_answers_lucy(request: Request, qid: str, answer: str = Form(""), actio
 @router.get("/hermes", response_class=HTMLResponse)
 def hermes_page(request: Request):
     """Hermes status (read only): health from the API server, recent sessions when a key is set."""
-    return _page(request, "hermes.html", lane=None, active="hermes", h=hermes_status.fetch())
+    return _page(request, "hermes.html", lane=None, active="hermes", h=hermes_status.fetch(), m=muse_status.view())
 
 
 @router.get("/agents", response_class=HTMLResponse)
