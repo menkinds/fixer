@@ -39,7 +39,7 @@ The Hermes token does not work on the `/api/` routes.
    - Start the project. The first start pulls the image `nousresearch/hermes-agent`.
 5. Check the logs in Container Manager (Container > hermes > Log). There must be no error about `config.yaml`.
 6. Check the webhook: on the NAS run `curl http://127.0.0.1:8644/health`. The Hermes docs say the answer is `{"status": "ok", "platform": "webhook"}`.
-7. Test: in FIXER, make one easy question (ask_lucy, for example "where is the log file?"). Hermes must answer it, or send it to Muse with `escalate_to_muse`. Hermes uses `escalate_to_lucy` only for merge, deploy, account or permission, and other high-risk items. If it does nothing for 10 minutes, the question goes to Lucy.
+7. Test: in FIXER, make one easy question (ask_lucy, for example "where is the log file?"). Hermes must answer it, or send it to Muse with `escalate_to_muse`. Hermes uses `escalate_to_muse` for every question it cannot answer, including merge, deploy, account or permission items; Muse decides whether Lucy must do it (a Hermes `escalate_to_lucy` call is sent to Muse when Muse is set up). If it does nothing for 10 minutes, the question goes to Lucy.
 
 ## Files
 

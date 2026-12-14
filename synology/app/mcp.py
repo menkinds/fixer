@@ -118,8 +118,8 @@ TOOLS = [
      "When Muse is not set up it goes straight to Lucy.",
      _schema({"id": _S, "note": _S}, ["id", "note"])),
     ("escalate_to_lucy",
-     "Hermes or Muse. Give an open question to Lucy because you cannot or should not answer it. Fires the Lucy webhook "
-     "(question_asked, once). note = short reason (required).",
+     "Muse only. Hermes calls are sent to Muse first when Muse is set up. Gives an open question to Lucy; fires the "
+     "Lucy webhook (question_asked, once). note = short reason (required).",
      _schema({"id": _S, "note": _S}, ["id", "note"])),
     ("report_usage",
      "Report the usage of an agent for the FIXER home page. Needs a token with both lanes (Lucy).",
@@ -459,6 +459,10 @@ def _escalate(name: str, args: dict, lanes: tuple[str, ...], who: str):
     try:
         if name == "escalate_to_muse":
             return question_route.escalate_to_muse(args["id"], note)
+        if who == "hermes" and question_route.muse_set_up():
+            moved = dict(question_route.escalate_to_muse(args["id"], note))
+            moved["message"] = "The question went to Muse, because Hermes escalates to Muse first."
+            return moved
         return question_route.escalate(args["id"], note, who)
     except db.TaskError as e:
         raise ToolFail(e.code, e.message)
