@@ -105,7 +105,7 @@ def test_events_101_two_pages_and_tag_chips(client):  # noqa: F811
     p1 = client.get("/events").text
     assert len(re.findall(r"UNIQ-\d+", p1)) == 100
     assert re.search(r'class="pg-text"[^>]*>1 / 2<', p1) and 'data-lucide="chevron-right"' in p1
-    assert 'href="/events?tag=alpha"' in p1 and 'class="chips"' in p1
+    assert 'href="/events?tag=alpha"' in p1 and 'class="chips hscroll"' in p1
     assert len(re.findall(r"UNIQ-\d+", client.get("/events?page=2").text)) == 1
 
 
