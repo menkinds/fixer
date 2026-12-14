@@ -67,7 +67,7 @@ def test_counts_ignore_old_rows_and_other_levels(client, muse_on):
     put_event(f"{note}: 루시에게 올림 - x", ago(hours=1))
     put_event(f"{note}: 루시에게 올림 - old", ago(hours=25))
     put_event("뮤즈 웹훅 실패: 루시에게 올림 - x", ago(hours=1))
-    v = muse_status.view()
+    v = muse_status.view(NOW)
     assert v["answered_24h"] == 1
     assert v["timed_out_24h"] == 1
 
@@ -76,8 +76,8 @@ def test_open_question_age_and_page(client, muse_on, monkeypatch):
     monkeypatch.setenv("MUSE_ANSWER_TIMEOUT_MIN", "30")
     db.touch_agent("muse")
     put_question("o1", sent=ago(minutes=31))
-    v = muse_status.view()
-    assert v["open"] == 1 and v["oldest_wait_min"] in (31, 32)
+    v = muse_status.view(NOW)
+    assert v["open"] == 1 and v["oldest_wait_min"] == 31
     html = client.get("/hermes").text
     assert 'data-muse-state="warn"' in html and "주의" in html
     assert "설정됨" in html and "제한 시간 30분" in html
