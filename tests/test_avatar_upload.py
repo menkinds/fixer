@@ -64,3 +64,20 @@ def test_auth_and_origin(client, data):
     assert up(client, "lucy", PNG, headers={"Cf-Access-Authenticated-User-Email": "other@example.test"}).status_code == 403
     assert up(client, "lucy", PNG, headers={**OWNER, "Origin": "https://evil.example"}).status_code == 403
     assert not (data / "avatars").exists()
+
+
+def test_avatar_row_markup_phone_layout(client, data):
+    import re
+    html = client.get("/agents", headers=OWNER).text
+    sec = html[html.index('id="avatars"'):]
+    rows = re.findall(r'<li data-avatar="([^"]+)">(.*?)</li>', sec, re.S)
+    assert rows
+    for ident, body in rows:
+        m = re.search(r'<input class="avfile" id="([^"]+)" type="file" name="file"[^>]*required[^>]*aria-label=', body)
+        assert m, ident
+        assert f'<label class="btn btn-outline avpick" for="{m.group(1)}">' in body
+        assert "올리기" in body
+    css = sec[sec.index("<style>"):sec.index("</style>")]
+    assert "white-space:nowrap" in css and "margin-top:0" in css
+    assert re.search(r"#avatars \.avpick, #avatars \.avbtn\{margin-top:0[^}]*white-space:nowrap", css)
+    assert "text-overflow:ellipsis" in css
