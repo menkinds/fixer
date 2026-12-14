@@ -3,6 +3,7 @@
 > 최종 갱신: 2026-12-13
 
 ## 현재 상태
+- 2026-12-14 (PR #191 pytest 수정): 태그 줄 class가 `chips hscroll`이 되어 `test_events_101_two_pages_and_tag_chips`가 실패 → 테스트 기대값만 수정. 전체 pytest 894 통과(6묶음). [[fixer-2026-12-14-pr191-pytest-fix]]
 - 2026-12-14 (사용량 그래프 한 화면): /usage 그래프의 min-width 720·가로 스크롤·오른쪽 끝 이동 제거, 폭 100%로 줄이고 폰에서 축 글자만 18로 키움. usage 테스트 41개 통과, 브라우저 미확인. [[fixer-2026-12-14-runner-hook-20261214-084043-f7407b]]
 - 2026-12-14 (작업함 레이아웃): 검색줄 select 폭·버튼 margin-top 어긋남 수정, 새 작업 버튼 줄 정렬. 참고 이미지 못 받음, 브라우저 미확인. [[fixer-2026-12-14-runner-hook-20261214-064745-3b443e]]
 - 2026-12-14 (miu=미우): GBrain 토큰 miu를 muse로 별칭(KNOWN, hermes도), agent_groups가 muse·hermes 타일을 건너뜀 → 지도·아바타 목록에 미우 1개. 새 테스트 `tests/test_miu_alias.py`, 전체 pytest는 시간 제한으로 일부만. logs/sessions/fixer-2026-12-14-miu-alias.md
