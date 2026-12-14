@@ -193,6 +193,10 @@ def muse_set_up() -> bool:
     return bool(os.environ.get("FIXER_MUSE_WEBHOOK_URL", "").strip()) or pending.is_enabled("muse")
 
 
+# The one text of the 문서함 note written when a question timed out at the Muse level. muse_status counts rows by it.
+MUSE_TIMEOUT_NOTE = "뮤즈가 {minutes}분 안에 답하지 않음(timeout)"
+
+
 def muse_timeout_min() -> int:
     try:
         return max(1, int(os.environ.get("MUSE_ANSWER_TIMEOUT_MIN") or 30))
@@ -321,7 +325,7 @@ def muse_fallback_pass(now: datetime | None = None) -> int:
         for qid in db.muse_timed_out(cutoff):
             q0 = db.get_question(qid)
             q = to_lucy(qid, f"{muse_timeout_min()}분 안에 답이 없어 올라옴", "tachikoma", ("muse",),
-                        f"뮤즈가 {muse_timeout_min()}분 안에 답하지 않음(timeout): 루시에게 올림 - {q0['text'][:120]}")
+                        f"{MUSE_TIMEOUT_NOTE.format(minutes=muse_timeout_min())}: 루시에게 올림 - {q0['text'][:120]}")
             if q is not None:
                 sent += 1
     except Exception as e:  # noqa: BLE001

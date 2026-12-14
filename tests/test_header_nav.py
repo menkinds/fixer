@@ -6,7 +6,7 @@ from tests.test_mcp_dispatch import client, env, hook  # noqa: F401
 
 PAGES = ["/inbox", "/personal", "/company", "/questions", "/events", "/hermes", "/usage", "/repos"]
 ORDER = ["/", "/inbox", "/questions", "/events", "/hermes", "/usage", "/repos", "/agents"]
-LABELS = ["작업 흐름", "작업함", "질문함", "문서함", "에르메스", "추이", "저장소 설정", "관리자"]
+LABELS = ["작업 흐름", "작업함", "질문함", "문서함", "에르메스·미우", "추이", "저장소 설정", "관리자"]
 
 
 def header(html):
@@ -29,7 +29,7 @@ def test_header_order_and_first_link_home_on_inner_pages(client):
         assert got[0][0] == "/"
         assert 'class="brand"' in h and 'href="/" class="brand"' in h
         # divider sits between 에르메스 and 추이
-        assert h.index("에르메스") < h.index('class="hsep"') < h.index('href="/usage"')
+        assert h.index("에르메스·미우") < h.index('class="hsep"') < h.index('href="/usage"')
 
 
 def test_home_has_no_header(client):
