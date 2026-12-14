@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% from "_pager.html" import pager with context %}
+{% block title %}문서함{% endblock %}
+{% block main %}
+<h1>{{ icon('scroll-text') }} 문서함</h1>
+{% set filtered = task or tag or kind or result or actor or q %}
+<p class="muted">Lucy가 보고한 일과 MCP로 바뀐 작업 상태를 날짜별로 남깁니다.{% if task %} 작업 {{ task }}{% endif %}{% if tag %} 태그 {{ tag }}{% endif %}{% if kind %} 종류 {{ kind_label(kind)[0] }}{% endif %}{% if result %} 결과 {{ result_label[result][0] }}{% endif %}{% if actor %} 작성자 {{ actor }}{% endif %}{% if q %} 검색 '{{ q }}'{% endif %}{% if filtered %}만 보는 중. <a href="/events">전체</a>{% endif %}</p>
+<form method="get" action="/events" class="rsearch ev-filter" role="search">
+  {% if task %}<input type="hidden" name="task" value="{{ task }}">{% endif %}{% if tag %}<input type="hidden" name="tag" value="{{ tag }}">{% endif %}
+  <input type="text" name="q" value="{{ q }}" maxlength="100" placeholder="내용·저장소·PR 검색" aria-label="내용·저장소·PR 검색" autocomplete="off">
+  <select name="kind" aria-label="종류"><option value="">모든 종류</option>{% if kind and kind not in kind_list %}<option value="{{ kind }}" selected>{{ kind }}</option>{% endif %}{% for k in kind_list %}<option value="{{ k }}"{% if k == kind %} selected{% endif %}>{{ kind_label(k)[0] }}</option>{% endfor %}</select>
+  <select name="result" aria-label="결과"><option value="">모든 결과</option>{% for r in result_list %}<option value="{{ r }}"{% if r == result %} selected{% endif %}>{{ result_label[r][0] }}</option>{% endfor %}</select>
+  <select name="actor" aria-label="작성자"><option value="">모든 작성자</option>{% if actor and actor not in actor_list %}<option value="{{ actor }}" selected>{{ actor }}</option>{% endif %}{% for a in actor_list %}<option value="{{ a }}"{% if a == actor %} selected{% endif %}>{{ a }}</option>{% endfor %}</select>
+  <button type="submit" aria-label="검색" title="검색">{{ icon('search') }}</button>
+  {% if filtered %}<a class="pg-btn" href="/events" aria-label="필터 지우기" title="필터 지우기">{{ icon('x') }}</a>{% endif %}
+</form>
+<nav class="chips" aria-label="태그 필터">
+  <a class="badge" href="/events{{ ev_qs() }}" {% if not tag %}aria-current="true"{% endif %}>전체</a>
+  {% for t in tags %}<a class="badge" href="/events{{ ev_qs(t) }}" {% if t == tag %}aria-current="true"{% endif %}>#{{ t }}</a>{% endfor %}
+</nav>
+{% macro body(e) %}
+  {% set kl = kind_label(e.kind) %}{% set rl = result_label.get(e.result) %}
+  <p><strong title="{{ e.kind }}">{{ icon(kl[1]) }} {{ kl[0] }}</strong> · {% if rl %}<span class="badge ev-res {{ rl[2] }}">{{ icon(rl[1]) }} {{ rl[0] }}</span>{% else %}{{ e.result }}{% endif %} · {{ e.actor }}{% if e.repo %} · {{ e.repo }}{% endif %}
+  {% if e.pr %} · {% if e.pr.startswith("https://") %}<a href="{{ e.pr }}" rel="noopener">{{ e.pr }}</a>{% else %}{{ e.pr }}{% endif %}{% endif %}</p>
+  {% if e.note %}<p>{{ e.note }}</p>{% endif %}
+  {% if e.tags %}<p>{% for t in e.tags.split(",") %}<a class="badge" href="/events?tag={{ t|urlencode }}">#{{ t }}</a> {% endfor %}</p>{% endif %}
+  <p class="muted">{% if e.task_id %}{% if e.task_title %}<a href="/events?task={{ e.task_id }}">{{ e.task_title }}</a>{% else %}{{ e.task_id }}{% endif %} · {% endif %}{{ e.created_at|kst }}</p>
+{% endmacro %}
+{% for day, evs in days.items() %}
+<h2>{{ day }}</h2>
+{% for e in evs %}
+<div class="card">
+{{ body(e) }}
+  {% if e.n > 1 %}<details class="grp"><summary><span class="badge">×{{ e.n }}</span> <span class="muted">같은 기록 {{ e.n }}번 — 펼치기</span></summary>
+    <div class="sub">{% for x in e["items"][1:] %}<p class="muted">{{ x.created_at|kst }}</p>{% endfor %}</div></details>{% endif %}
+</div>
+{% endfor %}
+{% else %}<div class="empty-state" role="status">{{ icon('scroll-text') }}<p>{% if filtered %}조건에 맞는 기록이 없습니다{% else %}기록이 없습니다{% endif %}</p>{% if filtered %}<a href="/events" aria-label="필터 지우기">{{ icon('x') }} 필터 지우기</a>{% endif %}</div>{% endfor %}
+{{ pager(pg) }}
+{% endblock %}

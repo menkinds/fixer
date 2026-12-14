@@ -1,0 +1,91 @@
+{% extends "base.html" %}
+{% from "_pager.html" import pager with context %}
+{% block title %}질문함{% endblock %}
+{% macro qempty(reason) %}<div class="empty-state" role="status">{{ icon('archive') }}<p>{{ reason }}</p>{% if not archive_view and to not in ('hermes', 'muse') %}<a href="/questions?to={{ to }}&view=archive">{{ icon('archive') }} 보관함 보기 ({{ archive_count }})</a>{% elif archive_view and to not in ('hermes', 'muse') %}<a href="/questions?to={{ to }}">{{ icon('circle-help') }} 열린 질문 보기</a>{% endif %}</div>{% endmacro %}
+{% block livemode %}bar{% endblock %}
+{% block main %}
+<h1>{{ icon('circle-help') }} 질문함</h1>
+<nav class="qtabs" aria-label="질문 종류">
+  {% set ticons = {'hermes': 'bot-message-square', 'muse': 'layers', 'lucy': 'bot', 'owner': 'user-round-check'} %}
+  {% for t in tabs %}<a href="{{ t.href }}" class="{{ 'on' if to == t.key }}" data-tip="{{ t.label }}" aria-label="{{ t.label }}"{% if to == t.key %} aria-current="page"{% endif %}>{{ icon(ticons[t.key]) }} <span class="qn">{{ t.count }}</span></a>{% endfor %}
+</nav>
+{% if error %}<p class="err">{{ icon('triangle-alert') }} {{ error }}</p>{% endif %}
+{% if to not in ('hermes', 'muse') %}<p class="qview">{% if archive_view %}<a href="/questions?to={{ to }}">{{ icon('circle-help') }} 열린 질문 보기</a>{% else %}<a href="/questions?to={{ to }}&view=archive">{{ icon('archive') }} 보관함 보기 ({{ archive_count }}) · 답변 완료·거둔 질문</a>{% endif %}</p>{% endif %}
+{% if to == 'hermes' %}
+<p class="muted">에르메스(또는 무료 LLM)가 루시에게 넘기기 전에 직접 답하고 닫은 질문입니다. 최근 답변 순입니다.</p>
+{% for q in rows %}
+<div class="card">
+  <p>{{ q.text }}</p>
+  {% if q.body %}<p style="white-space:pre-wrap">{{ q.body }}</p>{% endif %}
+  <p class="muted"><span class="badge">{{ icon('bot') }} {{ q.agent }}</span>
+  {% if q.task_id and q.task_title %}<a href="/{{ q.lane }}/tasks/{{ q.task_id }}">{{ q.task_title }}</a>{% endif %}
+  · {{ q.created_at|kst }}</p>
+  <p><span class="badge">{{ icon('bot-message-square') }} 답변 완료</span>{% if q.answered_at %} <span class="muted">{{ q.answered_at|kst }}</span>{% endif %}</p>
+  {% if q.answer %}<p class="answer">{{ icon('message-square') }} {{ q.answer }}</p>{% endif %}
+</div>
+{% else %}{{ qempty('답한 질문 없음') }}{% endfor %}
+{% elif to in ('lucy', 'muse') %}
+{% if levels %}<nav class="qlevels" aria-label="처리 단계">{% for l in levels %}<a href="{{ l.href }}" class="badge{{ ' on' if l.active }}"{% if l.active %} aria-current="true"{% endif %}>{{ icon('bot') if l.key == 'lucy' else icon('bot-message-square') if l.key == 'hermes' else icon('layers') if l.key == 'muse' else icon('list-checks') }} {{ l.name }} {{ l.count }}</a> {% endfor %}</nav>{% endif %}
+{% if to == 'muse' and m %}<p data-muse-badge="{{ m.state.level if m.state else 'error' }}">{% if m.state %}{{ icon(m.state.icon) }} <strong>{{ m.state.label }}</strong>{% if m.state.reason %} · {{ m.state.reason }}{% endif %}{% else %}<span class="muted">미우 상태를 읽지 못했습니다.</span>{% endif %} <a href="/hermes">{{ icon('bot') }} 에르메스·미우 상태</a></p>{% endif %}
+{% if to == 'muse' %}<p class="muted">미우(뮤즈)가 답할 차례인 열린 질문입니다. 답은 미우가 MCP로 합니다. 미우가 쉬는 동안에는 '내가 대신 답하기'로 직접 답할 수 있습니다.</p>{% elif not archive_view %}<p class="muted">모든 에이전트가 루시에게 남긴 열린 질문입니다. 답변은 Lucy가 MCP로 합니다. Lucy가 쉬는 동안에는 '내가 대신 답하기'로 직접 답하거나 닫을 수 있습니다. 용진이 정해야 하는 것만 Lucy가 용진에게 넘깁니다.</p>{% endif %}
+{% for q in rows %}
+<div class="card">
+  <p>{{ q.text }}</p>
+  {% if q.body %}<p style="white-space:pre-wrap">{{ q.body }}</p>{% endif %}
+  <p class="muted"><span class="badge">{{ icon('bot') }} {{ q.agent }}</span>
+  {% if not archive_view and q.route_to in ('hermes', 'muse') %}<span class="badge">{{ icon('bot-message-square' if q.route_to == 'hermes' else 'layers') }} {{ '에르메스 단계' if q.route_to == 'hermes' else '뮤즈 단계' }}</span>{% endif %}
+  {% if q.task_id and q.task_title %}<a href="/{{ q.lane }}/tasks/{{ q.task_id }}">{{ q.task_title }}</a>{% endif %}
+  {% if q.pr_url %} · {% if q.pr_url.startswith("https://") %}<a href="{{ q.pr_url }}" rel="noopener">{{ q.pr_url }}</a>{% else %}{{ q.pr_url }}{% endif %}{% endif %}
+  · {{ q.created_at|kst }}</p>
+  {% if archive_view %}
+  <p><span class="badge">{{ '에스컬레이션' if q.status == 'escalated' else '답변 완료' }}</span>{% if q.answered_at %} <span class="muted">{{ q.answered_at|kst }}</span>{% endif %}</p>
+  {% if q.answer %}<p class="answer">{{ icon('message-square') }} {{ q.answer }}</p>{% endif %}
+  {% else %}
+  <details><summary>{{ icon('user-round-check') }} 내가 대신 답하기</summary>
+  <form method="post" action="/questions/lucy/{{ q.id }}/answer">
+    <textarea name="answer" maxlength="5000" placeholder="답변 (비우면 답 없이 닫기)" aria-label="답변"></textarea>
+    <button type="submit" name="action" value="close">{{ icon('send') }} 답하고 닫기</button>
+    {% if q.job_id and q.task_id %}<button type="submit" name="action" value="follow_up">{{ icon('play') }} 답 보내고 작업 이어가기</button>{% endif %}
+  </form>
+  </details>
+  {% endif %}
+</div>
+{% else %}{{ qempty('보관된 질문 없음' if archive_view else '미우에게 열린 질문 없음' if to == 'muse' else '열린 질문 없음') }}{% endfor %}
+{% else %}
+{% if not archive_view %}<p class="muted">용용이 답할 질문입니다. Lucy가 혼자 정할 수 없어 남겼습니다(머지 OK, 권한·데이터 삭제, NAS 수동 작업 등). 답을 적으면 보관함으로 가고 Lucy에게 전달됩니다.</p>{% endif %}
+{% for q in rows %}
+{% if q.kind == 'task' %}
+<div class="card" data-owner-task="{{ q.id }}">
+  <p><strong>{{ q.title }}</strong> <span class="badge" title="작업" aria-label="작업">{{ icon('list-checks') }} 작업</span></p>
+  {% if q.body %}<p style="white-space:pre-wrap">{{ q.body }}</p>{% endif %}
+  <p class="muted"><a href="/{{ q.lane }}/tasks/{{ q.id }}">{{ icon('list-checks') }} {{ q.task_title }}</a> · <span class="badge">{{ icon(LANE_ICON[q.lane]) }} {{ LANE_LABEL[q.lane] }}</span> · {% if q.repo %}{{ q.repo }} · {% endif %}{{ q.created_at|kst }}</p>
+  <form method="post" action="/questions/owner-task/{{ q.id }}/answer">
+    <textarea name="answer" maxlength="5000" placeholder="메모 (비워도 완료 가능)" aria-label="메모"></textarea>
+    <button type="submit">{{ icon('check') }} 완료</button>
+  </form>
+</div>
+{% else %}
+<div class="card">
+  <p><strong>{{ q.title }}</strong></p>
+  {% if q.body %}<p style="white-space:pre-wrap">{{ q.body }}</p>{% endif %}
+  <p class="muted">{% if q.task_id %}{% if q.lane %}<a href="/{{ q.lane }}/tasks/{{ q.task_id }}">{{ q.task_title }}</a>{% else %}{{ q.task_id }}{% endif %} · {% endif %}{% if q.repo %}{{ q.repo }} · {% endif %}{% if q.pr %}{% if q.pr.startswith("https://") %}<a href="{{ q.pr }}" rel="noopener">{{ q.pr }}</a>{% else %}{{ q.pr }}{% endif %} · {% endif %}{{ q.created_at|kst }}</p>
+  {% if archive_view %}
+  {% if q.status == 'withdrawn' %}
+  <p><span class="badge">{{ icon('undo-2') }} 루시가 거둠</span>{% if q.withdrawn_at %} <span class="muted">{{ q.withdrawn_at|kst }}</span>{% endif %}</p>
+  {% if q.withdrawn_note %}<p class="answer">{{ icon('message-square') }} {{ q.withdrawn_note }}</p>{% endif %}
+  {% else %}
+  <p><span class="badge">답변 완료</span>{% if q.answered_at %} <span class="muted">{{ q.answered_at|kst }}</span>{% endif %}</p>
+  {% if q.answer %}<p class="answer">{{ icon('message-square') }} {{ q.answer }}</p>{% endif %}
+  {% endif %}
+  {% else %}
+  <form method="post" action="/questions/owner/{{ q.id }}/answer">
+    <textarea name="answer" required maxlength="5000" placeholder="답변" aria-label="답변"></textarea>
+    <button type="submit">{{ icon('send') }} 답변 보내기</button>
+  </form>
+  {% endif %}
+</div>
+{% endif %}
+{% else %}{{ qempty('보관된 질문 없음' if archive_view else '미우에게 열린 질문 없음' if to == 'muse' else '열린 질문 없음') }}{% endfor %}
+{% endif %}
+{{ pager(pg) }}
+{% endblock %}

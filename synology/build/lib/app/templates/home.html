@@ -1,0 +1,236 @@
+{% extends "base.html" %}
+{% block header %}{% endblock %}
+{% block mainclass %}wide{% endblock %}
+{% block bodyclass %}noscroll{% endblock %}
+{% block livemode %}home{% endblock %}
+{% block main %}
+{% macro gic(ident, name, ic) %}{% set pic = avatar_url(ident) %}<span class="gic{{ ' disp' if ident == 'tachikoma' }}{{ ' av' if pic }}">{{ icon(ic) }}{% if pic %}<img src="{{ pic }}" alt="{{ name }}" loading="lazy" onerror="this.remove()">{% endif %}</span>{% endmacro %}
+<div class="fx home">
+<div class="flowcol">
+<div class="flowwrap" id="flow">{{ flow_svg }}</div>
+<div class="flegend fresh" id="fresh-legend" aria-label="활성도">
+<span>{{ icon('activity') }}</span><span>방금</span><span class="fbar" role="img" aria-label="밝을수록 최근에 접속"></span><span>14일+</span><span class="chip">점선 링 <small>기록 없음</small></span>
+</div>
+<p class="muted" id="flow-note"></p>
+</div>
+</div>
+<div id="flow-tip" role="tooltip" hidden></div>
+<div id="agent-modal" class="modal-backdrop" hidden>
+<div class="modal-dialog" id="agent-dialog" role="dialog" aria-modal="true" aria-label="에이전트" tabindex="-1">
+<button type="button" class="apclose" id="agent-close" aria-label="닫기" title="닫기">{{ icon('x') }}</button>
+{% if st.agents_error %}<p class="muted agents-error" role="status">{{ icon('triangle-alert') }} {{ st.agents_error }}</p>{% endif %}
+<div class="gcards" id="agent-cards">
+{% for a in st.agents %}
+  <article class="gcard{{ ' on' if a.active }}" data-agent="{{ a.key }}" data-ident="{{ idents[a.key] }}" hidden>
+    <div class="gh">
+      {{ gic(a.key, a.name, 'signpost' if a.key == 'tachikoma' else 'bot') }}
+      <h3>{{ a.name }}</h3>
+      <span class="pill lane">{{ lane_of[a.key] }}</span>
+      <span class="pill fresh fbadge" data-f="badge" style="--fresh:{{ a.freshness }}">{{ a.contact_badge }}</span>
+      <span class="pill{{ ' on' if a.active }}" data-f="active">{{ '활성' if a.active else '대기' }}</span>
+    </div>
+    <p class="role"{% if not roles[a.key] %} hidden{% endif %}>{{ roles[a.key] }}</p>
+    <p class="prof" id="prof-{{ a.key }}" data-f="prof">{{ a.profile_summary }}</p>
+    <button type="button" class="more" aria-expanded="false" aria-controls="prof-{{ a.key }}" hidden><span>더 보기</span>{{ icon('chevron-down') }}</button>
+    <dl>
+      <div><dt>마지막 접속</dt><dd data-f="contact"{% if not a.last_contact %} class="empty"{% endif %}>{{ (a.last_contact_text.replace('마지막 접속 ', '') if a.last_contact else '—') }}</dd></div>
+      <div><dt>FIXER 최근 호출</dt><dd data-f="seen"{% if not a.last_seen_text %} class="empty"{% endif %}>{{ a.last_seen_text or '—' }}</dd></div>
+      <div><dt>남은 사용량</dt><dd data-f="usage"{% if a.usage.text == '기록 없음' %} class="empty"{% endif %}>{{ '—' if a.usage.text == '기록 없음' else a.usage.text }}</dd></div>
+    </dl>
+    <p class="hint" data-f="hint"{% if a.last_contact and a.last_seen_text and a.usage.text != '기록 없음' %} hidden{% endif %}>— 는 아직 받은 기록이 없는 항목이에요.</p>
+  </article>
+{% endfor %}
+{% for ident, label, role, grp in stubs %}
+  <article class="gcard stub" data-ident="{{ ident }}" hidden>
+    <div class="gh">{{ gic(ident, label, 'bot') }}<h4>{{ label }}</h4><span class="pill lane">{{ '회사' if grp == 'company' else '개인' }}</span><span class="pill fresh fbadge" style="--fresh:{{ fresh_none }}">기록 없음</span></div>
+    <p class="role">{{ role }}</p>
+    <dl>
+      <div><dt>마지막 접속</dt><dd class="empty">—</dd></div>
+      <div><dt>FIXER 최근 호출</dt><dd class="empty">—</dd></div>
+      <div><dt>남은 사용량</dt><dd class="empty">—</dd></div>
+    </dl>
+    <p class="hint">— 는 아직 받은 기록이 없는 항목이에요.</p>
+  </article>
+{% endfor %}
+<article class="gcard skel" id="agent-skel" aria-busy="true" aria-label="불러오는 중" hidden><span class="sk h"></span><span class="sk"></span><span class="sk s"></span><span class="sk"></span><span class="sk s"></span></article>
+</div>
+</div>
+</div>
+<script>
+(function () {
+  var cards = document.getElementById("agent-cards");
+  var modal = document.getElementById("agent-modal");
+  var dialog = document.getElementById("agent-dialog");
+  var shown = "", opener = null, loaded = false;
+  var skel = document.getElementById("agent-skel");
+  function fitMore(c) {  // "더 보기" only when the profile is cut at 4 lines
+    var p = c.querySelector(".prof"), b = c.querySelector(".more");
+    if (!p || !b) return;
+    b.hidden = !(p.classList.contains("open") || p.scrollHeight > p.clientHeight + 1);
+  }
+  cards.addEventListener("click", function (e) {
+    var b = e.target.closest(".more"); if (!b) return;
+    var p = b.closest(".gcard").querySelector(".prof"), o = p.classList.toggle("open");
+    b.setAttribute("aria-expanded", String(o)); b.firstChild.textContent = o ? "접기" : "더 보기";
+  });
+  function show(id, node) {
+    var name = "";
+    cards.querySelectorAll(".gcard").forEach(function (c) {
+      var m = !!id && c.dataset.ident === id && c !== skel; c.hidden = !m || !loaded;
+      if (m) { var h = c.querySelector("h3,h4"); name = h ? h.textContent.trim() : id; }
+    });
+    if (!name) { hide(); return; }
+    shown = id; opener = node || opener;
+    dialog.setAttribute("aria-label", name + " 에이전트 카드");
+    modal.hidden = false;
+    document.body.style.overflow = "hidden";
+    document.querySelectorAll(".flowsvg .node.clickable").forEach(function (n) { n.setAttribute("aria-expanded", String(n.dataset.agent === shown)); n.classList.toggle("sel", n.dataset.agent === shown); });
+    dialog.scrollTop = 0;
+    skel.hidden = loaded;  // data not loaded yet: skeleton, then the card
+    cards.querySelectorAll(".gcard:not([hidden])").forEach(fitMore);
+    document.getElementById("agent-close").focus();
+  }
+  function hide() {
+    shown = ""; modal.hidden = true;
+    document.body.style.overflow = "";
+    cards.querySelectorAll(".gcard").forEach(function (c) { c.hidden = true; });
+    document.querySelectorAll(".flowsvg .node.clickable").forEach(function (n) { n.setAttribute("aria-expanded", "false"); n.classList.remove("sel"); });
+    if (opener && document.contains(opener)) opener.focus();
+    opener = null;
+  }
+  document.getElementById("agent-close").addEventListener("click", hide);
+  modal.addEventListener("click", function (e) { if (e.target === modal) hide(); });
+  document.addEventListener("keydown", function (e) {
+    if (modal.hidden) return;
+    if (e.key === "Escape") { e.preventDefault(); hide(); }
+    else if (e.key === "Tab") { e.preventDefault(); document.getElementById("agent-close").focus(); }
+  });
+  document.querySelectorAll(".flowsvg .node.clickable").forEach(function (n) {
+    function go() { show(n.dataset.agent, n); }
+    n.addEventListener("click", go);
+    n.addEventListener("keydown", function (e) { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(); } });
+  });
+  // tooltips: move each <title> into data-tip and show it on hover and keyboard focus
+  var tip = document.getElementById("flow-tip");
+  function showTip(el) {
+    var t = el.dataset.tip; if (!t) return;
+    tip.textContent = t; tip.hidden = false;
+    var r = el.getBoundingClientRect(), w = tip.offsetWidth, h = tip.offsetHeight;
+    var x = Math.max(6, Math.min(window.innerWidth - w - 6, r.left + r.width / 2 - w / 2));
+    var y = r.top - h - 8; if (y < 6) y = r.bottom + 8;
+    tip.style.left = x + "px"; tip.style.top = y + "px";
+  }
+  function hideTip() { tip.hidden = true; }
+  // A touch screen has no hover: a tap opens the node target and no tooltip stays on the screen.
+  // The <title> and aria-label stay in the SVG for screen readers.
+  var hoverOk = window.matchMedia && matchMedia("(hover: hover)").matches;
+  document.querySelectorAll(".flowsvg .node, .flowsvg .oneway").forEach(function (n) {
+    var t = n.querySelector("title");
+    if (t && hoverOk) { n.dataset.tip = t.textContent; t.remove(); }
+    if (!hoverOk) return;
+    var target = n.closest("a") || n;
+    target.addEventListener("mouseenter", function () { showTip(n); });
+    target.addEventListener("mouseleave", hideTip);
+    target.addEventListener("focusin", function () { showTip(n); });
+    target.addEventListener("focusout", hideTip);
+  });
+  function set(el, sel, text) { var n = el.querySelector(sel); if (n) n.textContent = text; }
+  var reduce = window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
+  function countUp(t, v) {  // short count-up from the old number to the new one
+    var m = /^(\d+)(.*)$/.exec(v), o = parseInt(t.textContent, 10);
+    if (reduce || !m || isNaN(o)) { t.textContent = v; return; }
+    var to = +m[1], suf = m[2], t0 = null;
+    function step(ts) {
+      if (t0 === null) t0 = ts;
+      var k = Math.min(1, (ts - t0) / 500);
+      t.textContent = Math.round(o + (to - o) * k) + suf;
+      if (k < 1 && !document.hidden) requestAnimationFrame(step); else t.textContent = v;
+    }
+    requestAnimationFrame(step);
+  }
+  document.addEventListener("visibilitychange", function () {
+    document.querySelectorAll(".flowsvg").forEach(function (v) { v.classList.toggle("paused", document.hidden); });
+    if (!document.hidden) poll();
+  });
+  function apply(d) {
+    var known = {};
+    cards.querySelectorAll(".gcard:not(.stub):not(.skel)").forEach(function (c) { known[c.dataset.agent] = c; });
+    var keys = d.agents.map(function (a) { return a.key; });
+    if (keys.length !== Object.keys(known).length || keys.some(function (k) { return !known[k]; })) { location.reload(); return; }
+    d.agents.forEach(function (a) {
+      var c = known[a.key];
+      c.classList.toggle("on", a.active);
+      var p = c.querySelector('[data-f="active"]'); p.textContent = a.active ? "활성" : "대기"; p.classList.toggle("on", a.active);
+      set(c, '[data-f="prof"]', a.profile_summary);
+      var bd = c.querySelector('[data-f="badge"]'); if (bd) { bd.textContent = a.contact_badge; bd.style.setProperty("--fresh", a.freshness); }
+      var dash = function (sel, v) { var n = c.querySelector(sel); if (n) { n.textContent = v || "—"; n.classList.toggle("empty", !v); } };
+      dash('[data-f="contact"]', a.last_contact ? a.last_contact_text.replace("마지막 접속 ", "") : "");
+      document.querySelectorAll('.flowsvg .node[data-node="' + c.dataset.ident + '"]').forEach(function (nd) {
+        nd.style.setProperty("--fresh", a.freshness); nd.classList.toggle("nofresh", !!a.contact_none);
+        var parts = (nd.dataset.tip || "").split("\n"); if (nd.dataset.tip) nd.dataset.tip = parts.slice(0, 2).join("\n") + "\n" + a.last_contact_text;
+      });
+      dash('[data-f="seen"]', a.last_seen_text);
+      dash('[data-f="usage"]', a.usage.text === "기록 없음" ? "" : a.usage.text);
+      var ht = c.querySelector('[data-f="hint"]'); if (ht) ht.hidden = !!(a.last_contact && a.last_seen_text && a.usage.text !== "기록 없음");
+    });
+    var act = {}, hot = {}, ends = d.edge_to || {};
+    (d.active_edges || []).forEach(function (e) { act[e] = 1; });
+    document.querySelectorAll(".flowsvg [data-edge]").forEach(function (g) { g.classList.toggle("active", !!act[g.dataset.edge]); });
+    var wait = {}, err = {};
+    (d.wait_nodes || []).forEach(function (k) { wait[k] = 1; }); (d.error_nodes || []).forEach(function (k) { err[k] = 1; });
+    var tachiOn = !!(act["edge-tachi-personal"] || act["edge-tachi-company"]);
+    document.querySelectorAll(".flowsvg .spin").forEach(function (sp) { sp.classList.toggle("on", tachiOn); });
+    document.querySelectorAll(".flowsvg .dbar").forEach(function (db) { db.classList.toggle("on", !!act["edge-pr-deploy"]); });
+    // apps stage: same list as the page? Then only the bright/dim state changes. A new list needs a reload.
+    var stale = false;
+    document.querySelectorAll(".flowsvg").forEach(function (v) {
+      var have = Array.prototype.map.call(v.querySelectorAll(".node.app:not(.more)"), function (n) { return n.dataset.repo; });
+      var want = (d.apps || []).slice(0, have.length).map(function (x) { return x.repo; });
+      if (have.join() !== want.join()) stale = true;
+    });
+    if (stale) { location.reload(); return; }
+    var live = {}; (d.apps || []).forEach(function (x) { live[x.repo] = x.active; });
+    document.querySelectorAll(".flowsvg .node.app:not(.more)").forEach(function (n) {
+      var on = !!live[n.dataset.repo]; n.classList.toggle("live", on); n.style.setProperty("--app-active", on ? 1 : 0);
+    });
+    Object.keys(act).forEach(function (e) { if (ends[e]) hot[ends[e]] = 1; });
+    document.querySelectorAll(".flowsvg .node").forEach(function (n) {
+      var k = n.dataset.node; n.classList.toggle("hot", !!hot[k]); n.classList.toggle("wait", !!wait[k]); n.classList.toggle("err", !!err[k]);
+    });
+    var glow = {}; d.glow.forEach(function (k) { glow[k] = 1; });
+    document.querySelectorAll(".flowsvg .node").forEach(function (n) { n.classList.toggle("on", !!glow[n.dataset.node]); });
+    var subs = {
+      "lara-run": d.running.filter(function (t) { return t.agent === "lara"; }).length || "",
+      "inbox-q": d.open_questions || "", "confirm-n": d.escalated || "", "hermes-q": d.hermes_questions || ""
+    };
+    d.agents.forEach(function (a) {
+      if (a.key === "lara") subs["lara-use"] = a.usage.percent == null ? "" : Math.round(a.usage.percent) + "%";
+      if (a.key === "lucy") subs["lucy-use"] = a.usage.percent == null ? "" : Math.round(a.usage.percent) + "%";
+    });
+    document.querySelectorAll(".flowsvg .sub").forEach(function (s) {
+      var v = String(subs[s.dataset.sub] || ""), t = s.querySelector("text");
+      s.classList.toggle("off", !v);
+      if (t.textContent !== v) countUp(t, v);
+    });
+    document.getElementById("flow-note").textContent = "열린 질문 " + d.open_questions + " · 에르메스 " + d.hermes_questions + " · 용용이 답할 질문 " + d.escalated +
+      (d.scheduler_tick_text ? " · 스케줄러 " + d.scheduler_tick_text : "");
+  }
+  function poll() {
+    if (document.hidden) return;
+    var live = window.fixerLive;
+    fetch("/flow.json", {cache: "no-store", redirect: "manual", credentials: "same-origin"})
+      .then(function (r) { if (!live.good(r)) throw new Error("bad"); return r.json(); })
+      .then(function (d) {
+        live.report(true);
+        apply(d);
+        if (!loaded) { loaded = true; if (shown) show(shown, opener); }
+      }).catch(function () {
+        live.report(false);  // keep the old data; the banner tells the owner
+        if (!loaded) { loaded = true; if (shown) show(shown, opener); }
+      });
+  }
+  setInterval(poll, 15000);
+  poll();
+})();
+</script>
+{% endblock %}
