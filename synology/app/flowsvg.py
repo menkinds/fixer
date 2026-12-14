@@ -36,6 +36,7 @@ FIXED_COMPANY = (
 )
 PINNED = {"lara": "personal", "motoko": "company"}  # lane agents: a GBrain group never moves them
 LEADERSHIP = {"lucy", "tachikoma"}  # shown in their own tiers, never as worker nodes
+LEADERSHIP_NODES = {"muse", "hermes"}  # fixed leadership nodes (미우, 에르메스): a GBrain token with their name is the same agent
 
 # Count badges: sub id -> (node, corner). Same ids as before, so the poll script keeps working.
 SUBS = {"lara-run": ("lara", "tr"), "lara-use": ("lara", "br"), "lucy-use": ("lucy", "br"),
@@ -60,7 +61,7 @@ def agent_groups(state: dict) -> tuple[list[tuple], list[tuple]]:
         ident = _ident(a["name"])
         if a.get("group") and ident not in groups:
             groups[ident] = a["group"]
-    personal, company, seen = [], [], set(LEADERSHIP)
+    personal, company, seen = [], [], set(LEADERSHIP) | LEADERSHIP_NODES
     for home, items in (("personal", FIXED_PERSONAL), ("company", FIXED_COMPANY)):
         for ident, label, role in items:
             seen.add(ident)
