@@ -354,13 +354,10 @@ def test_hermes_escalates_to_muse_first():
     prompt = m.group(1)
     assert "escalate_to_muse" in prompt
     assert "answer_question" in prompt
-    # escalate_to_lucy must not be the default escalation
-    assert "아니면 escalate_to_lucy" not in prompt
-    lucy_lines = [ln for ln in prompt.splitlines() if "escalate_to_lucy" in ln]
-    assert lucy_lines and all("머지" in ln and "배포" in ln and "위험" in ln for ln in lucy_lines)
-    # SOUL.md: the Lucy section lists only the high-risk items, and the old default rule is gone
-    assert "escalate_to_lucy를 부르고 note에 이유를 한 줄 적는다.\n- 머지" not in soul
-    lucy = soul.split("### 반드시 루시에게 올리는 것")[1].split("## 하면 안 되는 것")[0]
+    # Hermes never picks escalate_to_lucy: every unanswerable question goes to Muse, also Lucy/owner-token jobs
+    assert "escalate_to_lucy는 부르지 마세요" in prompt and "뮤즈가 정합니다" in prompt
+    assert "### 반드시 루시에게 올리는 것" not in soul
+    assert "뮤즈를 거치지 않고" not in soul
+    assert "루시가 해야 하는지는 뮤즈가 정한다" in soul
     for word in ("머지", "계정", "권한", "배포", "위험"):
-        assert word in lucy, word
-    assert "판단이 어렵" not in lucy
+        assert word in soul, word

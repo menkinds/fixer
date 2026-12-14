@@ -270,3 +270,47 @@ def test_miu_inbox_tab_lists_only_muse_level(client, wh, hermes_wh, monkeypatch)
     assert "미우가 볼 질문" in html
     lucy = client.get("/questions?to=lucy").text
     assert "미우가 볼 질문" not in lucy and lucy.count('<div class="card">') == 0  # q2 is at the Hermes level, not Lucy
+
+
+def test_hermes_escalate_to_lucy_goes_to_muse_when_set_up(client, wh, hermes_wh, monkeypatch):
+    webhook_on(monkeypatch, wh)
+    route_on(monkeypatch, hermes_wh)
+    muse_on(monkeypatch)
+    _, q = ask(client, LARA)
+    code, out = mcp(client, HERMES, "escalate_to_lucy", id=q["id"], note="머지 관련")
+    assert code == 200 and out["route_to"] == "muse" and "Muse" in out["message"]
+    row = db.get_question(q["id"])
+    assert row["muse_sent_at"] and row["route_to"] == "muse"
+    assert wh.calls == []  # the Lucy webhook did not fire
+    assert "머지 관련" in out["body"]
+
+
+def test_hermes_escalate_to_lucy_goes_to_lucy_without_muse(client, wh, hermes_wh, monkeypatch):
+    webhook_on(monkeypatch, wh)
+    route_on(monkeypatch, hermes_wh)
+    monkeypatch.delenv("FIXER_PENDING_KEYS", raising=False)
+    monkeypatch.delenv("FIXER_PENDING_PUBLIC_AGENTS", raising=False)
+    _, q = ask(client, LARA)
+    code, out = mcp(client, HERMES, "escalate_to_lucy", id=q["id"], note="x")
+    assert code == 200 and out["route_to"] == "lucy"
+    assert db.get_question(q["id"])["muse_sent_at"] is None
+    assert len(lucy_events(wh, q["id"])) == 1
+
+
+def test_muse_escalate_to_lucy_still_goes_to_lucy(client, wh, hermes_wh, monkeypatch, MUSE):
+    webhook_on(monkeypatch, wh)
+    route_on(monkeypatch, hermes_wh)
+    muse_on(monkeypatch)
+    _, q = ask(client, LARA)
+    mcp(client, HERMES, "escalate_to_muse", id=q["id"], note="x")
+    code, out = mcp(client, MUSE, "escalate_to_lucy", id=q["id"], note="y")
+    assert code == 200 and out["route_to"] == "lucy" and len(lucy_events(wh, q["id"])) == 1
+
+
+def test_hermes_escalate_to_lucy_empty_note_rejected_with_muse(client, wh, hermes_wh, monkeypatch):
+    route_on(monkeypatch, hermes_wh)
+    muse_on(monkeypatch)
+    _, q = ask(client, LARA)
+    for kw in ({}, {"note": "   "}):
+        assert mcp(client, HERMES, "escalate_to_lucy", id=q["id"], **kw)[0] == 400
+    assert level(q["id"]) == "hermes"
