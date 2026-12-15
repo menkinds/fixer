@@ -940,3 +940,22 @@ def test_fix_pr_merged_into_parent_branch_does_not_close_parent(client, fake, mo
     monkeypatch.setattr(github, "close_pr", lambda *a: pytest.fail("must not close"))
     automerge.advance(parent["id"])
     assert len(fix_wakes(fake, parent)) == 1
+
+
+def test_no_new_fix_task_while_the_pr_head_has_not_changed(client, env, fake):  # noqa: F811
+    """A done fix task whose change never reached the PR (same head commit, CI still red) must not
+    make FIXER send one more fix task every tick: one per head commit."""
+    blocker, _ = _review_blocking(client, env, fake, hours=3)
+    automerge.advance(blocker["id"])
+    first = _fix_tasks()
+    assert len(first) == 1
+    with db.immediate() as conn:  # the fix job ended (it opened its own PR that is not merged)
+        conn.execute("UPDATE tasks SET status='done' WHERE id=?", (first[0]["id"],))
+    automerge.advance(blocker["id"])
+    automerge.advance(blocker["id"])
+    assert len(_fix_tasks()) == 1
+    old = fake.pr["head_sha"]  # a new commit lands on the PR branch and its CI is red again
+    fake.pr["head_sha"] = "f" * 40
+    fake.runs[fake.pr["head_sha"]] = fake.runs[old]
+    automerge.advance(blocker["id"])
+    assert len(_fix_tasks()) == 2
