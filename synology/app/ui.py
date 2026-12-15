@@ -509,7 +509,7 @@ def _agents_view(request: Request, **extra) -> HTMLResponse:
     from . import auth, oauth
 
     pg = paging.build(request, "page", request.query_params.get("page"), oauth.count_connections())
-    legacy = [name for env, name in auth.AGENT_NAME.items() if os.environ.get(env)]
+    legacy = [name for env, name in auth.AGENT_NAME.items() if auth.token_value(env)]
     return _page(request, "agents.html", lane=None, active="agents", rows=oauth.list_connections(pg["offset"], pg["limit"]),
                  pg=pg, avatar_rows=avatar_rows(), legacy=legacy, roles=agents_mod.AGENTS, key_days=oauth.KEY_DAYS, mcp_url=oauth.base_url(request) + "/mcp",
                  **extra)
