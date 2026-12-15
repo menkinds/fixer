@@ -10,3 +10,5 @@
 - 새 .env 키 없음.
 - 테스트: 전체 pytest 739개 통과(백그라운드, 37분). tests/test_automerge.py에 8개 추가(병합 → 이벤트 1번·중복 없음, 직접 push, CI 대기 후 재시도, 안내문, 부모 병합/닫힘, 수정 PR 미병합, fix_pr 없음).
 - 미확인: 실제 GitHub·루시 웹훅 연동, NAS 배포.
+
+- 2026-12-12 (수정 PR 병합 뒤 부모 PR 다시 검토): `automerge._review_after_fix`가 CI 수정 작업의 PR이 부모 PR 브랜치에 병합(또는 직접 push)되면, 부모 CI가 끝나 초록일 때 루시에게 `needs_review` 이벤트를 1번 보냄(CI 진행 중이면 다음 틱에 재시도, 병합은 FIXER가 안 함). `waiting_repo` 안내에 `PR #N: CI 통과, 머지 대기` 등 부모 PR 상태 추가. 새 테스트 8개 포함 전체 pytest 739개 통과. 실제 GitHub·루시 연동은 미확인. (logs/sessions/2026-12-12-parent-pr-review-after-fix.md)
