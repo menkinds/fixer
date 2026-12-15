@@ -1,9 +1,9 @@
-# menkinds/debug layout checker: how to run FIXER with fake data. See debug's docs/APP_GUIDE.md.
+# menkinds/eyes layout checker: how to run FIXER with fake data. See eyes's docs/APP_GUIDE.md.
 run:
   cwd: synology
   install:
     - pip install .
-  seed: python -m app.debug_fixture
+  seed: python -m app.eyes_fixture
   cmd: python -m app serve
   ready: /health
   env:

@@ -1,0 +1,25 @@
+# Copy to <app repo>/.github/workflows/eyes-hook.yml.
+# After a push to main, asks eyes to rebuild this app's map. Does nothing until the repo has the
+# EYES_HOOK_URL and EYES_HOOK_SECRET secrets (the nightly run still covers the app).
+name: eyes-hook
+on:
+  push:
+    branches: [main]
+jobs:
+  hook:
+    runs-on: ubuntu-latest
+    env:
+      EYES_HOOK_URL: ${{ secrets.EYES_HOOK_URL }}
+      EYES_HOOK_SECRET: ${{ secrets.EYES_HOOK_SECRET }}
+    steps:
+      - uses: actions/checkout@v4
+        if: ${{ env.EYES_HOOK_URL != '' }}
+        with:
+          fetch-depth: 2
+      - name: notify eyes
+        if: ${{ env.EYES_HOOK_URL != '' }}
+        run: |
+          changed=$(git diff --name-only HEAD~1 HEAD | jq -R . | jq -sc .)
+          curl -fsS -X POST "$EYES_HOOK_URL/hook" \
+            -H "X-Eyes-Secret: $EYES_HOOK_SECRET" -H 'Content-Type: application/json' \
+            -d "{\"repo\":\"${GITHUB_REPOSITORY#*/}\",\"changed\":$changed}"

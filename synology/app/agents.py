@@ -19,8 +19,8 @@ HERMES_TOOLS = (*READ_TOOLS, "claim_event", "append_note", "report_event",
                 "create_task", "answer_question", "escalate_to_muse", "escalate_to_lucy")
 # Muse gets escalate_to_lucy too (she is the level above Hermes) but not escalate_to_muse.
 MUSE_TOOLS = (*(t for t in HERMES_TOOLS if t != "escalate_to_muse"), "close_task", "ask_lucy", "update_task")
-# debug (menkinds/debug) files layout issues found in fixture-mode screenshots.
-DEBUG_TOOLS = (*READ_TOOLS, "create_task", "append_note")
+# eyes (menkinds/eyes) files layout issues found in fixture-mode screenshots.
+EYES_TOOLS = (*READ_TOOLS, "create_task", "append_note")
 
 
 @dataclass(frozen=True)
@@ -39,7 +39,7 @@ AGENTS: tuple[Agent, ...] = (
     Agent("motoko", "FIXER_MOTOKO_TOKEN", ("company",)),
     Agent("hermes", "FIXER_HERMES_TOKEN", ("personal",), HERMES_TOOLS, mcp_only=True, audit_create=True),
     Agent("muse", None, ("personal",), MUSE_TOOLS, mcp_only=True, audit_create=True),
-    Agent("debug", "FIXER_DEBUG_TOKEN", ("personal",), DEBUG_TOOLS, mcp_only=True, audit_create=True),
+    Agent("eyes", "FIXER_EYES_TOKEN", ("personal",), EYES_TOOLS, mcp_only=True, audit_create=True),
 )
 BY_NAME = {a.name: a for a in AGENTS}
 # Names an OAuth agent may not take: FIXER already shows them as something else.

@@ -1,21 +1,21 @@
-"""Fixture mode for the debug layout checker (menkinds/debug).
+"""Fixture mode for the eyes layout checker (menkinds/eyes).
 
-DEBUG_FIXTURE=1 runs the real app on a throw-away data dir with fake data and no background work.
-DEBUG_AUTH_BYPASS=1 is refused unless DEBUG_FIXTURE=1 is also set (FIXER's web UI has no login of its own,
+EYES_FIXTURE=1 runs the real app on a throw-away data dir with fake data and no background work.
+EYES_AUTH_BYPASS=1 is refused unless EYES_FIXTURE=1 is also set (FIXER's web UI has no login of its own,
 so the bypass changes nothing here; the guard keeps the rule the same in every app).
-`python -m app.debug_fixture` writes the fake data for DEBUG_FIXTURE_VARIANT (default, empty, long).
+`python -m app.eyes_fixture` writes the fake data for EYES_FIXTURE_VARIANT (default, empty, long).
 """
 
 import os
 
 
 def enabled() -> bool:
-    return os.environ.get("DEBUG_FIXTURE") == "1"
+    return os.environ.get("EYES_FIXTURE") == "1"
 
 
 def guard() -> None:
-    if os.environ.get("DEBUG_AUTH_BYPASS") == "1" and not enabled():
-        raise RuntimeError("DEBUG_AUTH_BYPASS=1 without DEBUG_FIXTURE=1 is refused")
+    if os.environ.get("EYES_AUTH_BYPASS") == "1" and not enabled():
+        raise RuntimeError("EYES_AUTH_BYPASS=1 without EYES_FIXTURE=1 is refused")
 
 
 def seed(variant: str) -> int:
@@ -51,5 +51,5 @@ def seed(variant: str) -> int:
 
 if __name__ == "__main__":
     if not enabled():
-        raise SystemExit("set DEBUG_FIXTURE=1 (this writes fake data into FIXER_DATA_DIR)")
-    print(seed(os.environ.get("DEBUG_FIXTURE_VARIANT", "default")), "tasks")
+        raise SystemExit("set EYES_FIXTURE=1 (this writes fake data into FIXER_DATA_DIR)")
+    print(seed(os.environ.get("EYES_FIXTURE_VARIANT", "default")), "tasks")
