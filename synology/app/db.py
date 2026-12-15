@@ -84,6 +84,8 @@ def init_db() -> None:
         conn.execute("CREATE INDEX IF NOT EXISTS idx_events_tags ON events (tags)")  # here: an old table has no tags column before the ALTER
         if "event_id" not in {r[1] for r in conn.execute("PRAGMA table_info(agent_usage)")}:
             conn.execute("ALTER TABLE agent_usage ADD COLUMN event_id INTEGER")  # sample parsed from a 문서함 event
+        if "reset_at" not in {r[1] for r in conn.execute("PRAGMA table_info(agent_usage)")}:
+            conn.execute("ALTER TABLE agent_usage ADD COLUMN reset_at INTEGER")  # unix time of the weekly reset she reported
         for table, cols in (("oauth_codes", ("agent", "role", "lanes")),
                             ("oauth_tokens", ("agent", "role", "lanes", "refresh_hash", "refresh_expires_at"))):
             have_cols = {r[1] for r in conn.execute(f"PRAGMA table_info({table})")}  # added with OAuth agents
@@ -1844,12 +1846,35 @@ def agents_seen() -> dict[str, str]:
         conn.close()
 
 
-def record_agent_usage(agent: str, percent_used: float, plan_note: str | None) -> dict:
+def record_agent_usage(agent: str, percent_used: float, plan_note: str | None, reset_at: int | None = None) -> dict:
     now = _now()
     with immediate() as conn:
-        conn.execute("INSERT INTO agent_usage (agent, percent_used, plan_note, recorded_at) VALUES (?, ?, ?, ?)",
-                     (agent, percent_used, plan_note, now))
-    return {"agent": agent, "percent_used": percent_used, "plan_note": plan_note, "recorded_at": now}
+        conn.execute("INSERT INTO agent_usage (agent, percent_used, plan_note, recorded_at, reset_at)"
+                     " VALUES (?, ?, ?, ?, ?)", (agent, percent_used, plan_note, now, reset_at))
+    return {"agent": agent, "percent_used": percent_used, "plan_note": plan_note, "recorded_at": now,
+            "reset_at": reset_at}
+
+
+def latest_agent_reset(agent: str) -> int | None:
+    """Unix time of the newest reset time this agent reported (report_usage or a 문서함 note), or None."""
+    conn = connect()
+    try:
+        r = conn.execute("SELECT reset_at FROM agent_usage WHERE agent = ? AND reset_at IS NOT NULL"
+                         " ORDER BY id DESC LIMIT 1", (agent,)).fetchone()
+    finally:
+        conn.close()
+    return r[0] if r else None
+
+
+def agent_resets_between(agent: str, t0: int, t1: int) -> list[int]:
+    """Distinct stored reset times (unix) of one agent inside [t0, t1], oldest first."""
+    conn = connect()
+    try:
+        rows = conn.execute("SELECT DISTINCT reset_at FROM agent_usage WHERE agent = ? AND reset_at BETWEEN ? AND ?"
+                            " ORDER BY reset_at", (agent, t0, t1)).fetchall()
+    finally:
+        conn.close()
+    return [r[0] for r in rows]
 
 
 def latest_agent_usage(agent: str) -> dict | None:

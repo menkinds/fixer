@@ -4,6 +4,7 @@ record() writes one row. It sends a Telegram line only for kinds in TELEGRAM_KIN
 """
 
 import re
+from datetime import datetime, timedelta, timezone
 
 from . import db, telegram
 from .logging_setup import get_logger
@@ -89,6 +90,29 @@ def parse_weekly_usage(note) -> float | None:
     return n if 0 <= n <= 100 else None
 
 
+RESET_RE = re.compile(r"리셋\s*:?\s*(?:[월화수목금토일]\S*\s*)?(\d{1,2})/(\d{1,2})\s+(\d{1,2}):(\d{2})")
+
+
+def parse_reset(text, ref_unix: float) -> int | None:
+    """Unix time of a "리셋 MM/DD HH:MM" (KST) in a note, or None. Last match wins.
+
+    The year is the one of `ref_unix` (when the note was written); a date more than 180 days before it
+    means the next year."""
+    found = RESET_RE.findall(text or "")
+    if not found:
+        return None
+    mo, d, h, mi = (int(x) for x in found[-1])
+    kst = timezone(timedelta(hours=9))
+    year = datetime.fromtimestamp(ref_unix, kst).year
+    try:
+        dt = datetime(year, mo, d, h, mi, tzinfo=kst)
+        if dt.timestamp() < ref_unix - 180 * 86400:
+            dt = dt.replace(year=year + 1)
+    except ValueError:
+        return None
+    return int(dt.timestamp())
+
+
 def usage_from_event(ev: dict, conn=None) -> bool:
     """Store one Lucy usage sample for a Lucy event whose note has a weekly usage. Once per event id."""
     if ev.get("actor") != "lucy":
@@ -99,10 +123,19 @@ def usage_from_event(ev: dict, conn=None) -> bool:
     sql = ("INSERT OR IGNORE INTO agent_usage (agent, percent_used, plan_note, recorded_at, event_id)"
            " VALUES ('lucy', ?, ?, ?, ?)")
     args = (n, "문서함 기록", ev["created_at"], ev["id"])
+    at = db.parse_ts(ev["created_at"])
+    reset = parse_reset(ev.get("note"), at.timestamp()) if at else None
+
+    def store(c) -> bool:
+        added = c.execute(sql, args).rowcount > 0
+        if reset is not None:  # also fills rows stored before reset times were read
+            c.execute("UPDATE agent_usage SET reset_at = ? WHERE event_id = ? AND reset_at IS NULL", (reset, ev["id"]))
+        return added
+
     if conn is not None:
-        return conn.execute(sql, args).rowcount > 0
+        return store(conn)
     with db.immediate() as c:
-        return c.execute(sql, args).rowcount > 0
+        return store(c)
 
 
 def backfill_usage(conn) -> int:

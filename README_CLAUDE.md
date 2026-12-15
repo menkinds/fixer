@@ -3,6 +3,7 @@
 > 최종 갱신: 2026-12-13
 
 ## 현재 상태
+- 2026-12-15 (사용량 리셋 선): 루시 카드 리셋 시각(report_usage `reset_at`·"리셋 MM/DD HH:MM" 메모), 리셋 선은 저장된 시각만(주간·루시, 5시간은 1일만, 없으면 선 없음). usage 테스트 32개 통과, 브라우저 미확인. logs/sessions/fixer-2026-12-15-usage-reset-lines.md
 - 2026-12-15 (환경 키 인벤토리): fixer·macromium만 읽음(나머지 16개 clone 인증 실패). 84키 secret 23/setting 37/infra 16/dead 7/unsure 1, 대장 묶음 12, LEAK 0. 문서만 변경. docs/env-inventory/2026-12-15.md, logs/sessions/fixer-2026-12-15-env-inventory.md
 - 2026-12-15 (Hermes가 뮤즈 건너뛰기 막음): 뮤즈가 준비됐을 때 Hermes의 `escalate_to_lucy`는 뮤즈로 보냄(뮤즈 웹훅, 안내 message), 미설정이면 루시, 뮤즈 역할은 그대로. Hermes 지침(SOUL·config·README)은 모두 `escalate_to_muse`. 새 테스트 4개 포함 관련 54개 통과, 전체 pytest는 시간 제한으로 일부만. 주인이 NAS에 SOUL.md·config.yaml 복사 후 Hermes 재시작 필요. [[fixer-2026-12-15-hermes-no-skip-muse]]
 - 2026-12-15 (Lara 발굴): 비공개 저장소 15개는 clone 인증 실패, macromium·fixer만 점검해 과제 5개(registered: no) 작성. docs/backlog/2026-12-15-lara-discovery.md, logs/sessions/lara-discovery-2026-12-15.md

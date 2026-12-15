@@ -31,7 +31,7 @@
       <line x1="{{ t.x }}" x2="{{ t.x }}" y1="{{ p.h - p.b }}" y2="{{ p.h - p.b + 4 }}" stroke="var(--muted)"/>
       <text x="{{ t.x }}" y="{{ p.h - p.b + 18 }}" text-anchor="middle" class="axis">{{ t.label }}</text>{% endfor %}
     </g>
-    {% for r in chart.resets %}<g data-reset><line x1="{{ r.x }}" x2="{{ r.x }}" y1="{{ p.t }}" y2="{{ p.h - p.b }}" stroke="var(--muted)" stroke-dasharray="4 3"/><text x="{{ r.x + 3 }}" y="{{ p.t + 10 }}" class="axis">리셋</text></g>{% endfor %}
+    {% for r in chart.resets %}<g data-reset="{{ r.key }}"><title>{{ r.tip }}</title><line x1="{{ r.x }}" x2="{{ r.x }}" y1="{{ p.t }}" y2="{{ p.h - p.b }}" stroke="{{ r.color }}" stroke-dasharray="4 3"/><text x="{{ r.x - 3 if r.x > chart.x1 - 90 else r.x + 3 }}" y="{{ p.t + 10 + r.row * 12 }}" text-anchor="{{ 'end' if r.x > chart.x1 - 90 else 'start' }}" class="axis">{{ r.label }} 리셋</text></g>{% endfor %}
     {% for s in chart.series if s.n %}
     <path data-series="{{ s.key }}" d="{{ s.path }}" fill="none" stroke="{{ s.color }}" stroke-width="2" {% if s.dash %}stroke-dasharray="{{ s.dash }}"{% endif %} stroke-linejoin="round"/>
     {% for pt in s.points %}<circle class="hit" cx="{{ pt.x }}" cy="{{ pt.y }}" r="12" fill="transparent" pointer-events="all" tabindex="-1" data-tip="{{ pt.tip }}"/><circle class="pt{{ ' spike' if pt.spike }}" cx="{{ pt.x }}" cy="{{ pt.y }}" r="{{ 4 if pt.spike else 3 }}" tabindex="0" data-tip="{{ pt.tip }}" {% if pt.spike %}data-spike fill="var(--neon-yellow)" stroke="var(--bg)"{% else %}fill="{{ s.color }}"{% endif %}><title>{{ pt.tip }}</title></circle>{% endfor %}
@@ -44,7 +44,7 @@
     {% if s.n %}<li data-legend-item="{{ s.key }}"><span class="sw" style="background:{{ s.color }}"></span>{{ s.label }} <span class="muted">· 표본 {{ s.n }}개</span></li>
     {% else %}<li class="off" data-legend-item="{{ s.key }}" data-muted>{{ s.label }} <span>기록 없음</span></li>{% endif %}
   {% endfor %}
-    <li class="muted"><svg width="10" height="10" aria-hidden="true"><circle cx="5" cy="5" r="4" fill="var(--neon-yellow)"/></svg> 직전보다 30%p 넘게 오름 · 점선 세로줄 리셋(50%p 넘게 내림)</li>
+    <li class="muted"><svg width="10" height="10" aria-hidden="true"><circle cx="5" cy="5" r="4" fill="var(--neon-yellow)"/></svg> 직전보다 30%p 넘게 오름 · 점선 세로줄 저장된 리셋 시각(라라 주간·루시, 라라 5시간은 1일 보기만, 기록 없는 기간은 선 없음)</li>
   </ul>
 </div>
 <h2>{{ icon('clock') }} 날짜별 최고치</h2>
