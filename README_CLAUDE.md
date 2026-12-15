@@ -3,6 +3,9 @@
 > 최종 갱신: 2026-12-15
 
 ## 현재 상태
+- 2026-12-14 (문서함 검색줄·태그 재요청): 이미 반영됨(#193 병합), 코드 변경 없음, 참고 이미지 302로 못 봄. [[fixer-2026-12-14-runner-hook-20261214-090159-85f7ef-2]]
+- 2026-12-14 (CI 수정 #191): 태그 줄 클래스가 `chips hscroll`로 바뀐 뒤 옛 단언(`class="chips"`)이 깨진 test_repos_events_speed 1건을 갱신. 해당 파일 11개 통과, 전체 재실행은 미확인. [[fixer-2026-12-14-runner-hook-20261214-115653-5d1153]]
+- 2026-12-14 (문서함 검색줄·태그): /events 검색줄 한 줄 고정, 태그 줄은 한 줄 가로 스크롤(스크롤바 숨김, 오른쪽 끝 그라데이션, 끝에서 해제). 관련 테스트 통과, 브라우저·참고 이미지 미확인. [[fixer-2026-12-14-runner-hook-20261214-090159-85f7ef]]
 - 2026-12-15 (README 줄이기): 옛 기록 76개를 logs/sessions로 옮기고 링크 한 줄씩만 남김(41KB→13KB). [[2026-12-15-readme-shrink]]
 - 2026-12-15 (README 링크 수정): 옛 이름 fixer-2026-12-14-ui-guard 링크를 실제 파일 2026-12-14-ui-guard로 고침, 다른 깨진 링크 없음. 새 `tests/test_readme_links.py`가 각 이중대괄호 링크마다 logs/sessions 파일을 확인. logs/sessions/fixer-2026-12-15-readme-links.md
 - 2026-12-15 (사용량 리셋 선): 루시 카드 리셋 시각(report_usage `reset_at`·"리셋 MM/DD HH:MM" 메모), 리셋 선은 저장된 시각만(주간·루시, 5시간은 1일만, 없으면 선 없음). usage 테스트 32개 통과, 브라우저 미확인. logs/sessions/fixer-2026-12-15-usage-reset-lines.md
