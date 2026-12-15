@@ -843,11 +843,24 @@ def blocked_by(task_id: str) -> list[dict]:
     return out
 
 
-def _open_fix_task(pr_url: str) -> bool:
+def _head_mark(sha: str | None) -> str:
+    return f"head: {sha}" if sha else ""
+
+
+def _open_fix_task(pr_url: str, head_sha: str | None = None) -> bool:
+    """True while a fix task for this PR is still to run, or one already ran on this head commit.
+
+    A done fix task whose change did not reach the PR leaves the head (and the red CI) as it was:
+    one more fix task would hit the same wall. A new head commit allows a new fix task."""
     conn = db.connect()
     try:
-        return conn.execute("SELECT 1 FROM tasks WHERE fix_pr = ? AND status NOT IN ('closed', 'archived', 'done')",
-                            (pr_url,)).fetchone() is not None
+        if conn.execute("SELECT 1 FROM tasks WHERE fix_pr = ? AND status NOT IN ('closed', 'archived', 'done')",
+                        (pr_url,)).fetchone():
+            return True
+        mark = _head_mark(head_sha)
+        return bool(mark) and conn.execute(
+            "SELECT 1 FROM tasks WHERE fix_pr = ? AND status = 'done' AND instr(body, ?) > 0",
+            (pr_url, mark)).fetchone() is not None
     finally:
         conn.close()
 
@@ -859,14 +872,14 @@ def _review_stall(task: dict, row: dict, ref: tuple[str, int], pr: dict) -> None
     waiting = blocked_by(task["id"])
     if not waiting:
         return  # it blocks nobody: leave it to Lucy and the owner
-    if row.get("ci_result") in ("red", "timeout") and not _open_fix_task(row["pr_url"]):
+    if row.get("ci_result") in ("red", "timeout") and not _open_fix_task(row["pr_url"], pr.get("head_sha")):
         try:
             runs = github.check_runs(ref[0], pr["head_sha"])
         except github.GitHubError:
             runs = None
         red = [r["name"] for r in runs or [] if r["status"] == "completed" and r["conclusion"] not in GOOD_CONCLUSIONS]
         if red:
-            new = _make_ci_fix_task(task, row, pr.get("head_ref"), red)
+            new = _make_ci_fix_task(task, row, pr.get("head_ref"), red, pr.get("head_sha"))
             _ev("task_created", "info", task, f"CI 실패 PR이 {len(waiting)}개 작업을 막아 고치는 작업을 만듦: {new['id']}")
             from . import tachikoma
 
@@ -887,7 +900,7 @@ def _review_stall(task: dict, row: dict, ref: tuple[str, int], pr: dict) -> None
                       alert_key=f"review-stall:{task['id']}")
 
 
-def _make_ci_fix_task(task: dict, row: dict, branch: str | None, red: list) -> dict:
+def _make_ci_fix_task(task: dict, row: dict, branch: str | None, red: list, head_sha: str | None = None) -> dict:
     """One task that makes the red CI of this PR green on the same branch (it skips the repo wait: fix_pr)."""
     branch = branch or task.get("job_branch") or ""
     checks = ", ".join(str(n) for n in red)[:200]
@@ -896,7 +909,7 @@ def _make_ci_fix_task(task: dict, row: dict, branch: str | None, red: list) -> d
               " Read the failing logs. Fix the cause in the code or in a test that checks old behavior."
               " Do not skip, delete, or weaken a test to make it pass. Run all tests and push to that same branch."
               " Do not open a new PR; the existing PR is updated by the push.")
-    new = db.create_task(task["lane"], f"[CI 수정] {task['title']}"[:200], body=f"원래 작업: {task['id']}",
+    new = db.create_task(task["lane"], f"[CI 수정] {task['title']}"[:200], body=f"원래 작업: {task['id']}\n{_head_mark(head_sha)}".strip(),
                          triage="now", repo=task["repo"], prompt=prompt, timeout_min=task.get("timeout_min"),
                          base=branch if branch and db._BASE.match(branch) else None, fix_pr=row["pr_url"])
     now = db._now()
