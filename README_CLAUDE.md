@@ -3,6 +3,7 @@
 > 최종 갱신: 2026-12-15
 
 ## 현재 상태
+- 2026-12-15 (미우 접속 표시·ask_lucy 경로): 토큰 이름 `miu`(role muse)도 muse 마지막 호출로 기록, 뮤즈의 ask_lucy는 Hermes를 거치지 않고 바로 루시에게. 새 테스트 tests/test_muse_named_miu.py. [[fixer-2026-12-15-miu-presence-ask-lucy]]
 - 2026-12-15 (README 링크 수정): 옛 이름 fixer-2026-12-14-ui-guard 링크를 실제 파일 2026-12-14-ui-guard로 고침, 다른 깨진 링크 없음. 새 `tests/test_readme_links.py`가 각 이중대괄호 링크마다 logs/sessions 파일을 확인. logs/sessions/fixer-2026-12-15-readme-links.md
 - 2026-12-15 (사용량 리셋 선): 루시 카드 리셋 시각(report_usage `reset_at`·"리셋 MM/DD HH:MM" 메모), 리셋 선은 저장된 시각만(주간·루시, 5시간은 1일만, 없으면 선 없음). usage 테스트 32개 통과, 브라우저 미확인. logs/sessions/fixer-2026-12-15-usage-reset-lines.md
 - 2026-12-15 (환경 키 인벤토리): fixer·macromium만 읽음(나머지 16개 clone 인증 실패). 84키 secret 23/setting 37/infra 16/dead 7/unsure 1, 대장 묶음 12, LEAK 0. 문서만 변경. docs/env-inventory/2026-12-15.md, logs/sessions/fixer-2026-12-15-env-inventory.md
