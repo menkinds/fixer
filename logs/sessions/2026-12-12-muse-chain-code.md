@@ -14,3 +14,6 @@ PR #148은 문서만 main에 들어가 코드가 없었다. 이번에 실제 코
 - 뮤즈가 준비 안 됐을 때 Hermes의 escalate_to_muse는 오류 대신 바로 루시로 보냄.
 - 새 질문이 처음부터 뮤즈로 가지는 않음(Hermes 또는 무료 LLM 단계를 거친 뒤에만).
 - 전체 pytest는 이 환경에서 너무 느려(약 50개/110초) 관련 파일 묶음만 돌림.
+
+- 2026-12-12 (질문 체인 코드 진짜로 추가): `escalate_to_muse`(Hermes)·`escalate_to_lucy`(Hermes·Muse), `questions.route_to='muse'`+`muse_sent_at`, Hermes 10분 시간 초과·무료 LLM 넘김은 뮤즈가 준비됐으면 뮤즈 단계 먼저(아니면 바로 루시), 뮤즈 웹훅(선택)·`MUSE_ANSWER_TIMEOUT_MIN`(기본 30) 시간 초과·웹훅 실패 시 루시, 루시 웹훅은 질문당 1번. 질문함 루시 탭은 루시 단계만(+`?level=` 필터). 새 `tests/test_muse_chain.py` 15개 포함 관련 파일 통과, 전체 pytest는 느려서 못 돌림. (logs/sessions/2026-12-12-muse-chain-code.md)
+  - **용진이 NAS에서 할 일**: ① FIXER `.env`: 뮤즈를 웹훅으로 깨울 때만 `FIXER_MUSE_WEBHOOK_URL`·`FIXER_MUSE_WEBHOOK_SECRET`, 필요하면 `MUSE_ANSWER_TIMEOUT_MIN`(모두 선택) ② FIXER 컨테이너 다시 만들기(DB 열 자동 추가) ③ Hermes `data/config.yaml` MCP include에 `escalate_to_muse` 추가(`deploy/hermes/config.yaml` 참고) 후 Hermes 재시작 ④ 뮤즈 MCP는 OAuth로 이미 연결돼 있어야 함.

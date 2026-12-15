@@ -18,3 +18,7 @@
 ## 못 한 것·질문
 - menkinds/studios 코드는 이 폴더 밖이라 못 읽음. 이 저장소의 기존 oauth.py(같은 패턴으로 만들어진 것)를 확장함. studios의 소유자 전용 scope와 다르면 알려 주세요.
 - Cloudflare Access: `/oauth/authorize`와 `/agents`는 로그인된 소유자 이메일 헤더가 필요하고, `/oauth/register`·`/oauth/token`·`/oauth/revoke`·`/.well-known/*`·`/mcp`는 Access를 우회해야 클라이언트가 닿음. 이미 기존 OAuth가 동작 중이면 `/oauth/revoke`만 새 경로라 같은 우회 규칙에 들어가는지 확인 필요(설정은 건드리지 않음).
+
+- 2026-12-11 (MCP 에이전트 OAuth 승인): 에이전트는 이제 OAuth 승인 화면으로 연결(소유자가 이름·역할·lane·읽기/쓰기 선택, 리프레시·revoke, `/agents` 소유자 화면). `FIXER_MUSE_TOKEN` 제거(아래 옛 Muse 안내 ①②는 무효), LUCY/LARA/MOTOKO/HERMES 토큰은 legacy로 유지. (logs/sessions/2026-12-11-oauth-agents.md)
+  - **용진이 NAS에서 할 일**: ① FIXER `.env`의 `FIXER_OAUTH_ALLOWED_EMAILS`에 소유자 이메일 넣기(**비면 아무도 승인 못 함**) 및 `FIXER_MUSE_TOKEN` 줄 지우기 ② FIXER 컨테이너 다시 만들기(.env 반영 + DB 열 추가 자동) ③ Cloudflare Access에서 `/oauth/revoke`가 `/oauth/token`과 같은 우회 규칙에 들어가는지 확인(내가 설정은 안 건드림).
+  - **새 에이전트 연결법**: 에이전트의 MCP 설정에 `https://<FIXER 주소>/mcp`만 넣기(토큰 값 없음) → 에이전트가 열어 주는 승인 화면에서 소유자 계정으로 로그인 → 이름(예 muse)·역할·lane(company는 직접 체크)·권한 고르고 "연결 허용". 끊기: `/agents`(저장소 설정 화면 링크)의 X 버튼. Hermes는 지금 .env 토큰 그대로 두고, 나중에 OAuth로 옮기려면 같은 방식으로 이름 hermes·역할 hermes로 연결.

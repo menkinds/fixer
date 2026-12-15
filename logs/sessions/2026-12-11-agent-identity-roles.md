@@ -20,3 +20,6 @@
 - 체인(Tachikoma→Hermes→Muse→Lucy) 로직은 안 만듦.
 - 작업에 created_by 열이 없어 작업 생성자는 문서함 기록(actor)으로 남김(스키마 변경 없음).
 - muse 레인은 personal만(hermes와 같게). 회사 레인은 주인이 정할 것.
+
+- 2026-12-11 (에이전트 신원·권한 표): 새 `agents.py` 표(lucy·lara·motoko·hermes·muse: 토큰 env, 레인, 허용 도구) 한 곳. MCP 호출마다 토큰으로 에이전트를 찾고 허용 안 된 도구는 403(`agent X is not allowed to call tool Y`), actor는 토큰에서 자동. 새 도구 append_note, muse 역할, 문서함에 actor 아이콘. 체인 로직은 아직 없음. (logs/sessions/2026-12-11-agent-identity-roles.md)
+  - **용진이 NAS에서 할 일**: ① Muse 토큰 값을 직접 새로 만들기(다른 토큰과 겹치지 않게, 길고 무작위) ② FIXER `.env`에 `FIXER_MUSE_TOKEN=<값>` 넣기(비워 두면 Muse 꺼짐) ③ FIXER 컨테이너 다시 만들기(.env는 재생성해야 반영) ④ Hermes `data/config.yaml`의 MCP include 목록에 get_task_history, get_attachment, claim_event, append_note 추가(저장소 `deploy/hermes/config.yaml` 참고) 후 Hermes 재시작 ⑤ Muse 쪽 MCP 설정에 같은 토큰을 Bearer로. 토큰 값은 어디에도 커밋하지 말 것.

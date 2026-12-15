@@ -9,3 +9,6 @@
 - 질문함 '루시가 답할 질문'은 루시 단계만, 위에 루시/뮤즈/에르메스 필터(?level=). 열린 질문 개수도 이 기준.
 - Hermes 쪽 deploy/hermes/config.yaml에 escalate_to_muse 추가.
 - 테스트: tests/test_muse_chain.py 13개 통과. 관련 파일 일부 통과(test_fixer 16, 그 외 438개), 질문 관련 묶음 전체 재실행은 중단돼 못 함.
+
+- 2026-12-12 (질문 체인 Hermes→Muse→Lucy): 질문에 처리 단계(hermes/muse/lucy), `escalate_to_muse`(Hermes)·`escalate_to_lucy`(Hermes·Muse, note 필수), 뮤즈 웹훅·30분 시간 초과·웹훅 실패 시 자동 루시, 루시 웹훅은 질문당 1번. 질문함 루시 탭은 루시 단계만+필터. 새 테스트 13개 통과, 전체 pytest는 끝까지 못 돌림. (logs/sessions/2026-12-12-question-chain.md)
+  - **용진이 NAS에서 할 일**: ① FIXER `.env`에 `FIXER_MUSE_WEBHOOK_URL`·`FIXER_MUSE_WEBHOOK_SECRET`(뮤즈를 웹훅으로 깨울 때만, 선택)·`MUSE_ANSWER_TIMEOUT_MIN`(선택, 기본 30) ② FIXER 컨테이너 다시 만들기(DB 열 자동 추가) ③ Hermes `data/config.yaml`의 MCP include에 `escalate_to_muse` 추가(`deploy/hermes/config.yaml` 참고) 후 Hermes 재시작 ④ 뮤즈는 OAuth로 연결(이름 muse).
