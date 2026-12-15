@@ -229,7 +229,7 @@ def daily_peaks(points: list[dict]) -> list[dict]:
 # ---- chart model for /usage: axes, series, reset and spike marks, summary cards ---------------------
 
 PLOT = {"w": 720, "h": 280, "l": 46, "r": 14, "t": 14, "b": 34}
-RESET_DROP = 50.0  # a drop of more than 50 points between two samples is a reset
+RESET_MERGE_SECONDS = 600  # reset times closer than this are one reset (the quota API jitters by seconds)
 SPIKE_RISE = 30.0  # a rise of more than 30 points between two samples is a spike
 KST_TZ = timezone(timedelta(hours=9))
 STALE_HOURS = 48  # a series whose newest sample is older than this is flagged stale
@@ -269,6 +269,45 @@ def x_ticks(t0: float, t1: float, days: int) -> list[dict]:
     return out
 
 
+def _unix(v) -> int | None:
+    """Stored reset time as unix seconds (a value in milliseconds is scaled down). None when empty."""
+    if not isinstance(v, (int, float)) or isinstance(v, bool) or v <= 0:
+        return None
+    return int(v / 1000) if v > 1e11 else int(v)
+
+
+def lara_resets(col: str, t0: float, t1: float) -> list[int]:
+    """Distinct stored reset times (unix) of one Lara window inside [t0, t1]. `col` is five_reset or seven_reset."""
+    assert col in ("five_reset", "seven_reset")
+    conn = db.connect()
+    try:
+        rows = conn.execute(f"SELECT DISTINCT {col} FROM usage_samples WHERE {col} IS NOT NULL").fetchall()
+    finally:
+        conn.close()
+    return sorted({u for r in rows if (u := _unix(r[0])) is not None and t0 <= u <= t1})
+
+
+def merge_close(times: list[int]) -> list[int]:
+    """Keep the first of each run of times that are less than RESET_MERGE_SECONDS apart."""
+    out: list[int] = []
+    for t in sorted(times):
+        if not out or t - out[-1] >= RESET_MERGE_SECONDS:
+            out.append(t)
+    return out
+
+
+def reset_lines(days: int, t0: float, t1: float) -> list[tuple[str, str, list[int]]]:
+    """Real stored reset times inside the shown span: [(series key, label, [unix])]. No guessing from drops.
+
+    Lara 5-hour resets only on the 1-day view (on 7 and 30 days they would be a wall of lines)."""
+    out = [("lara-seven", "라라 주간", merge_close(lara_resets("seven_reset", t0, t1)))]
+    if days <= 1:
+        out.append(("lara-five", "라라 5시간", merge_close(lara_resets("five_reset", t0, t1))))
+    lucy = [u for v in db.agent_resets_between("lucy", int(t0), int(t1) + 1) if (u := _unix(v)) is not None]
+    out.append(("lucy", "루시", merge_close(lucy)))
+    return out
+
+
 def _fmt_time(t: float) -> str:
     return datetime.fromtimestamp(t, KST_TZ).strftime("%m/%d %H:%M KST")
 
@@ -284,15 +323,16 @@ def chart_model(days: int, now_unix: float | None = None) -> dict:
 
     lara = series(days)
     last = latest() or {}
+    lucy_reset = _unix(db.latest_agent_reset("lucy"))
     raw = [
         ("lara-seven", "라라 주간", "lara", "", [(s["t"], s["seven"]) for s in lara if s["seven"] is not None],
-         last.get("seven_reset")),
+         _unix(last.get("seven_reset"))),
         ("lara-five", "라라 5시간", "lara", "6 3", [(s["t"], s["five"]) for s in lara if s["five"] is not None],
-         last.get("five_reset")),
-        ("lucy", "루시", "lucy", "", [(s["t"], s["v"]) for s in agent_series("lucy", days)], None),
+         _unix(last.get("five_reset"))),
+        ("lucy", "루시", "lucy", "", [(s["t"], s["v"]) for s in agent_series("lucy", days)], lucy_reset),
         ("motoko", "모토코", "motoko", "", [(s["t"], s["v"]) for s in agent_series("motoko", days)], None),
     ]
-    out, resets = [], []
+    out = []
     for key, label, agent, dash, pts, reset_at in raw:
         item = {"key": key, "label": label, "agent": agent, "color": AGENT_COLORS[agent], "dash": dash,
                 "n": len(pts), "path": "", "points": [], "cur": None, "max": None, "reset_text": "—",
@@ -306,8 +346,6 @@ def chart_model(days: int, now_unix: float | None = None) -> dict:
                 spike = prev is not None and v - prev > SPIKE_RISE
                 if spike:
                     tip += f" · 급증 +{v - prev:g}p"
-                if prev is not None and prev - v > RESET_DROP:
-                    resets.append({"x": x, "tip": f"{label} 리셋 {_fmt_time(t)}"})
                 item["points"].append({"x": x, "y": y, "tip": tip, "spike": spike})
                 prev = v
             item["path"] = "M" + " L".join(coords)
@@ -318,6 +356,12 @@ def chart_model(days: int, now_unix: float | None = None) -> dict:
             if reset_at:
                 item["reset_text"] = _fmt_time(reset_at)
         out.append(item)
+    colors = {i["key"]: i["color"] for i in out}
+    resets = []
+    for row, (key, label, times) in enumerate(reset_lines(days, t0, t1)):
+        for t in times:
+            resets.append({"x": X(t), "key": key, "label": label, "color": colors[key], "row": row,
+                           "tip": f"{label} 리셋 {_fmt_time(t)}"})
     return {"series": out, "resets": resets, "plot": p, "x0": p["l"], "x1": p["w"] - p["r"],
             "y_ticks": [{"label": f"{v}%", "y": Y(v)} for v in (0, 25, 50, 75, 100)],
             "x_ticks": [{"x": X(t["t"]), "label": t["label"]} for t in x_ticks(t0, t1, days)],

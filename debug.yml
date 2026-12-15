@@ -1,0 +1,17 @@
+# menkinds/debug layout checker: how to run FIXER with fake data. See debug's docs/APP_GUIDE.md.
+run:
+  cwd: synology
+  install:
+    - pip install .
+  seed: python -m app.debug_fixture
+  cmd: python -m app serve
+  ready: /health
+  env:
+    FIXER_PORT: "{port}"
+    FIXER_BIND_HOST: "127.0.0.1"
+    FIXER_DATA_DIR: "{data}"
+variants: [default, empty, long]
+start: ["/", "/inbox", "/questions", "/events", "/usage", "/agents", "/repos", "/hermes"]
+skip: ["^/avatars/", "^/attachments/", "\\.json$", "/files?/"]
+rules: [pagination]
+zoom: block          # FIXER sets user-scalable=no on purpose (app-like PWA)

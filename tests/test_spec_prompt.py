@@ -319,3 +319,21 @@ def test_save_section_keeps_records_and_uses_session_file():
     assert "logs/sessions/" in save
     assert "under 200 lines" not in save
     assert "Do not add a new `## ` section" in save
+
+
+def test_fix_task_on_a_claude_branch_pushes_to_that_branch(client, env, hook, on):
+    """A task that fixes PR N on its claude/ head branch pushes there: no new branch, no new PR."""
+    t = db.create_task("personal", "fix", triage="now", repo="menkinds/fixer", base="claude/feat-9",
+                       fix_pr="https://github.com/menkinds/fixer/pull/9")
+    tachikoma.run_pass()
+    b = hook.calls[0]["body"]
+    assert b["thread"] == t["id"] and b["base"] == "claude/feat-9"
+    assert b["branch"] == "claude/feat-9" and b["create_pr"] is False
+
+
+def test_fix_task_on_main_still_opens_a_pr(client, env, hook, on):
+    db.create_task("personal", "fix", triage="now", repo="menkinds/fixer", base="main",
+                   fix_pr="https://github.com/menkinds/fixer/pull/9")
+    tachikoma.run_pass()
+    b = hook.calls[0]["body"]
+    assert "branch" not in b and b["create_pr"] is True

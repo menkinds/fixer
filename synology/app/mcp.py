@@ -5,6 +5,7 @@ Same bearer tokens and lane rules as /api/. A tool never reads or writes a lane 
 
 import base64
 import json
+from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, Request, Response
 from fastapi.responses import JSONResponse
@@ -118,13 +119,15 @@ TOOLS = [
      "When Muse is not set up it goes straight to Lucy.",
      _schema({"id": _S, "note": _S}, ["id", "note"])),
     ("escalate_to_lucy",
-     "Hermes or Muse. Give an open question to Lucy because you cannot or should not answer it. Fires the Lucy webhook "
-     "(question_asked, once). note = short reason (required).",
+     "Muse only. Hermes calls are sent to Muse first when Muse is set up. Gives an open question to Lucy; fires the "
+     "Lucy webhook (question_asked, once). note = short reason (required).",
      _schema({"id": _S, "note": _S}, ["id", "note"])),
     ("report_usage",
      "Report the usage of an agent for the FIXER home page. Needs a token with both lanes (Lucy).",
      _schema({"agent": {"type": "string", "enum": list(db.REPORT_AGENTS)},
-              "percent_used": {"type": "number", "minimum": 0, "maximum": 100}, "plan_note": _S},
+              "percent_used": {"type": "number", "minimum": 0, "maximum": 100}, "plan_note": _S,
+              "reset_at": {"type": ["string", "number"],
+                           "description": "Weekly reset time: ISO 8601 with offset (2026-12-17T12:48+09:00) or unix seconds."}},
              ["percent_used"])),
     ("report_event",
      "Report what Lucy did (merge, deploy, CI, close, and so on). Sends one Telegram line and writes the 문서함. "
@@ -302,7 +305,29 @@ def _report_usage(args: dict, lanes: tuple[str, ...]) -> dict:
     if note is not None and not isinstance(note, str):
         raise ToolFail(400, "plan_note must be text")
     note = " ".join((note or "").split())[:200] or None
-    return db.record_agent_usage(agent, float(pct), note)
+    reset = _parse_reset_arg(args.get("reset_at"))
+    if reset is None:  # a "리셋 MM/DD HH:MM" in the note counts too
+        reset = events.parse_reset(note, db.parse_ts(db._now()).timestamp())
+    return db.record_agent_usage(agent, float(pct), note, reset)
+
+
+def _parse_reset_arg(v) -> int | None:
+    """reset_at argument -> unix seconds (ISO text with or without offset, KST when none; or a number)."""
+    if v is None or v == "":
+        return None
+    if isinstance(v, bool):
+        raise ToolFail(400, "reset_at must be an ISO time or unix seconds")
+    if isinstance(v, (int, float)) or (isinstance(v, str) and v.strip().isdigit()):
+        n = float(v)
+        n = n / 1000 if n > 1e11 else n
+        return int(n) if n > 0 else None
+    try:
+        dt = datetime.fromisoformat(str(v).strip().replace("Z", "+00:00"))
+    except ValueError:
+        raise ToolFail(400, "reset_at must be an ISO time or unix seconds")
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone(timedelta(hours=9)))
+    return int(dt.timestamp())
 
 
 def _report_event(args: dict, lanes: tuple[str, ...], actor: str = "lucy",
@@ -459,6 +484,10 @@ def _escalate(name: str, args: dict, lanes: tuple[str, ...], who: str):
     try:
         if name == "escalate_to_muse":
             return question_route.escalate_to_muse(args["id"], note)
+        if who == "hermes" and question_route.muse_set_up():
+            moved = dict(question_route.escalate_to_muse(args["id"], note))
+            moved["message"] = "The question went to Muse, because Hermes escalates to Muse first."
+            return moved
         return question_route.escalate(args["id"], note, who)
     except db.TaskError as e:
         raise ToolFail(e.code, e.message)

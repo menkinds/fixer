@@ -199,7 +199,8 @@ CREATE TABLE IF NOT EXISTS agent_usage (
     percent_used REAL NOT NULL,
     plan_note    TEXT,
     recorded_at  TEXT NOT NULL,
-    event_id     INTEGER
+    event_id     INTEGER,
+    reset_at     INTEGER
 );
 CREATE INDEX IF NOT EXISTS agent_usage_agent ON agent_usage (agent, id);
 

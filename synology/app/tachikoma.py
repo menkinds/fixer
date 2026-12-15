@@ -165,6 +165,10 @@ def send_personal(task: dict) -> bool:
                "create_pr": True, "thread": task_id,
                "timeout_min": claimed["timeout_min"] or load_settings().hook_timeout_min,
                "base": claimed["base"] or spec_prompt.DEFAULT_BASE}
+    if _pushes_to_pr_branch(claimed):
+        # It fixes PR N on N's own claude/ branch: the runner pushes there and opens no PR of its own.
+        # A separate fix PR never reaches PR N until someone merges it, so N's CI stays red.
+        payload.update(branch=claimed["base"], create_pr=False)
     if db.extra_repo_list(claimed):
         payload["extra_repos"] = db.extra_repo_list(claimed)
     try:
@@ -182,6 +186,10 @@ def send_personal(task: dict) -> bool:
     _dispatch_event(claimed, "dispatched", "info", f"라라에게 보냄 · 러너 작업 {job_id or '번호 없음'}", job_id)
     log.info("task %s sent to lara job_id=%s", task_id, job_id or "none")
     return True
+
+
+def _pushes_to_pr_branch(task: dict) -> bool:
+    return bool(task.get("fix_pr")) and (task.get("base") or "").startswith("claude/") and not db.extra_repo_list(task)
 
 
 def _dispatch_event(task: dict, kind: str, result: str, note: str, job_id: str | None = None) -> None:
@@ -274,6 +282,7 @@ def run_pass() -> int:
                 if wait:
                     db.set_dispatch(task["id"], "waiting_repo", wait)
                     continue
+                automerge.supersede_chain(task)  # older fix PRs of the same fix_pr are replaced by this task
                 if sender(task):
                     free -= 1
                 touched += 1

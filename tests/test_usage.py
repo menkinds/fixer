@@ -248,7 +248,7 @@ def test_usage_reset_and_spike_marks(client, env, hook, on):
     sent(client, env, hook, on)
     _agent(env, "lucy", [(10.0, -3600 * 5), (60.0, -3600 * 4), (5.0, -3600 * 3)])
     t = client.get("/usage").text
-    assert t.count("<g data-reset>") == 1 and "리셋</text>" in t
+    assert "data-reset" not in t  # a drop alone is not a reset
     assert t.count("data-spike") == 1 and "급증 +50p" in t
     assert 'data-card="lucy"' in t and "60%" in t
     assert "var(--neon-magenta)" in t
@@ -266,3 +266,110 @@ def test_company_tab_never_shows_personal_usage(client, env):  # noqa: F811
     r = client.get("/inbox?l=company").text
     assert "회사 사용량 기록 없음" in r
     assert "사용량 5시간" not in r and "77%" not in r and "66%" not in r
+
+
+# ---- reset times: cards and lines come from stored times, not from drops --------------------------
+
+import time  # noqa: E402
+
+from app import events  # noqa: E402
+
+
+def _lara_resets(env, rows):
+    c = sqlite3.connect(env / "fixer.db")
+    for ago, five, seven in rows:
+        c.execute("INSERT INTO usage_samples (observed_at, five_util, five_reset, seven_util, seven_reset)"
+                  " VALUES (?, 0.1, ?, 0.2, ?)", (db.ts_after(ago), five, seven))
+    c.commit()
+    c.close()
+
+
+def _lucy_reset(env, pct, ago, reset):
+    c = sqlite3.connect(env / "fixer.db")
+    c.execute("INSERT INTO agent_usage (agent, percent_used, recorded_at, reset_at) VALUES ('lucy', ?, ?, ?)",
+              (pct, db.ts_after(ago), reset))
+    c.commit()
+    c.close()
+
+
+def test_parse_reset_from_note():
+    ref = db.parse_ts("2026-12-15T01:00:00+00:00").timestamp()
+    kst = lambda s: int(__import__("datetime").datetime.fromisoformat(s + "+09:00").timestamp())  # noqa: E731
+    assert events.parse_reset("작업함. 리셋 12/17 12:48. 주간 사용량 41%", ref) == kst("2026-12-17T12:48")
+    assert events.parse_reset("리셋: 목 12/17 12:48", ref) == kst("2026-12-17T12:48")
+    assert events.parse_reset("리셋 01/02 03:00", ref) == kst("2027-01-02T03:00")  # next year
+    assert events.parse_reset("리셋 13/40 99:99", ref) is None and events.parse_reset("주간 사용량 4%", ref) is None
+
+
+def test_lucy_card_shows_reported_reset(client, env, hook, on):
+    sent(client, env, hook, on)
+    now = int(time.time())
+    reset = now + 2 * 86400
+    _lucy_reset(env, 10.0, -7200, None)
+    _lucy_reset(env, 20.0, -3600, reset)
+    _lucy_reset(env, 30.0, -60, None)  # a newer report without a reset keeps the last known one
+    card = client.get("/usage").text.split('data-card="lucy"')[1].split("</dl>")[0]
+    assert usage._fmt_time(reset) in card
+    c = usage.chart_model(7)
+    assert [s for s in c["series"] if s["key"] == "lucy"][0]["reset_text"] == usage._fmt_time(reset)
+
+
+def test_lucy_card_dash_without_reset(client, env, hook, on):
+    sent(client, env, hook, on)
+    _lucy_reset(env, 10.0, -60, None)
+    assert [s for s in usage.chart_model(7)["series"] if s["key"] == "lucy"][0]["reset_text"] == "—"
+
+
+def test_report_usage_reset_field_and_note(client, env, hook, on):
+    sent(client, env, hook, on)
+    r = db.record_agent_usage("lucy", 5.0, "x", 1796000000)
+    assert r["reset_at"] == 1796000000 and db.latest_agent_reset("lucy") == 1796000000
+    from app.mcp import _parse_reset_arg
+    assert _parse_reset_arg("2026-12-17T12:48+09:00") == _parse_reset_arg("2026-12-17T12:48") == 1797479280
+    assert _parse_reset_arg(1797479280) == 1797479280 and _parse_reset_arg(None) is None
+
+
+def test_event_note_reset_is_stored(client, env, hook, on):
+    sent(client, env, hook, on)
+    ev = {"id": 9001, "actor": "lucy", "note": "머지함 리셋 12/17 12:48 주간 사용량 41%",
+          "created_at": db.ts_after(-60)}
+    assert events.usage_from_event(ev)
+    assert db.latest_agent_reset("lucy") is not None
+    assert not events.usage_from_event(ev)  # once per event
+
+
+def test_reset_lines_from_stored_times_only(client, env, hook, on):
+    sent(client, env, hook, on)
+    now = time.time()
+    wk_past, wk_future = int(now - 2 * 86400), int(now + 86400)
+    five_past = int(now - 3600 * 3)
+    _lara_resets(env, [(-3600 * 50, five_past, wk_past), (-3600, int(now + 3600), wk_future),
+                       (-1800, int(now + 3601), wk_future + 2)])  # jitter of a few seconds: one reset
+    _lucy_reset(env, 10.0, -3600, int(now - 86400))
+    for rng in (1, 7, 30):
+        c = usage.chart_model(rng, now)
+        keys = [r["key"] for r in c["resets"]]
+        assert "lara-five" not in keys or rng == 1
+    c7 = usage.chart_model(7, now)
+    assert sorted(r["key"] for r in c7["resets"]) == ["lara-seven", "lucy"]  # future reset and 5h are not drawn
+    assert {r["label"] for r in c7["resets"]} == {"라라 주간", "루시"}
+    x = {r["key"]: r["x"] for r in c7["resets"]}
+    p = usage.PLOT
+    pw = p["w"] - p["l"] - p["r"]
+    assert x["lara-seven"] == round(p["l"] + (5 / 7) * pw, 1)  # 2 days ago of 7
+    assert x["lucy"] == round(p["l"] + (6 / 7) * pw, 1)
+    c1 = usage.chart_model(1, now)
+    assert [r["key"] for r in c1["resets"]] == ["lara-five", "lucy"]  # 1 day: 5h shown, weekly 2 days ago is out
+    assert usage.chart_model(30, now)["resets"][0]["key"] == "lara-seven"
+
+
+def test_no_stored_reset_no_line_and_page(client, env, hook, on):
+    sent(client, env, hook, on)
+    _agent(env, "lucy", [(10.0, -3600 * 5), (60.0, -3600 * 4), (5.0, -3600 * 3)])
+    assert usage.chart_model(7)["resets"] == []
+    t = client.get("/usage").text
+    assert "50%p" not in t and "저장된 리셋 시각" in t
+    now = time.time()
+    _lara_resets(env, [(-3600, None, int(now - 86400))])
+    t = client.get("/usage").text
+    assert 'data-reset="lara-seven"' in t and "라라 주간 리셋" in t

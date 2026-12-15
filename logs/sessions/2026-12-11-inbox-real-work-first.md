@@ -4,3 +4,5 @@
 - 빈 구역은 empty-state. 100개 서버 페이지, 레인 분리는 그대로.
 - 결정: "대기"는 한 칩으로 합침(구역은 그대로 셋). 칩은 합계 중 첫 비어 있지 않은 구역으로 이동.
 - 테스트: test_inbox_merged(6), test_gtasks_import, test_header_nav 통과. test_priority/paging/archived/theme는 시간 초과로 일부만 확인(실패 없음). 전체·브라우저 미확인.
+
+- 2026-12-11 (작업함 실제 작업 먼저): 첫 비어 있지 않은 작업 구역만 열고, 위에 개수 요약줄(클릭 시 열고 스크롤) 추가. 새 테스트 3개 포함 inbox/gtasks/header 테스트 통과, 전체 pytest·브라우저 미확인. [[2026-12-11-inbox-real-work-first]] (logs/sessions/2026-12-11-inbox-real-work-first.md)
