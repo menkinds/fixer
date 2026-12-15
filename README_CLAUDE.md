@@ -1,8 +1,9 @@
 # README_CLAUDE (/save)
 
-> 최종 갱신: 2026-12-13
+> 최종 갱신: 2026-12-15
 
 ## 현재 상태
+- 2026-12-15 (README 링크 수정): 옛 이름 fixer-2026-12-14-ui-guard 링크를 실제 파일 2026-12-14-ui-guard로 고침, 다른 깨진 링크 없음. 새 `tests/test_readme_links.py`가 각 이중대괄호 링크마다 logs/sessions 파일을 확인. logs/sessions/fixer-2026-12-15-readme-links.md
 - 2026-12-15 (사용량 리셋 선): 루시 카드 리셋 시각(report_usage `reset_at`·"리셋 MM/DD HH:MM" 메모), 리셋 선은 저장된 시각만(주간·루시, 5시간은 1일만, 없으면 선 없음). usage 테스트 32개 통과, 브라우저 미확인. logs/sessions/fixer-2026-12-15-usage-reset-lines.md
 - 2026-12-15 (환경 키 인벤토리): fixer·macromium만 읽음(나머지 16개 clone 인증 실패). 84키 secret 23/setting 37/infra 16/dead 7/unsure 1, 대장 묶음 12, LEAK 0. 문서만 변경. docs/env-inventory/2026-12-15.md, logs/sessions/fixer-2026-12-15-env-inventory.md
 - 2026-12-15 (Hermes가 뮤즈 건너뛰기 막음): 뮤즈가 준비됐을 때 Hermes의 `escalate_to_lucy`는 뮤즈로 보냄(뮤즈 웹훅, 안내 message), 미설정이면 루시, 뮤즈 역할은 그대로. Hermes 지침(SOUL·config·README)은 모두 `escalate_to_muse`. 새 테스트 4개 포함 관련 54개 통과, 전체 pytest는 시간 제한으로 일부만. 주인이 NAS에 SOUL.md·config.yaml 복사 후 Hermes 재시작 필요. [[fixer-2026-12-15-hermes-no-skip-muse]]
@@ -23,7 +24,7 @@
 - 2026-12-14 (작업 화면 rev·버튼 위로·긴 칸 접기): 수정 폼 숨은 `rev`(updated_at)로 옛 폼 저장은 409+저장된 값 비교+"그래도 덮어쓰기", `db.update_task(expected_updated_at)`는 한 쓰기 트랜잭션 안에서 검사, 완료·종료·다시 열기·다시 보내기·승인 버튼은 상단 한 블록, 작업 지시서·보낸 지시서는 details. 바뀐 파일 db.py·ui.py·task.html·base.html, 새 테스트 `tests/test_task_detail_rev.py`. 같은 초 상태 변경은 rev가 같을 수 있음(저장 경로는 보장). 브라우저 미확인. logs/sessions/fixer-2026-12-14-task-detail-rev.md
 - 2026-12-14 (작업함 검색·복귀): /inbox·/{lane}에 q(제목·저장소·번호)·repo 필터(SQL), 작업 카드 `?next=`와 처리 뒤 목록 복귀 + `msg` 안내(saved·done·closed·reopened·resent·approved). 새 테스트 `tests/test_inbox_search.py`·`tests/test_task_next.py`, 관련 기존 174개 통과, 전체 pytest 미확인. 실패한 POST 화면은 next를 잃음. logs/sessions/fixer-2026-12-14-inbox-search.md
 - 2026-12-14 (화면 비용 줄이기): 배지는 SQL COUNT 3개(`db.count_open_badge`), 작업함은 긴 열을 안 읽는 `light=True`, 화면은 그대로. 인덱스는 이득 없어 추가 안 함. 새 테스트 `tests/test_ui_cost.py`. 자세한 건 logs/sessions/fixer-2026-12-14-ui-cost.md
-- 2026-12-14 (화면 POST 같은 사이트 검사·HTML 오류 화면): 브라우저 폼 POST 14개에 `require_same_origin`(Origin 불일치·`Sec-Fetch-Site: cross-site`면 403), 브라우저(Accept text/html)가 화면 경로에서 받는 400/403/404/409/422/500은 `templates/error.html`로 표시(예외 문구·traceback 없음, 500은 log.exception). /api·/mcp·/oauth 등은 기존 응답 그대로. 새 테스트 `tests/test_ui_guard.py` 39개 + 관련 기존 153개 통과, 전체 pytest 미확인. 아이콘은 triangle-alert만 사용(file-question 안 씀). [[fixer-2026-12-14-ui-guard]]
+- 2026-12-14 (화면 POST 같은 사이트 검사·HTML 오류 화면): 브라우저 폼 POST 14개에 `require_same_origin`(Origin 불일치·`Sec-Fetch-Site: cross-site`면 403), 브라우저(Accept text/html)가 화면 경로에서 받는 400/403/404/409/422/500은 `templates/error.html`로 표시(예외 문구·traceback 없음, 500은 log.exception). /api·/mcp·/oauth 등은 기존 응답 그대로. 새 테스트 `tests/test_ui_guard.py` 39개 + 관련 기존 153개 통과, 전체 pytest 미확인. 아이콘은 triangle-alert만 사용(file-question 안 씀). [[2026-12-14-ui-guard]]
 - 2026-12-13 (Hermes→뮤즈 에스컬레이션): SOUL.md·config.yaml `fixer` 웹훅 prompt·README가 답 못 하는 질문은 `escalate_to_muse`, 위험 항목만 `escalate_to_lucy`로 안내. 새 테스트 포함 hermes·muse_chain 40개 통과, 전체 pytest 미확인. 주인이 NAS에 두 파일 복사 후 Hermes 재시작 필요. [[fixer-2026-12-13-runner-hook-20261213-144757-e437a8]]
 - 2026-12-13 (주인 결정 탭): 작업에 `owner_only` 표시(불리언 열). 발송 제외, 작업 목록 "주인 결정" 구역, 질문함 용용 목록에 작업으로 함께 표시·완료/메모(`owner_answered` 웹훅), MCP `owner_only`, `[주인 할 일]` 이전. 새 테스트 10개·관련 130개 통과, 전체 pytest·브라우저 미확인. [[fixer-2026-12-13-runner-d79cbc]]
 - 2026-12-13 (PR #170 충돌 해결): origin/main을 병합, README 상태 줄만 충돌해 양쪽 유지. 전체 pytest는 시간 제한으로 못 끝냄(일부 실패 없음). [[fixer-2026-12-13-runner-hook-20261213-050928-c60b83]]
