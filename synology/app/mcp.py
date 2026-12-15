@@ -254,7 +254,7 @@ def _answer_question(args: dict, lanes: tuple[str, ...], actor: str | None = Non
     return out
 
 
-def ask_lucy(args: dict, lanes: tuple[str, ...], actor: str | None = None) -> dict:
+def ask_lucy(args: dict, lanes: tuple[str, ...], actor: str | None = None, role: str | None = None) -> dict:
     """Create one question for Lucy. Shared by the MCP tool and POST /api/questions.
 
     actor (agent name from the token) overrides the agent field, so a worker cannot ask in another name."""
@@ -272,6 +272,11 @@ def ask_lucy(args: dict, lanes: tuple[str, ...], actor: str | None = None) -> di
                                     task_id, args.get("repo"), args.get("pr"))
     except db.TaskError as e:
         raise ToolFail(e.code, e.message)
+    if role == "muse":  # Muse is the level under Lucy: Hermes and Muse are already past, so go to Lucy directly
+        try:
+            return question_route.escalate(q["id"], None, "muse")
+        except db.TaskError:
+            return db.get_question(q["id"]) or q
     question_route.notify_asked(q)
     return q
 
@@ -658,7 +663,7 @@ def _run(name: str, args: dict, lanes: tuple[str, ...], actor: str, role: str | 
     if name == "ask_owner":
         return _ask_owner(args, lanes, actor)
     if name == "ask_lucy":
-        return ask_lucy(args, lanes, actor if role in agents.FIXED_NAME else None)
+        return ask_lucy(args, lanes, actor if role in agents.FIXED_NAME else None, role)
     if name == "withdraw_owner_question":
         return _withdraw_owner_question(args, lanes)
     if name == "answer_question":

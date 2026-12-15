@@ -70,8 +70,10 @@ def mcp_caller(request: Request, authorization: str | None = Header(default=None
 
         t = oauth.lookup_token(raw)
         if t is not None:
-            if t["agent"] in agents.BY_NAME:  # the home page shows when a known agent was last seen
-                _touch(t["agent"])
+            # the home page shows when a known agent was last seen. A token named "miu" with role muse counts as muse.
+            seen = t["agent"] if t["agent"] in agents.BY_NAME else t["role"] if t["role"] in agents.FIXED_NAME else None
+            if seen:
+                _touch(seen)
             return t["lanes"], t["scope"], t["role"], t["agent"]
     raise HTTPException(
         status_code=401, detail="invalid token",
