@@ -116,3 +116,28 @@ def test_events_indexes_exist(client):  # noqa: F811
     finally:
         conn.close()
     assert {"idx_events_created", "idx_events_tags", "idx_events_task"} <= idx
+
+
+def _close(env, tid):  # noqa: F811
+    import sqlite3
+    c = sqlite3.connect(env / "fixer.db")
+    c.execute("UPDATE tasks SET status = 'done' WHERE id = ?", (tid,))
+    c.commit()
+    c.close()
+
+
+def test_deleted_repo_with_only_finished_tasks_leaves_the_list(client, fake, env):  # noqa: F811
+    """A repo gone from GitHub stays only while it has open work; old finished tasks do not keep it."""
+    fake.repos = ["menkinds/live"]
+    automerge.refresh_github()
+    _close(env, make(client, repo="menkinds/gone"))
+    make(client, repo="menkinds/busy")  # open task, repo also gone from GitHub
+    repos = automerge.known_repos()
+    assert "menkinds/gone" not in repos
+    assert "menkinds/busy" in repos and "menkinds/live" in repos
+    assert "menkinds/gone" not in names(client.get("/repos?q=gone").text)
+
+
+def test_without_github_list_every_task_repo_stays(client, fake, env):  # noqa: F811
+    _close(env, make(client, repo="menkinds/old"))
+    assert "menkinds/old" in automerge.known_repos()
