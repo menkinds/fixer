@@ -77,16 +77,16 @@ def test_lane_section_101_tasks_two_pages_and_filter(client):
         with db.immediate() as c:  # set triage by SQL so that no task is dispatched
             c.execute("UPDATE tasks SET triage=? WHERE id=?", ("now" if i % 2 else "later", t["id"]))
     html = client.get("/personal").text
-    assert len(re.findall(r'class="card"><a href="/personal/tasks/', html)) == 100 and "T000<" not in html and "(101)" in html
+    assert len(re.findall(r'class="card"[^>]*><a href="/personal/tasks/', html)) == 100 and "T000<" not in html and "(101)" in html
     assert text_of(html) == (1, 2) and "page_inbox=2" in html
     p2 = client.get("/personal?page_inbox=2").text
     assert re.findall(r"T\d{3}", p2) == ["T000"] and text_of(p2) == (2, 2)
     # filter: 50 "now" tasks fit one page; the page value is clamped
     f = client.get("/personal?p=now&page_inbox=5").text
-    assert len(re.findall(r'class="card"><a href="/personal/tasks/', f)) == 50 and text_of(f) is None and "(50)" in f
+    assert len(re.findall(r'class="card"[^>]*><a href="/personal/tasks/', f)) == 50 and text_of(f) is None and "(50)" in f
     # tab links drop the page
     assert 'href="/inbox?l=personal&amp;p=now"' in p2
-    assert len(re.findall(r'class="card"><a href="/personal/tasks/', client.get("/personal?page_inbox=zzz").text)) == 100
+    assert len(re.findall(r'class="card"[^>]*><a href="/personal/tasks/', client.get("/personal?page_inbox=zzz").text)) == 100
     # company lane is separate
     assert "T000" not in client.get("/company").text
 

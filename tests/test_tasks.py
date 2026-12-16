@@ -189,8 +189,8 @@ def test_ui_html_features(client):
         assert 'name="viewport"' in page
         assert "data-lucide=" in page
     assert re.search(r'<svg data-lucide="[a-z0-9-]+"', html)
-    # fixerLive script (base.html) and PWA register script on every page, /flow.json poll on home, inbox summary-bar script on each lane inbox (/personal, /company).
-    assert html.count("<script") == len(pages) * 2 + 3
+    # fixerLive script (base.html) and PWA register script on every page, /flow.json poll on home, inbox summary-bar script and in-place card button script on each lane inbox (/personal, /company).
+    assert html.count("<script") == len(pages) * 2 + 5
     assert html.replace('navigator.serviceWorker.register("/sw.js")', "").count("register(") == 0
 
 

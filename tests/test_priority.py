@@ -180,12 +180,15 @@ def test_inbox_icon_only_summary_and_no_priority_filter(client):
 def test_list_start_stop_button_switches_now_and_prep(client):
     tid = db.create_task("personal", "toggle", triage="now")["id"]
     page = client.get("/inbox").text
-    assert 'data-run-toggle="stop"' in page and f"/personal/tasks/{tid}/triage-toggle" in page
+    assert f"/personal/tasks/{tid}/triage-toggle" in page
+    assert 'data-run-toggle="now" class="on"' in page and 'data-run-toggle="prep" class=""' in page
+    assert ">시작<" not in page and ">멈춤<" not in page  # icon only; the label is in aria-label/title
     r = client.post(f"/personal/tasks/{tid}/triage-toggle", data={"to": "prep", "next": "/inbox"}, follow_redirects=False)
     assert r.status_code == 303 and r.headers["location"] == "/inbox"
     t = db.get_task(tid)
     assert t["triage"] == "prep" and t["status"] == "prep"
-    assert 'data-run-toggle="start"' in client.get("/inbox").text
+    page = client.get("/inbox").text
+    assert 'data-run-toggle="prep" class="on"' in page and 'data-run-toggle="now" class=""' in page
     client.post(f"/personal/tasks/{tid}/triage-toggle", data={"to": "now"}, follow_redirects=False)
     t = db.get_task(tid)
     assert t["triage"] == "now" and t["status"] == "new"
@@ -195,3 +198,11 @@ def test_list_start_stop_button_switches_now_and_prep(client):
         conn.execute("UPDATE tasks SET status = 'running' WHERE id = ?", (tid,))
     assert client.post(f"/personal/tasks/{tid}/triage-toggle", data={"to": "prep"}).status_code == 409
     assert 'data-run-toggle' not in client.get("/inbox").text
+
+
+def test_inbox_scripts_are_outside_title_and_cards_have_task_id(client):
+    tid = db.create_task("personal", "in place", triage="now")["id"]
+    page = client.get("/inbox").text
+    title = page.split("<title>", 1)[1].split("</title>", 1)[0]
+    assert "<" not in title  # a <script>/<style> inside <title> is plain text and never runs
+    assert f'data-task="{tid}"' in page and "card-acts" in page

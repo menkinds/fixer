@@ -5,7 +5,7 @@ from tests.test_mcp_dispatch import client, env, hook  # noqa: F401
 
 
 def _cards(html):
-    return re.findall(r'class="card"><a href="/(personal|company)/tasks/', html)
+    return re.findall(r'class="card"[^>]*><a href="/(personal|company)/tasks/', html)
 
 
 def test_merged_inbox_and_lane_select(client):

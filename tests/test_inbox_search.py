@@ -5,7 +5,7 @@ from tests.test_mcp_dispatch import client, env, hook  # noqa: F401
 
 
 def _titles(html):
-    return re.findall(r'class="card"><a href="/(?:personal|company)/tasks/[^"]+">\s*([^\n<]+)', html)
+    return re.findall(r'class="card"[^>]*><a href="/(?:personal|company)/tasks/[^"]+">\s*([^\n<]+)', html)
 
 
 def _mk(title, repo=None, lane="personal", extra=None):
