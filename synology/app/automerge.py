@@ -122,12 +122,19 @@ def stored_github_repos() -> list[str]:
 
 
 def known_repos(listed: list[str] | None = None) -> list[str]:
-    """listed = a GitHub repo list the caller already has. None = the list the background loop stored (no GitHub call)."""
+    """listed = a GitHub repo list the caller already has. None = the list the background loop stored (no GitHub call).
+    With a GitHub list, a repo known only from old tasks stays while it is on GitHub or has an unfinished task:
+    a deleted repo does not stay on the page forever. Without a list, every task repo stays."""
     conn = db.connect()
     try:
         saved = [r[0] for r in conn.execute("SELECT repo FROM repo_policy")]
-        used = [r[0] for r in conn.execute("SELECT DISTINCT repo FROM tasks WHERE repo IS NOT NULL AND repo != ''")]
         stored = [r[0] for r in conn.execute("SELECT repo FROM gh_repos")] if listed is None else listed
+        if stored:
+            used = [r[0] for r in conn.execute(
+                "SELECT DISTINCT repo FROM tasks WHERE repo IS NOT NULL AND repo != ''"
+                " AND status NOT IN ('done', 'closed', 'archived')")]
+        else:
+            used = [r[0] for r in conn.execute("SELECT DISTINCT repo FROM tasks WHERE repo IS NOT NULL AND repo != ''")]
     finally:
         conn.close()
     env = [x.strip() for x in load_settings().values["FIXER_REPOS"].split(",") if x.strip()]
