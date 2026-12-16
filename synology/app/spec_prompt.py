@@ -102,6 +102,7 @@ def build_follow_up(task: dict, answered: list[dict], branch: str | None) -> str
         "## Context",
         f"This is a follow-up job for the same FIXER task. Repository: `{repo}`. Pull request: {pr}. {where}",
         "An earlier job asked questions and stopped. The owner side answered them below.",
+        *([f"{BODY_HEADING}\n\n{task['body'].strip()}"] if (task.get("body") or "").strip() else []),
         "## Answers\n" + ("\n\n".join(qa) or "No answers recorded."),
         "## Requirements\n"
         "1. Continue the work on the same branch and the same pull request.\n"
@@ -180,11 +181,24 @@ def llm_expand(filled: str) -> str | None:
         return None
 
 
+BODY_HEADING = "## 본문"
+
+
+def with_body(text: str, task: dict) -> str:
+    """Add the task body under `## 본문` when the text does not hold it yet. A prompt often points at the body
+    ("목록은 본문에 있다"), and the agent sees only what is sent."""
+    body = (task.get("body") or "").strip()
+    if not body or body in text:
+        return text
+    return f"{text.rstrip()}\n\n{BODY_HEADING}\n\n{body}"
+
+
 def build_spec(task: dict, base: str = DEFAULT_BASE) -> str:
-    """Return the final spec for one send (not scrubbed). Reuses `sent_prompt` when it exists."""
+    """Return the final spec for one send (not scrubbed). Reuses `sent_prompt` when it exists.
+    A task prompt goes with the task body (the filled template already holds it)."""
     if task.get("sent_prompt"):
-        return finalize(task["sent_prompt"])
+        return finalize(with_body(task["sent_prompt"], task))
     if task.get("prompt") and task["prompt"].strip():
-        return finalize(task["prompt"])
+        return finalize(with_body(task["prompt"], task))
     filled = fill_template(task, base)
     return finalize(llm_expand(filled) or filled)

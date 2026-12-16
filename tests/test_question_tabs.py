@@ -39,7 +39,7 @@ def test_tabs_have_aria_label_with_name_and_count(client, on, tg):
     html = client.get("/questions?to=lucy").text
     tabs = tab_counts(html)
     assert tabs["owner"] == ("용용이 답할 질문 (1)", 1)
-    assert tabs["lucy"][0] == "루시가 답할 질문 (0)" and tabs["hermes"][0] == "에르메스가 답한 질문 (0)"
+    assert tabs["lucy"][0] == "루시가 답할 질문 (0)" and tabs["hermes"][0] == "에르메스가 답할 질문 (0)"
     assert 'data-tip="용용이 답할 질문 (1)"' in html
 
 
@@ -49,3 +49,21 @@ def test_empty_tab_shows_reason_and_archive_link(client):
     assert 'href="/questions?to=lucy&view=archive"' in html
     html = client.get("/questions?to=lucy&view=archive").text
     assert "보관된 질문 없음" in html and 'href="/questions?to=lucy"' in html
+
+
+@pytest.mark.parametrize("to", TABS)
+def test_every_tab_has_same_layout(client, to):
+    """Every tab: archive link on top, then the description, then the empty state with its own archive link."""
+    html = client.get(f"/questions?to={to}").text
+    top = html.index('<p class="qview">')
+    assert top < html.index('<p class="muted">', top) < html.index('class="empty-state"')
+    assert html.count(f'href="/questions?to={to}&view=archive"') >= 2
+    arch = client.get(f"/questions?to={to}&view=archive").text
+    assert "열린 질문 보기" in arch and "보관된 질문 없음" in arch
+
+
+def test_hermes_tab_does_not_switch_badges_to_archive(client, on, tg):
+    """Opening the Hermes tab keeps open counts on every tab (it used to show archive counts)."""
+    q = ask(client)
+    client.post(f"/questions/owner/{q['id']}/answer", data={"answer": "OK"})
+    assert tab_counts(client.get("/questions?to=hermes").text)["owner"][1] == 0
