@@ -337,3 +337,19 @@ def test_fix_task_on_main_still_opens_a_pr(client, env, hook, on):
     tachikoma.run_pass()
     b = hook.calls[0]["body"]
     assert "branch" not in b and b["create_pr"] is True
+
+
+def test_prompt_task_also_sends_body(client, env, hook, on):
+    """A task with its own prompt still sends the body: the prompt may point at a list that lives only there."""
+    tid = make(client, prompt="# Task: z\n\n발견 목록은 본문에 있다.", body="- `c9d6a7436e7c` tap-target {\"h\": 38}")
+    tachikoma.run_pass()
+    sent = hook.calls[0]["body"]["prompt"]
+    assert sent.startswith("# Task: z") and "`c9d6a7436e7c` tap-target" in sent
+    assert sent.index("c9d6a7436e7c") < sent.index("## Save before you finish")
+    again = tachikoma.build_prompt(db.get_task(tid))
+    assert again.count("c9d6a7436e7c") == 1  # reused sent_prompt: no second copy
+
+
+def test_follow_up_sends_body():
+    p = spec_prompt.build_follow_up({"title": "t", "repo": "a/b", "body": "목록 A"}, [{"text": "q", "answer": "a"}], "b")
+    assert "목록 A" in p
