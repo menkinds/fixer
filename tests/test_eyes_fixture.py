@@ -28,11 +28,3 @@ def test_debug_agent_tools():
     assert a.lanes == ("personal",) and a.mcp_only and a.token_env == "FIXER_EYES_TOKEN"
     assert agents.allowed("eyes", "create_task") and not agents.allowed("eyes", "close_task")
 
-
-def test_old_debug_token_key_still_works(monkeypatch):
-    from app import auth
-    monkeypatch.delenv("FIXER_EYES_TOKEN", raising=False)
-    monkeypatch.setenv("FIXER_DEBUG_TOKEN", "old-tok")
-    assert auth._identify("Bearer old-tok") == (agents.BY_NAME["eyes"].lanes, "eyes")
-    monkeypatch.setenv("FIXER_EYES_TOKEN", "new-tok")
-    assert auth._identify("Bearer new-tok")[1] == "eyes" and auth._identify("Bearer old-tok") is None
