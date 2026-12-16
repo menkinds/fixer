@@ -13,12 +13,8 @@ from .db import LANES
 AGENT_NAME = {a.token_env: a.name for a in agents.AGENTS if a.token_env}
 AGENT_LANES: dict[str, tuple[str, ...]] = {a.token_env: a.lanes for a in agents.AGENTS if a.token_env}
 # These tokens work only on /mcp, where the tool list is limited on the server. They are not valid on /api/.
-# the layout checker was renamed debug -> eyes; the old .env key keeps working until it is changed
-OLD_TOKEN_ENV = {"FIXER_EYES_TOKEN": "FIXER_DEBUG_TOKEN"}
-
-
 def token_value(env_name: str) -> str:
-    return os.environ.get(env_name) or os.environ.get(OLD_TOKEN_ENV.get(env_name, ""), "")
+    return os.environ.get(env_name, "")
 
 
 MCP_ONLY = tuple(a.name for a in agents.AGENTS if a.mcp_only)
