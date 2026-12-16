@@ -374,7 +374,7 @@ def _usage_view() -> dict | None:
     return usage.view(usage.latest())
 
 
-QTAB_NAMES = {"hermes": "에르메스가 답한 질문", "muse": "미우(뮤즈)가 답할 질문", "lucy": "루시가 답할 질문", "owner": "용용이 답할 질문"}
+QTAB_NAMES = {"hermes": "에르메스가 답할 질문", "muse": "미우(뮤즈)가 답할 질문", "lucy": "루시가 답할 질문", "owner": "용용이 답할 질문"}
 
 
 QLEVELS = {"lucy": "루시", "hermes": "에르메스", "muse": "뮤즈", "all": "전체"}
@@ -382,17 +382,15 @@ QLEVELS = {"lucy": "루시", "hermes": "에르메스", "muse": "뮤즈", "all": 
 
 def _qfilter(to: str, archive: bool, level: str | None = None):
     """The one filter of a 질문함 tab. Return (count, page): both use the same statuses and flags.
-    Tab hermes is always the archive list. The tab count and the list come from this function only."""
-    if to == "hermes":
-        statuses, extra = ("answered",), {"by_hermes": True}
-    elif to == "muse":  # Miu's box: open questions at the Muse level only, no archive view
-        statuses, extra = ("open",), {"level": "muse"}
+    Every tab has an open list and an archive (?view=archive). The tab count and the list come from this function only."""
+    if to in ("hermes", "muse"):  # each first-line box: open = at that level, archive = closed while that level held it
+        statuses, extra = (("answered",), {"level": to}) if archive else (("open",), {"level": to})
     elif not archive:
         statuses, extra = ("open",), ({"level": level or "lucy"} if to == "lucy" else {})  # lucy tab: lucy level unless filtered
     elif to == "owner":
         statuses, extra = ("answered", "withdrawn"), {}
-    else:
-        statuses, extra = ("answered", "escalated"), {"by_hermes": False}
+    else:  # Lucy archive: closed at the Lucy level (Hermes and Muse have their own archive)
+        statuses, extra = ("answered", "escalated"), {"level": "lucy"}
     count = db.count_owner_questions if to == "owner" else db.count_questions
     page = db.page_owner_questions if to == "owner" else db.page_questions
     if to == "owner" and not archive:  # the open list also holds owner-only tasks
@@ -404,20 +402,20 @@ def _questions_ctx(request: Request, to: str) -> dict:
     """Context of 질문함. Lists are sliced in SQL, 100 per page (?page=N). ?view=archive shows answered and withdrawn ones.
     Each tab count comes from `_qfilter`, the same filter as the list of that tab, in the current view."""
     q = request.query_params
-    archive_view = to == "hermes" or q.get("view") == "archive"
+    archive_view = q.get("view") == "archive"
     counts = {t: _qfilter(t, archive_view)[0]() for t in QTAB_NAMES}
     level = q.get("level") if q.get("level") in QLEVELS else "lucy"
     count, page = _qfilter(to, archive_view, level)
     pg = paging.build(request, "page", q.get("page"), count())
     rows, _ = page(pg["page"])
     tabs = [dict(key=t, name=QTAB_NAMES[t], count=counts[t], label=f"{QTAB_NAMES[t]} ({counts[t]})",
-                 href=f"/questions?to={t}" + ("&view=archive" if archive_view and t not in ("hermes", "muse") else ""))
+                 href=f"/questions?to={t}" + ("&view=archive" if archive_view else ""))
             for t in QTAB_NAMES]
     levels = [dict(key=k, name=n, active=k == level, href=f"/questions?to=lucy&level={k}",
                    count=db.count_questions(("open",), level=None if k == "all" else k)) for k, n in QLEVELS.items()]
     return dict(lane=None, active="questions", to=to, m=muse_status.view() if to == "muse" else None, archive_view=archive_view, rows=rows, pg=pg, tabs=tabs,
                 levels=levels if to == "lucy" and not archive_view else None, level=level,
-                archive_count=_qfilter(to, True)[0]() if to not in ("hermes", "muse") else counts[to])
+                archive_count=_qfilter(to, True)[0]())
 
 
 @router.get("/questions", response_class=HTMLResponse)
