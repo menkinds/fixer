@@ -824,6 +824,23 @@ def set_priority(request: Request, lane: str, task_id: str, priority: str = Form
     return RedirectResponse(_safe_next(next, f"/{lane}/tasks/{task_id}"), status_code=303)
 
 
+@router.post("/{lane}/tasks/{task_id}/triage-toggle", dependencies=_SAME_SITE)
+def toggle_triage(request: Request, lane: str, task_id: str, to: str = Form(""), next: str = Form("")):
+    """Start or stop from the list: switch the triage between now (start) and prep (stop). Nothing else changes."""
+    _lane(lane)
+    task = _task(lane, task_id)
+    if to not in ("now", "prep"):
+        return _task_page(request, lane, task, "분류는 바로 또는 준비 필요만 고를 수 있습니다.", 400)
+    if task["status"] not in db.TRIAGE_OPEN:
+        return _task_page(request, lane, task, "이미 진행 중이거나 끝난 작업은 시작·멈춤을 바꿀 수 없습니다.", 409)
+    try:
+        db.update_task(task_id, {"triage": to})
+    except db.TaskError as e:
+        return _task_page(request, lane, task, e.message, e.code)
+    tachikoma.kick()
+    return RedirectResponse(_safe_next(next, f"/{lane}/tasks/{task_id}"), status_code=303)
+
+
 @router.post("/{lane}/tasks/{task_id}/attachments", dependencies=_SAME_SITE)
 async def add_attachments(request: Request, lane: str, task_id: str, images: list[UploadFile] = File(default_factory=list),
                           next: str = Form("")):

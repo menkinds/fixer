@@ -3,6 +3,7 @@
 > 최종 갱신: 2026-12-15
 
 ## 현재 상태
+- 2026-12-16 (목록 시작·멈춤 버튼): 카드에 분류 바로↔준비 필요 토글 버튼, 경로 triage-toggle. test_priority 14개 통과, 브라우저·참고 이미지 미확인. [[fixer-2026-12-16-runner-hook-20261216-070239-ac406f]]
 - 2026-12-15 (미우 접속 표시·ask_lucy 경로): 토큰 이름 `miu`(role muse)도 muse 마지막 호출로 기록, 뮤즈의 ask_lucy는 Hermes를 거치지 않고 바로 루시에게. 새 테스트 tests/test_muse_named_miu.py. [[fixer-2026-12-15-miu-presence-ask-lucy]]
 - 2026-12-14 (문서함 검색줄·태그 재요청): 이미 반영됨(#193 병합), 코드 변경 없음, 참고 이미지 302로 못 봄. [[fixer-2026-12-14-runner-hook-20261214-090159-85f7ef-2]]
 - 2026-12-14 (CI 수정 #191): 태그 줄 클래스가 `chips hscroll`로 바뀐 뒤 옛 단언(`class="chips"`)이 깨진 test_repos_events_speed 1건을 갱신. 해당 파일 11개 통과, 전체 재실행은 미확인. [[fixer-2026-12-14-runner-hook-20261214-115653-5d1153]]
