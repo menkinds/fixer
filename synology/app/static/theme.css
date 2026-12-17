@@ -2,7 +2,7 @@
 :root{
 --bg:#07060d;--surface:#100e1c;--surface-2:#171429;--line:#2a2540;--text:#e9e6ff;--muted:#8d88aa;
 --neon-magenta:#ff2bd6;--neon-cyan:#00f0ff;--neon-yellow:#fcee0a;--neon-red:#ff3b5c;--neon-green:#3dffa2;
---brand:var(--neon-cyan);--accent:var(--neon-magenta);--warn:var(--neon-yellow);--danger:var(--neon-red);--ok:var(--neon-green);
+--brand:var(--neon-cyan);--accent:var(--neon-magenta);--warn:var(--neon-yellow);--danger:var(--neon-red);--ok:var(--neon-green);--miu:var(--neon-green);
 --glow-cyan:0 0 6px rgba(0,240,255,.55),0 0 18px rgba(0,240,255,.25);
 --glow-magenta:0 0 6px rgba(255,43,214,.55),0 0 18px rgba(255,43,214,.25);
 --glow-yellow:0 0 6px rgba(252,238,10,.55),0 0 18px rgba(252,238,10,.25);

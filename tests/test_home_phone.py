@@ -144,7 +144,7 @@ def test_phone_css_no_forced_width_and_no_touch_tooltip(client, env):
 
 def test_question_route_edges_exist(client, env):
     html = client.get("/").text
-    for e in ("edge-review", "edge-you-lucy"):  # Hermes -> Lucy and Lucy -> YongJin
+    for e in ("edge-review", "edge-miu-fixer", "edge-miu-lucy", "edge-you-lucy"):  # 에르메스 -> 미우, 미우 -> FIXER, 미우 -> 루시, 루시 -> 용용
         assert html.count(f'data-edge="{e}"') == 2
 
 
