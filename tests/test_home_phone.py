@@ -20,7 +20,6 @@ def test_title_legend_panel_and_toggle_are_gone(client, env):
     html = client.get("/").text
     assert 'id="apps-slot"' not in html and 'id="apps-toggle"' not in html and 'id="flow-legend"' not in html
     assert "작업 흐름 <button" not in html
-    assert 'id="flow-note"' in html and 'id="fresh-legend"' in html
     assert "#apps-slot" not in BASE and ".appsbtn" not in BASE and "860px" not in BASE
 
 
@@ -186,3 +185,21 @@ def test_lara_arcs_in_both_svgs_no_number_badge_and_text(client, env):
     assert re.search(r"\.flowsvg \.larc\.on\{display:inline", BASE)
     assert re.search(r"prefers-reduced-motion: reduce\)\{[^\n]*\.flowsvg \.larc[,{]", BASE)
     assert "pointer-events:none" in BASE.split(".flowsvg .larc{")[1].split("}")[0]
+
+
+def test_home_legend_block_is_removed_and_flow_stays(client, env):
+    r = client.get("/")
+    assert r.status_code == 200
+    html = r.text
+    for gone in ('id="fresh-legend"', 'id="badge-legend"', 'id="flow-note"', "점선 링", "분홍 숫자",
+                 "아이콘을 누르면 해당 질문함·화면으로 이동", '"flow-note"', "flegend"):
+        assert gone not in html, gone
+    assert "flegend" not in BASE and "#flow-note" not in BASE
+    assert 'id="flow"' in html and "<svg" in html
+    # the inline script must not look up an id that no longer exists
+    ids = set(re.findall(r'\bid="([^"]+)"', html))
+    for used in re.findall(r'getElementById\("([^"]+)"\)', html):
+        assert used in ids, used
+    d = client.get("/flow.json").json()
+    for k in ("open_questions", "escalated", "scheduler_tick"):
+        assert k in d
