@@ -37,7 +37,7 @@ var fresh=new DOMParser().parseFromString(h,'text/html').querySelector('.card[da
 <details class="sec" id="sec-{{ key }}"{% if opened %} open{% endif %}><summary>{{ icon(ic) }} {{ label }} ({{ pg.total }})</summary>
 {% for t in items %}
 <div class="card" data-task="{{ t.id }}"><a href="/{{ t.lane }}/tasks/{{ t.id }}?next={{ next_here|urlencode }}">
-  {{ t.title }}
+  <span class="ctitle">{{ t.title }}</span>
   {{ pri_badge(t) }}
   {% if not lane %}<span class="badge">{{ icon(LANE_ICON[t.lane]) }} {{ LANE_LABEL[t.lane] }}</span>{% endif %}
   <span class="badge s-{{ t.status }}">{{ STATUS_LABEL[t.status] }}</span>
