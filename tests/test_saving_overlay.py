@@ -6,10 +6,10 @@ from tests.test_attachments import client, env  # noqa: F401
 T = Path(__file__).resolve().parent.parent / "synology/app/templates"
 
 
-def test_save_button_has_no_text():
+def test_save_button_has_text():
     for name in ("new.html", "task.html"):
         html = (T / name).read_text(encoding="utf-8")
-        assert "icon('save') }} 저장" not in html, name
+        assert "icon('save') }} 저장</button>" in html, name
         assert 'aria-label="저장"' in html, name
         assert "data-saving" in html, name
 

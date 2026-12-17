@@ -5,7 +5,7 @@
 {% block main %}
 {% if msg_text %}<p class="muted" role="status">{{ icon('check') }} {{ msg_text }}</p>{% endif %}
 <div class="pagehead"><h1>{{ LANE_LABEL[lane] }} · 작업</h1>
-  <button type="submit" form="edittask" aria-label="저장" title="저장">{{ icon('save') }}</button></div>
+  <button type="submit" form="edittask" aria-label="저장" title="저장">{{ icon('save') }} 저장</button></div>
 <p>상태: <span class="badge s-{{ task.status }}">{{ STATUS_LABEL[task.status] }}</span></p>
 {% if task.owner_only %}<p><span class="badge" data-owner-only title="주인만 할 수 있는 작업. 코딩 에이전트에 보내지 않습니다" aria-label="주인 결정">{{ icon('user-round-check') }} 주인 결정</span></p>{% endif %}
 <p>우선순위: <span class="badge pri-{{ task.priority }}" aria-label="우선순위: {{ PRIORITY_LABEL[task.priority] }}">{% if task.priority in PRIORITY_ICON %}{{ icon(PRIORITY_ICON[task.priority]) }} {% endif %}{{ PRIORITY_LABEL[task.priority] }}</span></p>
