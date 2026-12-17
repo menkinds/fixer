@@ -222,10 +222,10 @@ def test_usage_empty_series_hidden_and_muted(client, env, hook, on):
     add_old(env, "seven_day", [0.2, 0.4], hours=1)
     t = client.get("/usage").text
     assert 'data-series="lara-seven"' in t
-    for k in ("lucy", "motoko", "lara-five"):
+    for k in ("lucy", "motoko", "muse", "lara-five"):
         assert f'data-series="{k}"' not in t
         assert f'data-legend-item="{k}" data-muted' in t
-    assert t.count("기록 없음") == 3
+    assert t.count("기록 없음") == 4
     assert 'data-card="lucy"' not in t and 'data-card="lara-seven"' in t
     svg = t.split("data-chart")[1].split("</svg>")[0]  # the chart only, not the icons
     assert svg.count("<path") == 1 and "<polyline" not in svg
