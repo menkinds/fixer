@@ -29,10 +29,13 @@ CI는 기본이 자동입니다: 그 저장소 PR에서 GitHub Actions가 돈 �
     <option value="on" {{ 'selected' if p.ci_mode == 'on' }}>있음 (직접 지정)</option>
     <option value="off" {{ 'selected' if p.ci_mode == 'off' }}>없음 (직접 지정)</option>
   </select>
+  <p class="muted ci-note">{% if p.ci_mode == 'on' %}직접 '있음'으로 지정해 CI를 기다립니다.{% elif p.ci_mode == 'off' %}직접 '없음'으로 지정해 CI를 기다리지 않습니다.{% elif p.ci_detected %}자동: PR에서 CI가 돈 적이 있어 '있음'으로 봅니다.{% elif p.ci_detected == false %}자동: PR에서 CI가 돈 적이 없어 '없음'으로 봅니다.{% else %}자동: 아직 확인하지 못해 '없음'으로 봅니다(1시간마다 재확인).{% endif %}</p>
   <label for="dt-{{ loop.index }}">배포 작업 이름</label>
   <input type="text" id="dt-{{ loop.index }}" name="deploy_task" value="{{ p.deploy_task }}" placeholder="bot-update-fixer" autocomplete="off">
-  <button type="submit">{{ icon('save') }} 저장</button>
+  <button type="submit" class="save-btn">{{ icon('save') }} 저장</button>
 </form>
 {% else %}<p class="muted">{% if q %}'{{ q }}'에 맞는 저장소가 없습니다.{% else %}저장소가 없습니다.{% endif %}</p>{% endfor %}
+<style>form.card .save-btn{background:var(--surface-2);color:var(--muted);border:1px solid var(--line);box-shadow:none}form.card.dirty .save-btn{background:var(--brand);color:var(--bg);border-color:var(--brand);box-shadow:var(--glow-cyan)}.ci-note{margin:4px 0 8px}</style>
+<script>Array.prototype.forEach.call(document.querySelectorAll('form.card'),function(f){var h=function(){f.classList.add('dirty')};f.addEventListener('input',h);f.addEventListener('change',h);});</script>
 {{ pager(pg) }}
 {% endblock %}
