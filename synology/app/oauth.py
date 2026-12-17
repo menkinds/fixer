@@ -40,7 +40,6 @@ CSP = "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-acti
 EMAIL_HEADER = "Cf-Access-Authenticated-User-Email"
 
 CSS = """:root{--bg:#141413;--panel:#1d1d1b;--panel2:#22221f;--ink:#ecebe6;--mute:#a8a69e;--line2:#34342f;--acc:#e8b25c;--acc-ink:#141413;--link:#e8b25c;--chip:#262624;color-scheme:dark}
-@media (prefers-color-scheme: light){:root{--bg:#f6f5f1;--panel:#ffffff;--panel2:#f3f1ec;--ink:#1d1d1b;--mute:#5f5d57;--line2:#d3d0c8;--acc:#8f5714;--acc-ink:#ffffff;--link:#7d4b10;--chip:#ece9e2;color-scheme:light}}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 "Pretendard","Noto Sans KR","Malgun Gothic",system-ui,sans-serif}
 a{color:var(--link)}
@@ -271,7 +270,13 @@ def owner_gate(request: Request) -> HTMLResponse | None:
     FIXER_OAUTH_ALLOWED_EMAILS. An empty list approves nobody. Never use the email elsewhere."""
     email = request.headers.get(EMAIL_HEADER, "").strip().lower()
     if not email:
-        return _message_page("먼저 로그인하세요", "Google 로그인(Cloudflare Access) 후에 다시 열어 주세요.", 403)
+        back = request.url.path if request.url.path.startswith("/") else "/"
+        return _page(
+            '<main class="gate"><p class="brand">FIXER</p><h1>먼저 로그인하세요</h1>'
+            '<p class="muted">관리자 화면은 로그인한 소유자만 열 수 있습니다. '
+            f'로그인하면 이 화면({html.escape(back)})으로 돌아옵니다.</p>'
+            f'<p class="inline"><a class="btn primary" href="{html.escape(back, quote=True)}">로그인</a>'
+            '<a class="btn" href="/">홈으로</a></p></main>', 403)
     owners = owner_emails()
     if not owners:
         return _message_page("소유자 설정 필요", "FIXER_OAUTH_ALLOWED_EMAILS에 소유자 이메일이 없어 아무도 승인할 수 없습니다.", 403)
