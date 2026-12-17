@@ -234,7 +234,8 @@ SPIKE_RISE = 30.0  # a rise of more than 30 points between two samples is a spik
 KST_TZ = timezone(timedelta(hours=9))
 STALE_HOURS = 48  # a series whose newest sample is older than this is flagged stale
 # Color tokens from static/theme.css: Lara cyan, Lucy magenta, Motoko yellow.
-AGENT_COLORS = {"lara": "var(--neon-cyan)", "lucy": "var(--neon-magenta)", "motoko": "var(--neon-yellow)"}
+AGENT_COLORS = {"lara": "var(--neon-cyan)", "lucy": "var(--neon-magenta)", "motoko": "var(--neon-yellow)",
+                "muse": "var(--neon-green)"}
 
 
 def agent_series(agent: str, days: int) -> list[dict]:
@@ -305,6 +306,8 @@ def reset_lines(days: int, t0: float, t1: float) -> list[tuple[str, str, list[in
         out.append(("lara-five", "라라 5시간", merge_close(lara_resets("five_reset", t0, t1))))
     lucy = [u for v in db.agent_resets_between("lucy", int(t0), int(t1) + 1) if (u := _unix(v)) is not None]
     out.append(("lucy", "루시", merge_close(lucy)))
+    muse = [u for v in db.agent_resets_between("muse", int(t0), int(t1) + 1) if (u := _unix(v)) is not None]
+    out.append(("muse", "미우", merge_close(muse)))
     return out
 
 
@@ -331,6 +334,8 @@ def chart_model(days: int, now_unix: float | None = None) -> dict:
          _unix(last.get("five_reset"))),
         ("lucy", "루시", "lucy", "", [(s["t"], s["v"]) for s in agent_series("lucy", days)], lucy_reset),
         ("motoko", "모토코", "motoko", "", [(s["t"], s["v"]) for s in agent_series("motoko", days)], None),
+        ("muse", "미우", "muse", "", [(s["t"], s["v"]) for s in agent_series("muse", days)],
+         _unix(db.latest_agent_reset("muse"))),
     ]
     out = []
     for key, label, agent, dash, pts, reset_at in raw:

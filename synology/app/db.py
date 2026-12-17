@@ -1737,7 +1737,7 @@ def answered_questions(task_id: str) -> list[dict]:
 
 # --- webhook dedup, agent presence, agent usage ---
 AGENTS = ("lucy", "lara", "motoko", "tachikoma")
-REPORT_AGENTS = ("lucy", "motoko")
+REPORT_AGENTS = ("lucy", "motoko", "muse")
 
 
 def claim_webhook(job_id: str) -> bool:

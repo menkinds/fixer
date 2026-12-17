@@ -123,7 +123,7 @@ TOOLS = [
      "Lucy webhook (question_asked, once). note = short reason (required).",
      _schema({"id": _S, "note": _S}, ["id", "note"])),
     ("report_usage",
-     "Report the usage of an agent for the FIXER home page. Needs a token with both lanes (Lucy).",
+     "Report the usage of an agent for the FIXER home and usage pages. Needs a token with both lanes (Lucy), or Muse for itself (agent=muse; it can read its free weekly limit and reset time). The server keeps every report; the page shows the last one.",
      _schema({"agent": {"type": "string", "enum": list(db.REPORT_AGENTS)},
               "percent_used": {"type": "number", "minimum": 0, "maximum": 100}, "plan_note": _S,
               "reset_at": {"type": ["string", "number"],
@@ -297,12 +297,15 @@ def _withdraw_owner_question(args: dict, lanes: tuple[str, ...]) -> dict:
     return q
 
 
-def _report_usage(args: dict, lanes: tuple[str, ...]) -> dict:
-    if not set(db.LANES) <= set(lanes):
+def _report_usage(args: dict, lanes: tuple[str, ...], role: str | None = None) -> dict:
+    own = role == "muse"  # Muse has one lane; it may report only its own usage
+    if not own and not set(db.LANES) <= set(lanes):
         raise ToolFail(403, "report_usage needs a token with both lanes")
-    agent = args.get("agent", "lucy")
+    agent = args.get("agent", "muse" if own else "lucy")
     if agent not in db.REPORT_AGENTS:
-        raise ToolFail(400, "agent must be lucy or motoko")
+        raise ToolFail(400, "agent must be lucy, motoko or muse")
+    if own and agent != "muse":
+        raise ToolFail(403, "muse may report only its own usage")
     pct = args.get("percent_used")
     if isinstance(pct, bool) or not isinstance(pct, (int, float)) or not 0 <= pct <= 100:
         raise ToolFail(400, "percent_used must be a number from 0 to 100")
@@ -673,7 +676,7 @@ def _run(name: str, args: dict, lanes: tuple[str, ...], actor: str, role: str | 
                       note=f"{args['action']}: {(args.get('answer') or '')[:150]}")
         return out
     if name == "report_usage":
-        return _report_usage(args, lanes)
+        return _report_usage(args, lanes, role)
     if name == "report_event":
         if role in agents.FIXED_NAME:  # muse: its own name, limited kinds
             return _report_event(args, lanes, actor=actor, kinds=HERMES_EVENT_KINDS)
