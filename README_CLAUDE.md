@@ -3,6 +3,7 @@
 > 최종 갱신: 2026-12-16
 
 ## 현재 상태
+- 2026-12-17 (미우 권한·actor miu·운영 규칙): muse는 owner_only·priority top 작업 불가, report_event 종류 제한, actor는 항상 miu, get_ops_rules/set_ops_rules 추가·/hermes에 읽기 전용 표시. [[fixer-2026-12-17-miu-shared-role]]
 - 2026-12-17 (미우 우선 이벤트): `FIXER_MIU_FIRST_EVENTS=1`이면 개인 레인 루시 이벤트를 미우가 먼저 받고, 공유 claim·시간 초과 폴백·`escalate_event_to_lucy`·`list_pending_events` 추가. 기본 꺼짐. 관련 368개 통과, 전체 스위트는 시간 제한으로 일부만. [[fixer-2026-12-17-miu-first-events]]
 - 2026-12-17 (PR #222 CI 수정): hermes.html 요약 경고색의 hex 대체값 제거, var(--warn)만 사용. 관련 31개 통과. [[fixer-2026-12-17-ci-fix-pr222-hermes-hex]]
 - 2026-12-17 (에르메스·미우 상태 1번): 맨 위 한 줄 요약 추가, 2·3번 미처리, 브라우저 미확인. [[fixer-2026-12-17-runner-hook-20261217-054736-6f6ff0]]
