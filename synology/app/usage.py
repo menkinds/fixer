@@ -236,6 +236,32 @@ STALE_HOURS = 48  # a series whose newest sample is older than this is flagged s
 # Color tokens from static/theme.css: Lara cyan, Lucy magenta, Motoko yellow.
 AGENT_COLORS = {"lara": "var(--neon-cyan)", "lucy": "var(--neon-magenta)", "motoko": "var(--neon-yellow)",
                 "muse": "var(--neon-green)"}
+# Lara's 5-hour line is a lighter cyan than her weekly line (theme tokens only, no hex literal).
+SERIES_COLORS = {"lara-five": "color-mix(in srgb, var(--neon-cyan) 45%, var(--bg))"}
+TAIL_MIN_PERCENT = 95.0  # a series this full at its last sample is held flat until its reset
+
+
+def path_coords(pts, resets, reset_at, now) -> list[tuple[float, float]]:
+    """Path vertices (t, v) of one series: real samples plus synthetic hold/drop vertices at stored resets.
+
+    Between two samples with stored reset(s) R (t1 < R <= t2): hold to (R, v_prev), drop to (R, 0), then on.
+    After the last sample (only when it is >= 95%): hold to now, or hold to the reset and drop when it has passed."""
+    out: list[tuple[float, float]] = []
+    for t, v in pts:
+        if out:
+            pt, pv = out[-1][0], out[-1][1]
+            for r in resets:
+                if pt < r <= t:
+                    out += [(r, pv), (r, 0.0)]
+                    pv = 0.0
+        out.append((t, v))
+    t_last, v_last = pts[-1]
+    if v_last >= TAIL_MIN_PERCENT and reset_at and reset_at > t_last:
+        if now < reset_at:
+            out.append((now, v_last))
+        else:
+            out += [(reset_at, v_last), (reset_at, 0.0), (now, 0.0)]
+    return out
 
 
 def agent_series(agent: str, days: int) -> list[dict]:
@@ -327,6 +353,12 @@ def chart_model(days: int, now_unix: float | None = None) -> dict:
     lara = series(days)
     last = latest() or {}
     lucy_reset = _unix(db.latest_agent_reset("lucy"))
+    # Stored resets for the paths (always the full list, whatever reset_lines shows for this range).
+    agent_r = lambda a: merge_close([u for v in db.agent_resets_between(a, int(t0), int(t1) + 1)  # noqa: E731
+                                     if (u := _unix(v)) is not None])
+    path_resets = {"lara-seven": merge_close(lara_resets("seven_reset", t0, t1)),
+                   "lara-five": merge_close(lara_resets("five_reset", t0, t1)),
+                   "lucy": agent_r("lucy"), "muse": agent_r("muse"), "motoko": []}
     raw = [
         ("lara-seven", "라라 주간", "lara", "", [(s["t"], s["seven"]) for s in lara if s["seven"] is not None],
          _unix(last.get("seven_reset"))),
@@ -339,21 +371,21 @@ def chart_model(days: int, now_unix: float | None = None) -> dict:
     ]
     out = []
     for key, label, agent, dash, pts, reset_at in raw:
-        item = {"key": key, "label": label, "agent": agent, "color": AGENT_COLORS[agent], "dash": dash,
+        item = {"key": key, "label": label, "agent": agent, "color": SERIES_COLORS.get(key, AGENT_COLORS[agent]), "dash": dash,
                 "n": len(pts), "path": "", "points": [], "cur": None, "max": None, "reset_text": "—",
                 "last_at": None, "age_min": None, "stale": False}
         if pts:
-            coords, prev = [], None
+            prev = None
             for t, v in pts:
                 x, y = X(t), Y(v)
-                coords.append(f"{x:g},{y:g}")
                 tip = f"{label} {v:g}% · {_fmt_time(t)}"
                 spike = prev is not None and v - prev > SPIKE_RISE
                 if spike:
                     tip += f" · 급증 +{v - prev:g}p"
                 item["points"].append({"x": x, "y": y, "tip": tip, "spike": spike})
                 prev = v
-            item["path"] = "M" + " L".join(coords)
+            verts = path_coords(pts, path_resets[key], reset_at, t1)
+            item["path"] = "M" + " L".join(f"{X(t):g},{Y(v):g}" for t, v in verts)
             item["last_at"] = datetime.fromtimestamp(pts[-1][0], timezone.utc).isoformat(timespec="seconds")
             item["age_min"] = int((t1 - pts[-1][0]) // 60)
             item["stale"] = item["age_min"] > STALE_HOURS * 60

@@ -373,3 +373,82 @@ def test_no_stored_reset_no_line_and_page(client, env, hook, on):
     _lara_resets(env, [(-3600, None, int(now - 86400))])
     t = client.get("/usage").text
     assert 'data-reset="lara-seven"' in t and "라라 주간 리셋" in t
+
+
+# ---- hold-then-drop at a reset, and the lighter Lara 5-hour color ---------------------------------
+
+def _xy(now, days):
+    p = usage.PLOT
+    pw, ph = p["w"] - p["l"] - p["r"], p["h"] - p["t"] - p["b"]
+    t0 = now - days * 86400
+    return (lambda t: round(p["l"] + (min(max(t, t0), now) - t0) / (now - t0) * pw, 1),
+            lambda v: round(p["t"] + ph - min(max(v, 0), 100) / 100 * ph, 1))
+
+
+def _pts(m, key):
+    s = next(i for i in m["series"] if i["key"] == key)
+    return s, [tuple(float(c) for c in v.split(",")) for v in s["path"][1:].split(" L")]
+
+
+def test_reset_hold_then_vertical_drop(client, env, hook, on):
+    sent(client, env, hook, on)
+    now = time.time()
+    R = int(now - 3600 * 4)
+    _lucy_reset(env, 99.8, -3600 * 6, R)
+    _agent(env, "lucy", [(3.0, -3600 * 2)])
+    m = usage.chart_model(1, now)
+    X, Y = _xy(now, 1)
+    s, v = _pts(m, "lucy")
+    assert len(v) == 4 and v[1] == (X(R), Y(99.8)) and v[2] == (X(R), Y(0))
+    assert v[0][0] != v[1][0] and v[3][1] == Y(3.0)
+    assert s["n"] == 2 and len(s["points"]) == 2  # no dot for synthetic vertices
+    t = client.get("/usage").text
+    assert t.split('data-series="lucy"')[1].split("</svg>")[0].count('class="pt') == 2
+
+
+def test_no_reset_keeps_straight_line(client, env, hook, on):
+    sent(client, env, hook, on)
+    now = time.time()
+    _agent(env, "lucy", [(20.0, -3600 * 6), (30.0, -3600 * 2)])
+    s, v = _pts(usage.chart_model(1, now), "lucy")
+    assert len(v) == 2
+
+
+def test_tail_hold_and_drop(client, env, hook, on):
+    sent(client, env, hook, on)
+    now = time.time()
+    _lucy_reset(env, 97.0, -3600 * 2, int(now + 3600))  # reset still ahead
+    s, v = _pts(usage.chart_model(1, now), "lucy")
+    X, Y = _xy(now, 1)
+    assert len(v) == 2 and v[1] == (X(now), Y(97.0)) and len(s["points"]) == 1
+    # reset already passed: hold to R, drop, continue at 0 to now
+    c = sqlite3.connect(env / "fixer.db")
+    c.execute("DELETE FROM agent_usage")
+    c.commit()
+    c.close()
+    R = int(now - 600)
+    _lucy_reset(env, 97.0, -3600 * 2, R)
+    s, v = _pts(usage.chart_model(1, now), "lucy")
+    assert v[1:] == [(X(R), Y(97.0)), (X(R), Y(0)), (X(now), Y(0))] and len(s["points"]) == 1
+
+
+def test_lara_five_path_uses_resets_on_7d_view(client, env, hook, on):
+    sent(client, env, hook, on)
+    now = time.time()
+    R = int(now - 3600 * 3)
+    _lara_resets(env, [(-3600 * 5, R, R + 99999), (-3600 * 2, R + 18000, R + 99999)])
+    m = usage.chart_model(7, now)
+    assert not [r for r in m["resets"] if r["key"] == "lara-five"]  # lines stay hidden
+    X, Y = _xy(now, 7)
+    s, v = _pts(m, "lara-five")
+    assert (X(R), Y(0)) in v and len(v) == 4 and s["n"] == 2
+
+
+def test_lara_five_color_lighter_no_hex(client, env, hook, on):
+    sent(client, env, hook, on)
+    now = time.time()
+    _lara_resets(env, [(-3600, None, None)])
+    m = usage.chart_model(1, now)
+    c = {i["key"]: i["color"] for i in m["series"]}
+    assert c["lara-five"] != c["lara-seven"] and "var(--neon-cyan)" in c["lara-five"]
+    assert "#" not in c["lara-five"]
