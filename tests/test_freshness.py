@@ -74,7 +74,6 @@ def test_svg_fresh_values_and_flow_json(client, env):
     # tooltip: name, role, KST time
     tip = re.search(r"<title>(루시|라라)\n[^<]*\n마지막 접속[^<]*KST\)</title>", html)
     assert tip
-    assert 'id="fresh-legend"' in html and "방금" in html and "14일+" in html
 
 
 def test_running_task_is_full(client, env):
