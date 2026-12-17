@@ -3,6 +3,7 @@
 > 최종 갱신: 2026-12-16
 
 ## 현재 상태
+- 2026-12-17 (라라 호 CI 수정): 호 그룹을 라라 노드 밖 형제로 옮겨 test_home_agents_are_circles... 통과. [[fixer-2026-12-17-lara-arcs-ci-fix]]
 - 2026-12-17 (runner 빈 요청): 작업 지시 없이 코드 조각만 도착해 코드 변경 없음. [[repo-2026-12-17-runner-hook-20261217-113439-a67798]]
 - 2026-12-17 (라라 회전 호·폰 앱 4개): 숫자 배지 대신 실행 수만큼 회전 호(최대 6), 폰 앱 칩 8→4. 브라우저 미확인. [[fixer-2026-12-17-lara-arcs-apps4]]
 - 2026-12-17 (/hermes 500 긴급 수정): ops_rules_default.md를 package-data에 추가, 파일 없어도 ops_rules()가 500 안 냄, 전 파일 패턴 검사 테스트. [[fixer-2026-12-17-ops-rules-package-data]]

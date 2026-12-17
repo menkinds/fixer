@@ -174,8 +174,8 @@ class _Svg:
         out.append(f"<title>{escape(tip)}</title>")
         hw = hw or max(size, 56)  # tap area: width hw, from hw/2 above the centre down to the label
         out.append(f'<rect class="hit" x="{cx - hw / 2:g}" y="{cy - hw / 2:g}" width="{hw:g}" height="{hh or hw + 30:g}" fill="transparent"/>')
-        if key == "lara":
-            out.append(self.lara_arcs(cx, cy, size / 2 + 7, run))
+        if key == "lara":  # sibling drawn just before the node (not nested: the node group's first </g> must still follow the "sq" circle)
+            self.body.append(self.lara_arcs(cx, cy, size / 2 + 7, run))
         if kind == "agent" or round_:  # agent icons are circles
             out.append(f'<circle class="sq" cx="{cx:g}" cy="{cy:g}" r="{size / 2:g}" fill="url(#nf{self.sfx})"/>')
         else:
