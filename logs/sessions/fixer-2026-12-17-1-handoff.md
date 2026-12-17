@@ -9,7 +9,7 @@ hub: "[[gbrain-notes/bossard/project-logs/fixer/README_CLAUDE.md|README_CLAUDE]]
 pair: "[[fixer-2026-12-17-1-case]]"
 prev: "[[fixer-2026-12-16-1-handoff]]"
 next: ""
-gbrain: "미전송"
+gbrain: "전송됨"
 ---
 
 # 2026-12-17 — CI 실패 병목: 고치는 작업 15분 뒤 생성, 실패 로그 첨부, 3번 넘으면 루시 알림
