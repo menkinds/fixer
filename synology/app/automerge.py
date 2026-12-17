@@ -25,8 +25,10 @@ NO_CI_DEFAULT = {"menkinds/parts", "menkinds/studios"}
 ACTIVE = ("ci_wait", "deploy_wait", "mainci_wait")
 GOOD_CONCLUSIONS = ("success", "neutral", "skipped")
 # A review PR that blocks other tasks of its repo (no time limit there, a person must act):
-CI_FIX_AFTER_HOURS = 2     # its CI is red this long: FIXER makes one task that fixes that PR
-STALL_ALERT_HOURS = 3      # blocked this long: one Telegram alert a day
+CI_FIX_AFTER_HOURS = 0.25  # its CI is red this long: FIXER makes one task that fixes that PR
+CONFLICT_WAKE_AFTER_HOURS = 2  # a merge conflict this long: Lucy is woken
+MAX_CI_FIX_TASKS = 3       # fix tasks for one PR; after that Lucy decides (fix by hand or close the PR)
+STALL_ALERT_HOURS = 1      # blocked this long: one Telegram alert a day
 CONFLICT = "conflict"      # ci_result of a review PR that GitHub reports as dirty (merge conflict)
 CHECK_FAIL = "PR 상태를 확인하지 못함"  # pipeline note prefix when the PR state could not be read
 _lock = threading.RLock()
@@ -872,6 +874,14 @@ def _open_fix_task(pr_url: str, head_sha: str | None = None) -> bool:
         conn.close()
 
 
+def _fix_task_count(pr_url: str) -> int:
+    conn = db.connect()
+    try:
+        return conn.execute("SELECT COUNT(*) FROM tasks WHERE fix_pr = ? AND status != 'archived'", (pr_url,)).fetchone()[0]
+    finally:
+        conn.close()
+
+
 def _review_stall(task: dict, row: dict, ref: tuple[str, int], pr: dict) -> None:
     hours = _age(row["stage_since"]) / 3600
     if hours < CI_FIX_AFTER_HOURS:
@@ -885,13 +895,20 @@ def _review_stall(task: dict, row: dict, ref: tuple[str, int], pr: dict) -> None
         except github.GitHubError:
             runs = None
         red = [r["name"] for r in runs or [] if r["status"] == "completed" and r["conclusion"] not in GOOD_CONCLUSIONS]
-        if red:
+        if red and _fix_task_count(row["pr_url"]) >= MAX_CI_FIX_TASKS:
+            job = f"{row.get('job_id') or task['id']}+ci-stuck"
+            if db.get_lucy_event(lucy_webhook.job_event_id(task["id"], job, "ci_stuck")) is None:
+                lucy_webhook.notify(task, job, row.get("test_summary") or "", event_type="ci_stuck", rules=["ci_red"],
+                                    detail=f"{MAX_CI_FIX_TASKS} fix tasks did not make CI green and the PR blocks"
+                                           f" {len(waiting)} task(s): fix it by hand or close the PR")
+                _ev("other", "info", task, f"고치는 작업 {MAX_CI_FIX_TASKS}번에도 CI 실패: 루시에게 알림")
+        elif red:
             new = _make_ci_fix_task(task, row, pr.get("head_ref"), red, pr.get("head_sha"))
             _ev("task_created", "info", task, f"CI 실패 PR이 {len(waiting)}개 작업을 막아 고치는 작업을 만듦: {new['id']}")
             from . import tachikoma
 
             tachikoma.kick()
-    if pr["mergeable_state"] == "dirty" and row.get("job_id"):
+    if pr["mergeable_state"] == "dirty" and row.get("job_id") and hours >= CONFLICT_WAKE_AFTER_HOURS:
         job = f"{row['job_id']}+conflict"
         if db.get_lucy_event(lucy_webhook.job_event_id(task["id"], job, "conflict")) is None:
             lucy_webhook.notify(task, job, row.get("test_summary") or "", event_type="conflict", rules=["review_conflict"],
@@ -916,6 +933,9 @@ def _make_ci_fix_task(task: dict, row: dict, branch: str | None, red: list, head
               " Read the failing logs. Fix the cause in the code or in a test that checks old behavior."
               " Do not skip, delete, or weaken a test to make it pass. Run all tests and push to that same branch."
               " Do not open a new PR; the existing PR is updated by the push.")
+    log_text = github.failed_log(task["repo"], head_sha) if head_sha else ""
+    if log_text:
+        prompt += f"\n\n## Failing CI log (from FIXER, you may not reach it yourself)\n```\n{log_text}\n```"
     new = db.create_task(task["lane"], f"[CI 수정] {task['title']}"[:200], body=f"원래 작업: {task['id']}\n{_head_mark(head_sha)}".strip(),
                          triage="now", repo=task["repo"], prompt=prompt, timeout_min=task.get("timeout_min"),
                          base=branch if branch and db._BASE.match(branch) else None, fix_pr=row["pr_url"])
