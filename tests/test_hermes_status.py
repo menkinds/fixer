@@ -128,3 +128,9 @@ def test_to_iso_bad_values():
         assert to_iso(bad) == ""
     assert to_iso(1796859433.12) == to_iso("1796859433.12") == to_iso(1796859433)
     assert to_iso("2026-12-10T12:05:00Z") == "2026-12-10T12:05:00+00:00"
+
+
+def test_hermes_page_ok_without_default_rules_file(client, fake, tmp_path, monkeypatch):  # noqa: F811
+    from app import mcp
+    monkeypatch.setattr(mcp, "OPS_RULES_DEFAULT", tmp_path / "nope.md")
+    assert client.get("/hermes").status_code == 200
