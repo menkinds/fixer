@@ -81,7 +81,8 @@ button,.btn{font:inherit;font-weight:600;display:inline-flex;gap:8px;align-items
 .thumbs{list-style:none;padding:0;display:flex;flex-wrap:wrap;gap:12px}.thumbs li{width:150px}.thumbs img{width:150px;height:110px;object-fit:cover;border-radius:10px;border:1px solid var(--line)}.thumbs .fname{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:.85em}.thumbs button.del{margin-top:6px;padding:6px 10px;background:var(--surface);color:var(--text);border:1px solid var(--line);box-shadow:none}
 .saving{position:fixed;inset:0;z-index:50;display:flex;gap:10px;align-items:center;justify-content:center;color:var(--neon-cyan);text-shadow:var(--glow-cyan);background:color-mix(in srgb,var(--bg) 35%,transparent);font-weight:600;font-size:1.1rem}.saving[hidden]{display:none}.saving svg{animation:spin 1s linear infinite}@keyframes spin{to{transform:rotate(360deg)}}
 .taskacts{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}.taskacts form{margin:0}.taskacts button{margin-top:0;min-height:44px}.taskacts p{flex:1 1 100%;margin:0}
-@media(max-width:640px){.taskacts form,.taskacts button{flex:1 1 auto;justify-content:center}}
+@media(max-width:640px){.taskacts form,.taskacts button{flex:1 1 auto;justify-content:center}.taskacts form.quietform{flex:1 1 100%}}
+.taskacts button.quiet{background:transparent;border:1px solid var(--border,currentColor);color:var(--muted,inherit);font-weight:400;opacity:.85}
 button:hover,.btn:hover{background:var(--brand-d)}
 button.ok{background:var(--ok)}
 main>p>a{color:var(--brand);text-decoration:none;display:inline-flex;gap:6px;align-items:center}
