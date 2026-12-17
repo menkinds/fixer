@@ -29,6 +29,7 @@ header a.brand:focus-visible{outline:2px solid var(--brand);outline-offset:2px}
 .hnav{display:flex;align-items:center;flex-wrap:wrap}.hsep{width:1px;height:18px;background:var(--line);margin:0 6px}
 @media(max-width:440px){header{padding:10px 8px}header .hnav a.ib{padding:7px 6px}.hsep{margin:0 3px}}
 header.scrolled{background:color-mix(in srgb,var(--bg) 92%,black);box-shadow:0 6px 18px rgba(0,0,0,.7)}
+header .hnav a.ib.on{display:inline-flex;align-items:center;gap:4px}header .hnav a.ib.on::before{content:attr(data-tip);order:2;font-size:.72rem;font-weight:600;white-space:nowrap}
 header a.brand{text-shadow:var(--glow-cyan)}
 header a.ib::after{content:attr(data-tip);position:absolute;top:calc(100% + 6px);left:50%;transform:translateX(-50%);white-space:nowrap;padding:4px 9px;border:1px solid var(--neon-cyan);border-radius:8px;background:var(--surface);color:var(--text);font-size:.78rem;box-shadow:var(--glow-cyan);pointer-events:none;opacity:0;visibility:hidden;transition:opacity var(--dur-fast,120ms)}
 header .hnav a.ib:last-child::after{left:auto;right:0;transform:none}
