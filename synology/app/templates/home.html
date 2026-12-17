@@ -204,6 +204,7 @@
       "lara-run": d.running.filter(function (t) { return t.agent === "lara"; }).length || "",
       "inbox-q": d.open_questions || "", "confirm-n": d.escalated || "", "hermes-q": d.hermes_questions || ""
     };
+    subs["miu-use"] = d.muse_usage_percent == null ? "" : Math.round(d.muse_usage_percent) + "%";
     d.agents.forEach(function (a) {
       if (a.key === "lara") subs["lara-use"] = a.usage.percent == null ? "" : Math.round(a.usage.percent) + "%";
       if (a.key === "lucy") subs["lucy-use"] = a.usage.percent == null ? "" : Math.round(a.usage.percent) + "%";

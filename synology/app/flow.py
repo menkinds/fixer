@@ -308,7 +308,7 @@ EDGE_TO = {  # edge id -> node at its end (breathes while the edge is active)
     "edge-you-lucy": "lucy", "edge-lucy-fixer": "tachi", "edge-tachi-personal": "lara", "edge-tachi-company": "motoko",
     "edge-agents-repo": "repo", "edge-agents-repo-company": "repo", "edge-repo-app": "apps", "edge-app-pr": "pr",
     "edge-pr-deploy": "deploy",
-    "edge-review": "lucy",
+    "edge-review": "miu",
 }
 
 
@@ -502,6 +502,7 @@ def state() -> dict:
         "active_edges": edges, "edge_to": EDGE_TO, "wait_nodes": wait, "error_nodes": err,
         "apps": app_list[:APPS_MAX], "apps_more": max(0, len(app_list) - APPS_MAX), "agents": agents, "agents_error": AGENTS_ERROR if agents_failed else "",
         "running": [{k: t[k] for k in ("id", "title", "lane", "agent")} for t in c["running"]],
+        "muse_usage_percent": _usage("muse")["percent"],
         "open_questions": c["open_q"], "escalated": c["esc"], "hermes_questions": c["hermes_q"],
         "scheduler_tick": seen.get("tachikoma"), "scheduler_tick_text": _kst(seen.get("tachikoma")),
         "glow": sorted(glow),

@@ -223,6 +223,9 @@ body.noscroll main{padding-bottom:max(24px,calc(10px + env(safe-area-inset-botto
 .flowsvg .node.dispatch.on{filter:drop-shadow(0 0 10px rgba(61,255,162,.9))}
 .flowsvg .sub circle{fill:var(--accent);stroke:var(--accent)}
 .flowsvg .sub text{fill:var(--text);font-size:11px}
+.flowsvg .node[data-node=miu] .sq{stroke:var(--miu)}.flowsvg .node.t1[data-node=miu] .lift{filter:drop-shadow(0 0 7px color-mix(in srgb,var(--miu) 55%,transparent))}
+.flowsvg .node.t1[data-node=miu] .nlabel.big{fill:var(--miu)}.flowsvg .sub[data-sub=miu-use] circle{fill:color-mix(in srgb,var(--miu) 30%,var(--bg));stroke:var(--miu)}
+.flowsvg .elabel{font-size:10px}.flowsvg.phone .elabel{font-size:11px}
 .flowsvg .sub.off{display:none}
 .flowsvg .tg{animation:tgin 220ms var(--ease-out) both;animation-delay:calc(var(--i) * 80ms)}
 .flowsvg .node.t0,.flowsvg .node.t1{transform-box:fill-box;transform-origin:center;animation:scalein 260ms var(--ease-out) both;animation-delay:calc(var(--i) * 80ms)}

@@ -3,7 +3,7 @@ CSS shows one of them (max-width 899px = phone). Both use the same node code, so
 The apps stage sits in the pipeline: GitHub -> 앱 -> PR -> 배포.
 
 Top to bottom is rank: 주인 -> 대장 -> 운영 -> 에이전트 -> 저장소·배포.
-Questions go 에르메스 (1차, in FIXER) -> 루시 -> 용용; a PR the merge rules hold back becomes such a question.
+Questions go 에르메스 (1차, in FIXER) -> 미우 (1차 처리, free) -> 루시 (최종 판단) -> 용용; a PR the merge rules hold back becomes such a question.
 Agents = the fixed list below + every agent of the home cards (same data source), deduplicated by name.
 """
 
@@ -40,7 +40,7 @@ LEADERSHIP_NODES = {"muse", "hermes"}  # fixed leadership nodes (미우, 에르�
 
 # Count badges: sub id -> (node, corner). Same ids as before, so the poll script keeps working.
 SUBS = {"lara-run": ("lara", "tr"), "lara-use": ("lara", "br"), "lucy-use": ("lucy", "br"),
-        "inbox-q": ("inbox", "tr"), "confirm-n": ("you", "tr"), "hermes-q": ("hermes", "tr")}
+        "miu-use": ("miu", "br"), "inbox-q": ("inbox", "tr"), "confirm-n": ("you", "tr"), "hermes-q": ("hermes", "tr")}
 # Every fixed node opens a FIXER page. /events has no pr or deploy tag in the code, so those two open the whole list.
 LINKS = {"you": "/questions?to=owner", "tasks": "/inbox", "inbox": "/questions", "docs": "/events", "hermes": "/hermes", "miu": "/questions?to=muse",
          "usage": "/usage", "repo": "/repos", "pr": "/events", "deploy": "/events"}
@@ -182,7 +182,11 @@ class _Svg:
                        f'<image class="avatar" href="{pic}" x="{cx - size / 2:g}" y="{cy - size / 2:g}" width="{size:g}" height="{size:g}" '
                        f'preserveAspectRatio="xMidYMid slice" clip-path="url(#{escape(cid)})" loading="lazy" '
                        f'onerror="this.remove()"><title>{escape(label)}</title></image>')
-        if side:  # text to the right of the node (top tiers: keeps the vertical line clear)
+        if side == "l":  # text to the left (right-aligned), for a node at the right edge
+            out.append(f'<text class="nlabel big" x="{cx - size / 2 - 14:g}" y="{cy - (2 if role else -5):g}" text-anchor="end">{escape(label)}</text>')
+            if role:
+                out.append(f'<text class="nsub" x="{cx - size / 2 - 14:g}" y="{cy + 16:g}" text-anchor="end">{escape(role)}</text>')
+        elif side:  # text to the right of the node (top tiers: keeps the vertical line clear)
             out.append(f'<text class="nlabel big" x="{cx + size / 2 + 14:g}" y="{cy - (2 if role else -5):g}">{escape(label)}</text>')
             if role:
                 out.append(f'<text class="nsub" x="{cx + size / 2 + 14:g}" y="{cy + 16:g}">{escape(role)}</text>')
@@ -305,8 +309,8 @@ def _layout(state: dict, glow: set[str], subs: dict[str, str]) -> str:
     c1 = 176
     svg.tier_label(1, 128)
     svg.edge("edge-you-lucy", f"M{CX},{c0 + 40} V{c1 - 34}", "neon-yellow", arrow=True)
-    svg.node("lucy", CX, c1, 64, "bot", "루시", 1, tip="대장 · 질문 2차 답변, 작업 지시 · 카드 보기", side="r", role="대장 · 질문 2차", kind="lead", agent="lucy", round_=True)
-    svg.node("miu", 800, c1, 56, "bot", "미우", 1, tip="뮤즈 · 질문 2차 답변 · 미우가 답할 질문 보기", role="뮤즈", kind="lead", href=LINKS["miu"], avatar="muse", round_=True)
+    svg.node("lucy", CX, c1, 64, "bot", "루시", 1, tip="대장 · 최종 판단, 작업 지시 · 카드 보기", side="r", role="대장 · 최종 판단", kind="lead", agent="lucy", round_=True)
+    svg.node("miu", 770, c1, 56, "bot", "미우", 1, tip="뮤즈 · 1차 처리 · 미우가 답할 질문 보기", role="뮤즈 · 1차 처리", side="r", kind="lead", href=LINKS["miu"], avatar="muse", round_=True)
     svg.body.append(f'<g class="crown">{_icon("crown", CX + 28, c1 - 30, 18, "currentColor")}</g>')
     # tier 2: 운영 (FIXER panel)
     svg.tier(2)
@@ -322,10 +326,13 @@ def _layout(state: dict, glow: set[str], subs: dict[str, str]) -> str:
     svg.body.append(f'<line class="vsep" x1="482" y1="{fy + 36}" x2="482" y2="{fy + fh - 14}"/>')
     svg.node("tachi", 600, ny, 56, "signpost", "타치코마", 2, tip="FIXER 안의 스케줄러(디스패처) · 카드 보기", kind="dispatch",
              agent="tachikoma", role="디스패처", round_=True)
-    svg.node("hermes", 770, ny, 56, NAV_ICONS["hermes"], "에르메스", 2, tip="질문 1차 답변(무료 LLM). 못 풀면 루시에게 · 열기",
+    svg.node("hermes", 770, ny, 56, NAV_ICONS["hermes"], "에르메스", 2, tip="질문 1차 답변(무료 LLM). 못 풀면 미우에게 · 열기",
              kind="ops", href=LINKS["hermes"], role="1차 응답", avatar="hermes", round_=True)
-    # a PR the merge rules hold back: Hermes asks Lucy (drawn above the FIXER panel, into the Lucy line)
-    svg.edge("edge-review", f"M770,{ny - 32} V{fy - 14} H{CX + 6}", "neon-yellow", arrow=True)
+    # a PR the merge rules hold back: Hermes asks 미우 first; 미우 works with FIXER and escalates to 루시
+    svg.edge("edge-review", f"M770,{ny - 32} V{c1 + 30}", "neon-yellow", arrow=True)
+    svg.edge("edge-miu-fixer", f"M752,{c1 + 22} V{fy}", "neon-green", arrow=True)
+    svg.edge("edge-miu-lucy", f"M742,{c1} H716 V{c1 + 28} H{CX + 26}", "neon-green", arrow=True)
+    svg.body.append(f'<text class="nsub elabel" x="632" y="{c1 + 44}" text-anchor="middle">에스컬레이션</text>')
     svg.body.append(f'<circle class="spin{" on" if active & {"edge-tachi-personal", "edge-tachi-company"} else ""}" cx="600" cy="{ny}" r="35"/>')
     # tier 3: 에이전트 (two panels of the same rank, one-way divider between them)
     svg.tier(3)
@@ -401,8 +408,8 @@ def _layout_phone(state: dict, glow: set[str], subs: dict[str, str]) -> str:
     svg.tier(1)
     c1 = 116
     svg.edge("edge-you-lucy", f"M{cx},64 V{c1 - 29}", "neon-yellow", arrow=True)
-    svg.node("lucy", cx, c1, 48, "bot", "루시", 1, tip="대장 · 질문 2차 답변, 작업 지시 · 카드 보기", side="r", role="대장 · 질문 2차", kind="lead", agent="lucy", round_=True)
-    svg.node("miu", 270, c1, 44, "bot", "미우", 1, tip="뮤즈 · 질문 2차 답변 · 미우가 답할 질문 보기", role="뮤즈", kind="lead", href=LINKS["miu"], avatar="muse", hw=64, hh=76, round_=True)
+    svg.node("lucy", cx, c1, 48, "bot", "루시", 1, tip="대장 · 최종 판단, 작업 지시 · 카드 보기", side="r", role="대장 · 최종 판단", kind="lead", agent="lucy", round_=True)
+    svg.node("miu", 300, c1, 44, "bot", "미우", 1, tip="뮤즈 · 1차 처리 · 미우가 답할 질문 보기", role="뮤즈 · 1차 처리", side="l", kind="lead", href=LINKS["miu"], avatar="muse", hw=54, hh=76, round_=True)
     svg.body.append(f'<g class="crown">{_icon("crown", cx + 24, c1 - 24, 16, "currentColor")}</g>')
     svg.tier(2)
     fy, fh = 160, 104
@@ -416,9 +423,12 @@ def _layout_phone(state: dict, glow: set[str], subs: dict[str, str]) -> str:
     svg.body.append(f'<line class="vsep" x1="214" y1="{fy + 36}" x2="214" y2="{fy + fh - 12}"/>')
     svg.node("tachi", 262, ny, 44, "signpost", "타치코마", 2, tip="FIXER 안의 스케줄러(디스패처) · 카드 보기", kind="dispatch",
              agent="tachikoma", hw=64, hh=76, round_=True)
-    svg.node("hermes", 340, ny, 44, NAV_ICONS["hermes"], "에르메스", 2, tip="질문 1차 답변(무료 LLM). 못 풀면 루시에게 · 열기",
+    svg.node("hermes", 340, ny, 44, NAV_ICONS["hermes"], "에르메스", 2, tip="질문 1차 답변(무료 LLM). 못 풀면 미우에게 · 열기",
              kind="ops", href=LINKS["hermes"], hw=64, hh=76, avatar="hermes", round_=True)
-    svg.edge("edge-review", f"M340,{ny - 26} V{fy - 12} H{cx + 6}", "neon-yellow", arrow=True)
+    svg.edge("edge-review", f"M340,{ny - 26} V{c1} H324", "neon-yellow", arrow=True)
+    svg.edge("edge-miu-fixer", f"M294,{c1 + 22} V{fy}", "neon-green", arrow=True)
+    svg.edge("edge-miu-lucy", f"M280,{c1 + 11} V{c1 + 34} H58 V{c1 + 22}", "neon-green", arrow=True)
+    svg.body.append(f'<text class="nsub elabel" x="170" y="{c1 + 30}" text-anchor="middle">에스컬레이션</text>')
     svg.body.append(f'<circle class="spin{" on" if active & {"edge-tachi-personal", "edge-tachi-company"} else ""}" cx="262" cy="{ny}" r="29"/>')
     # tier 3: agents. The two groups keep the same rank and the one-way divider.
     svg.tier(3)
@@ -479,6 +489,8 @@ def sub_values(state: dict) -> dict[str, str]:
     run = sum(1 for t in state["running"] if t["agent"] == "lara")
     if run:
         out["lara-run"] = str(run)
+    if state.get("muse_usage_percent") is not None:
+        out["miu-use"] = f"{state['muse_usage_percent']:.0f}%"
     for sid, key in (("lara-use", "lara"), ("lucy-use", "lucy")):
         p = by.get(key, {}).get("usage", {}).get("percent")
         if p is not None:
