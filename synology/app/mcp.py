@@ -572,7 +572,12 @@ def ops_rules() -> dict:
             return {"text": d["text"], "updated_at": r[0] if r else None, "updated_by": d.get("updated_by")}
         except (ValueError, KeyError, TypeError):
             pass
-    return {"text": OPS_RULES_DEFAULT.read_text(encoding="utf-8"), "updated_at": None, "updated_by": None}
+    try:
+        text = OPS_RULES_DEFAULT.read_text(encoding="utf-8")
+    except OSError:
+        log.warning("ops rules default file missing: %s", OPS_RULES_DEFAULT)
+        text = ""
+    return {"text": text, "updated_at": None, "updated_by": None}
 
 
 def _run(name: str, args: dict, lanes: tuple[str, ...], actor: str, role: str | None):

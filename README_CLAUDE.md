@@ -3,6 +3,7 @@
 > 최종 갱신: 2026-12-16
 
 ## 현재 상태
+- 2026-12-17 (/hermes 500 긴급 수정): ops_rules_default.md를 package-data에 추가, 파일 없어도 ops_rules()가 500 안 냄, 전 파일 패턴 검사 테스트. [[fixer-2026-12-17-ops-rules-package-data]]
 - 2026-12-17 (홈 흐름도 역할): 루시 "최종 판단"·미우 "1차 처리", 미우 사용량 배지·초록, 에르메스→미우→루시 간선. 브라우저 미확인. [[fixer-2026-12-17-home-flow-roles]]
 - 2026-12-17 (사용량 그래프): 라라 5시간 선을 연한 cyan(45%)으로, 저장된 리셋 때 유지 후 수직 하강(꼬리 포함). [[fixer-2026-12-17-usage-chart-reset-drop]]
 - 2026-12-17 (미우 권한·actor miu·운영 규칙): muse는 owner_only·priority top 작업 불가, report_event 종류 제한, actor는 항상 miu, get_ops_rules/set_ops_rules 추가·/hermes에 읽기 전용 표시. [[fixer-2026-12-17-miu-shared-role]]
