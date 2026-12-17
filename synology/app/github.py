@@ -101,6 +101,53 @@ def _runs(path: str, key: str) -> list[dict]:
     return out
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *a, **kw):
+        return None  # the log URL is a signed blob URL: fetch it without the token
+
+
+_LOG_HIT = re.compile(r"FAILED|Error|error:|assert|Traceback|failed|✗")
+_LOG_TS = re.compile(r"^\d{4}-\d\d-\d\dT[\d:.]+Z ")
+
+
+def _job_log(repo: str, job_id: int) -> str:
+    req = urllib.request.Request(
+        f"https://api.github.com/repos/{repo}/actions/jobs/{job_id}/logs",
+        headers={"Authorization": f"Bearer {token()}", "User-Agent": USER_AGENT})
+    opener = urllib.request.build_opener(_NoRedirect)
+    try:
+        with opener.open(req, timeout=TIMEOUT) as resp:  # noqa: S310 - fixed host
+            return resp.read(8 << 20).decode("utf-8", "replace")
+    except urllib.error.HTTPError as e:
+        loc = e.headers.get("Location") if e.code in (301, 302, 303, 307) else None
+        if not loc:
+            raise
+    with urllib.request.urlopen(urllib.request.Request(loc, headers={"User-Agent": USER_AGENT}),  # noqa: S310
+                                timeout=TIMEOUT) as resp:
+        return resp.read(8 << 20).decode("utf-8", "replace")
+
+
+def failed_log(repo: str, sha: str, limit: int = 3000) -> str:
+    """The failing lines of the red GitHub Actions jobs of a commit, for a fix task prompt. "" when unreadable."""
+    try:
+        out = []
+        runs = _request("GET", f"/repos/{repo}/actions/runs?head_sha={sha}&per_page=20").get("workflow_runs") or []
+        for run in runs:
+            if run.get("conclusion") != "failure":
+                continue
+            jobs = _request("GET", f"/repos/{repo}/actions/runs/{run['id']}/jobs").get("jobs") or []
+            for job in jobs:
+                if job.get("conclusion") != "failure":
+                    continue
+                lines = [_LOG_TS.sub("", ln) for ln in _job_log(repo, job["id"]).splitlines()]
+                hits = [ln for ln in lines if _LOG_HIT.search(ln) and "DeprecationWarning" not in ln]
+                out.append(f"## job {job.get('name')}\n" + "\n".join(hits[-40:]))
+        text = "\n\n".join(out)
+        return text[-limit:] if len(text) > limit else text
+    except Exception:  # noqa: BLE001 - the log only helps; the fix task goes out without it
+        return ""
+
+
 REPO_CACHE_SECONDS = 600
 _repo_cache: tuple[float, list[str]] = (0.0, [])
 

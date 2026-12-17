@@ -3,6 +3,7 @@
 > 최종 갱신: 2026-12-16
 
 ## 현재 상태
+- 2026-12-17 (CI 실패 병목): 막는 빨간 PR의 고치는 작업을 2시간→15분 뒤 생성, 프롬프트에 FIXER가 읽은 실패 로그 첨부(github.failed_log), PR당 3번 넘으면 루시에게 ci_stuck 알림, 텔레그램 정체 알림 3→1시간. 충돌 알림은 2시간 그대로. [[fixer-2026-12-17-ci-fix-bottleneck]]
 - 2026-12-17 (홈 범례 제거): 흐름도 아래 활성도 범례·배지 설명·상태 줄 삭제, /flow.json 그대로. 관련 45개 통과, 브라우저 미확인. [[fixer-2026-12-17-home-legend-removed]]
 - 2026-12-17 (지금 다시 확인 결과 표시): recheck가 sent/released/waiting/failed를 돌려주고 작업 화면에 결과·앞 작업 단계·늦어도 시각 표시. 15초 루프 확장은 안 함. 관련 테스트 통과, 전체 스위트는 미완. [[fixer-2026-12-17-recheck-feedback]]
 - 2026-12-17 (라라 호 CI 수정): 호 그룹을 라라 노드 밖 형제로 옮겨 test_home_agents_are_circles... 통과. [[fixer-2026-12-17-lara-arcs-ci-fix]]

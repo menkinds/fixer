@@ -731,8 +731,33 @@ def test_red_review_pr_that_blocks_gets_one_fix_task(client, env, fake):  # noqa
     assert automerge.get_row(fixes[0]["id"])["note"] == "ci_fix"
 
 
+def test_fix_task_starts_soon_and_carries_the_failing_log(client, env, fake, monkeypatch):  # noqa: F811
+    """A red PR that blocks others gets its fix task within 30 minutes, with the CI log FIXER can read."""
+    monkeypatch.setattr(github, "failed_log", lambda repo, sha: "FAILED tests/test_site.py::test_x - outside viewport")
+    blocker, _ = _review_blocking(client, env, fake, hours=0.5)
+    automerge.advance(blocker["id"])
+    fixes = _fix_tasks()
+    assert len(fixes) == 1 and "outside viewport" in fixes[0]["prompt"]
+
+
+def test_after_max_fix_tasks_lucy_is_told_once(client, env, fake):  # noqa: F811
+    blocker, _ = _review_blocking(client, env, fake, hours=3)
+    for i in range(automerge.MAX_CI_FIX_TASKS):
+        automerge.advance(blocker["id"])
+        with db.immediate() as conn:  # the fix ran, pushed a new head, CI is red again
+            conn.execute("UPDATE tasks SET status='done' WHERE fix_pr IS NOT NULL")
+        fake.pr["head_sha"] = f"{i:040d}"
+        fake.runs[fake.pr["head_sha"]] = [{"name": "pytest", "status": "completed", "conclusion": "failure"}]
+    automerge.advance(blocker["id"])
+    automerge.advance(blocker["id"])
+    assert len(_fix_tasks()) == automerge.MAX_CI_FIX_TASKS
+    stuck = [w for w in fake.wakes if w.get("event_type") == "ci_stuck"]
+    # notify() itself sends one job id once (claim_webhook); the fake records every call
+    assert stuck and {(w["task"], w["job"]) for w in stuck} == {(blocker["id"], "j1+ci-stuck")}
+
+
 def test_no_fix_task_when_young_green_or_blocking_nobody(client, env, fake):  # noqa: F811
-    blocker, waiter = _review_blocking(client, env, fake, hours=1)  # too young
+    blocker, waiter = _review_blocking(client, env, fake, hours=0.1)  # too young
     automerge.advance(blocker["id"])
     assert _fix_tasks() == []
     automerge._upd(blocker["id"], stage_since=db.ts_after(-3 * 3600))
@@ -961,6 +986,29 @@ def test_no_new_fix_task_while_the_pr_head_has_not_changed(client, env, fake):  
     assert len(_fix_tasks()) == 2
 
 
+def test_failed_log_keeps_only_failing_lines_of_red_jobs(monkeypatch):
+    def req(method, path, body=None, accept=None):
+        if "/actions/runs?" in path:
+            return {"workflow_runs": [{"id": 1, "conclusion": "failure"}, {"id": 2, "conclusion": "success"}]}
+        assert path.endswith("/actions/runs/1/jobs")
+        return {"jobs": [{"id": 7, "name": "test", "conclusion": "failure"}, {"id": 8, "conclusion": "success"}]}
+    log = ("2026-12-17T11:55:43.6Z collected 383 items\n"
+           "2026-12-17T11:55:43.6Z E   AssertionError: command-palette is outside the viewport\n"
+           "2026-12-17T11:55:43.6Z (node) DeprecationWarning: url.parse() prone to errors\n"
+           "2026-12-17T11:55:43.6Z FAILED tests/test_site.py::test_x\n")
+    seen = []
+    monkeypatch.setattr(github, "_request", req)
+    monkeypatch.setattr(github, "_job_log", lambda repo, jid: seen.append(jid) or log)
+    out = github.failed_log("menkinds/parts", "abc")
+    assert seen == [7] and "outside the viewport" in out and "FAILED tests/test_site.py::test_x" in out
+    assert "collected" not in out and "DeprecationWarning" not in out and "2026-12-17T" not in out
+
+
+def test_failed_log_is_empty_when_github_fails(monkeypatch):
+    def boom(*a, **kw):
+        raise github.GitHubError("GitHub HTTP 403", 403)
+    monkeypatch.setattr(github, "_request", boom)
+    assert github.failed_log("menkinds/parts", "abc") == ""
 # ---- "지금 다시 확인" gives a visible result ------------------------------------------------
 
 
