@@ -84,12 +84,127 @@ def job_event_id(task_id: str, job_id: str, event_type: str) -> str:
     return f"job_ended:{task_id}:{job_id}:{event_type}"
 
 
-def _send_new(event_id: str, kind: str, body: dict, secret: str, url: str, task_id=None, job_id=None) -> bool:
-    """Store the event, then send it. A known event_id is never sent here again."""
-    body["event_id"] = event_id
-    if not db.register_lucy_event(event_id, kind, task_id, job_id, json.dumps(body, ensure_ascii=False)):
+def miu_first_on() -> bool:
+    """FIXER_MIU_FIRST_EVENTS=1 and Miu (Muse) is set up. Anything else keeps every event going to Lucy."""
+    if os.environ.get("FIXER_MIU_FIRST_EVENTS", "").strip() != "1":
         return False
+    from . import question_route
+
+    return question_route.muse_set_up()
+
+
+def _miu_first(lane, task_id, direct: bool) -> bool:
+    """True when this event goes to Miu first: switch on, personal lane (an unknown lane = the task is personal)."""
+    if direct or not miu_first_on():
+        return False
+    if lane is None and task_id:
+        task = db.get_task(task_id)
+        lane = task["lane"] if task else None
+    return lane == "personal"
+
+
+def _send_new(event_id: str, kind: str, body: dict, secret: str, url: str, task_id=None, job_id=None,
+              lane=None, direct: bool = False) -> bool:
+    """Store the event, then send it. A known event_id is never sent here again.
+    With the Miu-first switch on, a personal event is sent to Miu instead of Lucy."""
+    body["event_id"] = event_id
+    miu = _miu_first(lane, task_id, direct)
+    if not db.register_lucy_event(event_id, kind, task_id, job_id, json.dumps(body, ensure_ascii=False),
+                                  "muse" if miu else None):
+        return False
+    if miu:
+        return _send_to_miu(event_id, body)
     return _post(body, secret, url)
+
+
+MUSE_TRIES = 2
+
+
+def _send_to_miu(event_id: str, body: dict) -> bool:
+    """POST to the Muse webhook (two tries). No Muse webhook: Miu polls list_pending_events, nothing is sent.
+    A failed POST sends the event to Lucy at once."""
+    from . import question_route
+
+    cfg = question_route.muse_webhook_config()
+    if cfg is None:
+        return True
+    url, secret = cfg
+    out = {**body, "first": "muse"}
+    for _ in range(MUSE_TRIES):
+        try:
+            if _post(out, secret, url):
+                return True
+        except Exception as e:  # noqa: BLE001
+            _warn(e)
+    _to_lucy(event_id, "tachikoma", "Miu 웹훅 전달 실패", "미우 웹훅 실패: 루시에게 바로 보냄")
+    return False
+
+
+def _to_lucy(event_id: str, by: str, note: str | None, log_text: str) -> bool:
+    """Mark a Miu-stage event as escalated and send it (same event_id) to Lucy once. One 문서함 entry."""
+    moved, row = db.escalate_lucy_event(event_id, by, note)
+    if not moved or row is None:
+        return False
+    from . import events
+
+    events.record("other", "info", actor="tachikoma", task_id=row["task_id"], notify=False,
+                  note=f"{log_text} · {event_id}"[:300])
+    return _post_escalated(row, note)
+
+
+def _post_escalated(row: dict, note: str | None) -> bool:
+    """Send the stored payload of an escalated event to the Lucy webhook, same event_id."""
+    cfg = config()
+    if cfg is None:
+        return False
+    body = json.loads(row["payload"])
+    body["escalated_from"] = "miu"
+    if note:
+        body["escalate_note"] = note
+    try:
+        return _post(body, cfg[1], cfg[0])
+    except Exception as e:  # noqa: BLE001 - resend_pass sends it again
+        _warn(e)
+        return False
+
+
+def escalate_event(event_id: str, by: str, note: str) -> bool:
+    """Miu gives an event to Lucy. Raise db.TaskError (404/409) when it cannot move. True = Lucy webhook got it."""
+    moved, row = db.escalate_lucy_event(event_id, by, note)
+    if row is None:
+        raise db.TaskError("event not found", 404)
+    if not moved:
+        if row.get("first_to") != "muse":
+            raise db.TaskError("event is not a Miu event", 409)
+        if row.get("escalated_at"):
+            raise db.TaskError("event was already escalated to Lucy", 409)
+        raise db.TaskError(f"already claimed by {row['claimed_by']} at {row['claimed_at']}", 409)
+    from . import events
+
+    events.record("other", "info", actor=by, task_id=row["task_id"], notify=False,
+                  note=f"미우가 루시에게 이벤트를 넘김 · {event_id} - 이유: {note}"[:300])
+    return _post_escalated(row, note)
+
+
+def miu_timeout_pass(now: datetime | None = None) -> int:
+    """A Miu-stage event nobody claimed within MUSE_ANSWER_TIMEOUT_MIN minutes goes to Lucy, once. Never raise."""
+    sent = 0
+    try:
+        from . import question_route
+
+        mins = question_route.muse_timeout_min()
+        now = now or datetime.now(timezone.utc)
+        cutoff = (now - timedelta(minutes=mins)).isoformat(timespec="seconds")
+        for row in db.muse_stage_timed_out(cutoff):
+            if not _still_needed(row):
+                db.stop_lucy_event(row["event_id"])
+                continue
+            if _to_lucy(row["event_id"], "tachikoma", f"{mins}분 안에 미우가 맡지 않음",
+                        f"미우가 {mins}분 안에 맡지 않아 루시에게 보냄"):
+                sent += 1
+    except Exception as e:  # noqa: BLE001
+        _warn(e)
+    return sent
 
 
 def notify(task: dict, job_id: str, summary: str, event_type: str = "needs_review", rules: list[str] | None = None,
@@ -110,7 +225,7 @@ def notify(task: dict, job_id: str, summary: str, event_type: str = "needs_revie
             "questions": db.job_questions(task["id"], job_id),
         }
         return _send_new(job_event_id(task["id"], job_id, event_type), "job_ended", body, secret, url,
-                         task["id"], job_id)
+                         task["id"], job_id, lane=task.get("lane"))
     except Exception as e:  # noqa: BLE001 - the scheduler must never see this
         _warn(e)
         return False
@@ -149,14 +264,15 @@ def notify_owner_answered(question: dict) -> bool:
         if question.get("kind") == "task":  # an owner-only task, not an owner question: id is the task id
             body["owner_task"] = True
         return _send_new(f"owner_answered:{question['id']}", "owner_answered", body, secret, url,
-                         question.get("task_id"))
+                         question.get("task_id"), lane=question.get("lane"))
     except Exception as e:  # noqa: BLE001
         _warn(e)
         return False
 
 
-def notify_question_asked(question: dict) -> bool:
-    """Post one question_asked event (a new question for Lucy). Same signing as the other events. Never raise."""
+def notify_question_asked(question: dict, direct: bool = False) -> bool:
+    """Post one question_asked event (a new question for Lucy). Same signing as the other events. Never raise.
+    direct=True: the question already passed the Muse level, so it goes to Lucy and never to Miu."""
     try:
         cfg = config()
         if cfg is None:
@@ -165,7 +281,7 @@ def notify_question_asked(question: dict) -> bool:
         body = {"event": "question_asked", "question_id": question["id"], "agent": question.get("agent"),
                 "lane": question.get("lane"), "task_id": question.get("task_id")}
         return _send_new(f"question_asked:{question['id']}", "question_asked", body, secret, url,
-                         question.get("task_id"))
+                         question.get("task_id"), lane=question.get("lane"), direct=direct)
     except Exception as e:  # noqa: BLE001
         _warn(e)
         return False

@@ -10,7 +10,7 @@ from datetime import datetime, timedelta, timezone
 from fastapi import APIRouter, Depends, Request, Response
 from fastapi.responses import JSONResponse
 
-from . import agents, attachments, db, events, oauth, question_route, tachikoma
+from . import agents, attachments, db, events, lucy_webhook, oauth, question_route, tachikoma
 from .auth import mcp_caller
 from .logging_setup import get_logger
 
@@ -122,6 +122,15 @@ TOOLS = [
      "Muse only. Hermes calls are sent to Muse first when Muse is set up. Gives an open question to Lucy; fires the "
      "Lucy webhook (question_asked, once). note = short reason (required).",
      _schema({"id": _S, "note": _S}, ["id", "note"])),
+    ("escalate_event_to_lucy",
+     "Muse only. Give a Lucy webhook event that you claimed (or that nobody claimed yet) to Lucy. The event_id stays the "
+     "same; Lucy can then claim it and you cannot claim it again. note = short reason (required). "
+     "A second escalation of the same event returns 409.",
+     _schema({"event_id": _S, "note": _S}, ["event_id", "note"])),
+    ("list_pending_events",
+     "List Lucy webhook events nobody claimed yet (max 100, oldest first): events in the Miu stage and, for Lucy, "
+     "events escalated to Lucy. Muse sees only the Miu stage. Fields: event_id, kind, task_id, payload, created_at, stage.",
+     _schema({})),
     ("report_usage",
      "Report the usage of an agent for the FIXER home and usage pages. Needs a token with both lanes (Lucy), or Muse for itself (agent=muse; it can read its free weekly limit and reset time). The server keeps every report; the page shows the last one.",
      _schema({"agent": {"type": "string", "enum": list(db.REPORT_AGENTS)},
@@ -635,13 +644,44 @@ def _run(name: str, args: dict, lanes: tuple[str, ...], actor: str, role: str | 
     if name == "claim_task":
         task = _task_for(args, lanes)
         return db.claim_task(task["id"], db.LANE_BOT[task["lane"]])
+    if name == "escalate_event_to_lucy":
+        if role != "muse":
+            raise ToolFail(403, "escalate_event_to_lucy is only for the muse role")
+        eid = args.get("event_id")
+        if not isinstance(eid, str) or not eid.strip():
+            raise ToolFail(400, "event_id is required")
+        if args.get("note") is not None and not isinstance(args["note"], str):
+            raise ToolFail(400, "note must be text")
+        note = " ".join((args.get("note") or "").split())[:500]
+        if not note:
+            raise ToolFail(400, "note is required: write a short reason")
+        try:
+            sent = lucy_webhook.escalate_event(eid.strip(), actor, note)
+        except db.TaskError as e:
+            raise ToolFail(e.code, e.message)
+        return {"event_id": eid.strip(), "escalated": True, "sent": sent}
+    if name == "list_pending_events":
+        if role == "muse":
+            rows = db.pending_lucy_events(False)
+        elif role in ("lucy", None):
+            rows = db.pending_lucy_events(True)
+        else:
+            raise ToolFail(403, f"agent {role} is not allowed to call tool {name}")
+        return [{"event_id": r["event_id"], "kind": r["kind"], "task_id": r["task_id"],
+                 "payload": json.loads(r["payload"]), "created_at": r["created_at"], "stage": db.lucy_event_stage(r)}
+                for r in rows]
     if name == "claim_event":
         eid = args.get("event_id")
         if not isinstance(eid, str) or not eid.strip():
             raise ToolFail(400, "event_id is required")
         if role in ("lara", "motoko"):
             raise ToolFail(403, f"agent {role} is not allowed to call tool {name}")
-        ok, row = db.claim_lucy_event(eid.strip(), actor)
+        cur = db.get_lucy_event(eid.strip())
+        if cur is not None and db.lucy_event_stage(cur) == "muse" and role not in ("muse", "lucy", None):
+            raise ToolFail(403, "this event is in the Miu stage: only muse and lucy may claim it")
+        if cur is not None and role == "muse" and cur.get("escalated_at"):
+            raise ToolFail(409, "event was escalated to Lucy: Miu may not claim it")
+        ok, row = db.claim_lucy_event(eid.strip(), actor, role)
         if row is None:
             raise ToolFail(404, "event not found")
         if not ok:

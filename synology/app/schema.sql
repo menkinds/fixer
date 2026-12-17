@@ -176,7 +176,12 @@ CREATE TABLE IF NOT EXISTS lucy_events (
     send_count   INTEGER NOT NULL DEFAULT 1,
     claimed_by   TEXT,
     claimed_at   TEXT,
-    stopped      INTEGER NOT NULL DEFAULT 0
+    stopped      INTEGER NOT NULL DEFAULT 0,
+    first_to     TEXT,
+    muse_sent_at TEXT,
+    escalated_at TEXT,
+    escalated_by TEXT,
+    escalate_note TEXT
 );
 
 -- Last time each named agent was seen (lucy, lara, motoko by token; tachikoma by scheduler tick).

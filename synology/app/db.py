@@ -77,6 +77,10 @@ def init_db() -> None:
         for col in ("route_to", "hermes_sent_at", "muse_sent_at"):
             if col not in qcols:
                 conn.execute(f"ALTER TABLE questions ADD COLUMN {col} TEXT")
+        lecols = {r[1] for r in conn.execute("PRAGMA table_info(lucy_events)")}
+        for col in ("first_to", "muse_sent_at", "escalated_at", "escalated_by", "escalate_note"):  # Miu-first routing
+            if col not in lecols:
+                conn.execute(f"ALTER TABLE lucy_events ADD COLUMN {col} TEXT")
         if "source_task_id" not in {r[1] for r in conn.execute("PRAGMA table_info(owner_questions)")}:
             conn.execute("ALTER TABLE owner_questions ADD COLUMN source_task_id TEXT")
         if "tags" not in {r[1] for r in conn.execute("PRAGMA table_info(events)")}:
@@ -1747,13 +1751,15 @@ def claim_webhook(job_id: str) -> bool:
         return cur.rowcount == 1
 
 
-def register_lucy_event(event_id: str, kind: str, task_id, job_id, payload: str) -> bool:
-    """Store one Lucy webhook event. True only the first time for this event_id (so it is sent once)."""
+def register_lucy_event(event_id: str, kind: str, task_id, job_id, payload: str, first_to: str | None = None) -> bool:
+    """Store one Lucy webhook event. True only the first time for this event_id (so it is sent once).
+    first_to='muse': the event is in the Miu stage (muse_sent_at starts the fallback timer)."""
     now = _now()
     with immediate() as conn:
         cur = conn.execute(
-            "INSERT OR IGNORE INTO lucy_events (event_id, kind, task_id, job_id, payload, created_at, last_sent_at)"
-            " VALUES (?, ?, ?, ?, ?, ?, ?)", (event_id, kind, task_id, job_id, payload, now, now))
+            "INSERT OR IGNORE INTO lucy_events (event_id, kind, task_id, job_id, payload, created_at, last_sent_at,"
+            " first_to, muse_sent_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (event_id, kind, task_id, job_id, payload, now, now, first_to, now if first_to else None))
         return cur.rowcount == 1
 
 
@@ -1766,21 +1772,76 @@ def get_lucy_event(event_id: str) -> dict | None:
     return dict(r) if r else None
 
 
-def claim_lucy_event(event_id: str, by: str) -> tuple[bool, dict | None]:
-    """First claim wins. Return (True, row), or (False, row with claimed_by and claimed_at), or (False, None)."""
+def lucy_event_stage(row: dict) -> str:
+    """'muse' while the event waits for Miu (first_to muse, not escalated), else 'lucy'."""
+    return "muse" if row.get("first_to") == "muse" and not row.get("escalated_at") else "lucy"
+
+
+# Lucy-stage and still open for work: nobody claimed it, or Miu claimed it and then escalated it to Lucy.
+_LUCY_OPEN = ("(claimed_by IS NULL OR (escalated_at IS NOT NULL AND claimed_by = escalated_by))"
+              " AND (first_to IS NULL OR escalated_at IS NOT NULL)")
+
+
+def claim_lucy_event(event_id: str, by: str, role: str | None = None) -> tuple[bool, dict | None]:
+    """First claim wins. Return (True, row), or (False, row with claimed_by and claimed_at), or (False, None).
+    After Miu escalated an event she claimed, Lucy may claim it once more (claimed_by becomes Lucy). Miu may not
+    claim an escalated event."""
     with immediate() as conn:
-        cur = conn.execute("UPDATE lucy_events SET claimed_by = ?, claimed_at = ? WHERE event_id = ?"
-                           " AND claimed_by IS NULL", (by, _now(), event_id))
+        cur = conn.execute(
+            "UPDATE lucy_events SET claimed_by = ?, claimed_at = ? WHERE event_id = ? AND (claimed_by IS NULL OR"
+            " (escalated_at IS NOT NULL AND claimed_by = escalated_by AND claimed_by <> ?))"
+            " AND (? IS NULL OR escalated_at IS NULL)",
+            (by, _now(), event_id, by, role if role == "muse" else None))
         r = conn.execute("SELECT * FROM lucy_events WHERE event_id = ?", (event_id,)).fetchone()
         return cur.rowcount == 1, (dict(r) if r else None)
 
 
-def due_lucy_events(cutoff: str, max_resends: int) -> list[dict]:
-    """Unclaimed events whose last send is older than cutoff and that may still be sent again."""
+def escalate_lucy_event(event_id: str, by: str, note: str | None) -> tuple[bool, dict | None]:
+    """Move a Miu-stage event to Lucy (once). Allowed when it is unclaimed or claimed by `by`. Return (moved, row).
+    last_sent_at and send_count restart, so the Lucy resend runs from here."""
+    now = _now()
+    with immediate() as conn:
+        cur = conn.execute(
+            "UPDATE lucy_events SET escalated_at = ?, escalated_by = ?, escalate_note = ?, last_sent_at = ?,"
+            " send_count = 1 WHERE event_id = ? AND first_to = 'muse' AND escalated_at IS NULL"
+            " AND (claimed_by IS NULL OR claimed_by = ?)", (now, by, note, now, event_id, by))
+        r = conn.execute("SELECT * FROM lucy_events WHERE event_id = ?", (event_id,)).fetchone()
+        return cur.rowcount == 1, (dict(r) if r else None)
+
+
+def muse_stage_timed_out(cutoff: str) -> list[dict]:
+    """Miu-stage events nobody claimed since before cutoff."""
     conn = connect()
     try:
         rows = conn.execute(
-            "SELECT * FROM lucy_events WHERE claimed_by IS NULL AND stopped = 0 AND send_count < ?"
+            "SELECT * FROM lucy_events WHERE first_to = 'muse' AND escalated_at IS NULL AND claimed_by IS NULL"
+            " AND stopped = 0 AND muse_sent_at <= ? ORDER BY created_at", (cutoff,)).fetchall()
+    finally:
+        conn.close()
+    return [dict(r) for r in rows]
+
+
+def pending_lucy_events(include_lucy: bool, limit: int = 100) -> list[dict]:
+    """Miu-stage unclaimed events, and (include_lucy) escalated events Lucy did not claim. Oldest first."""
+    sql = ("SELECT * FROM lucy_events WHERE stopped = 0 AND ((first_to = 'muse' AND escalated_at IS NULL"
+           " AND claimed_by IS NULL)")
+    if include_lucy:
+        sql += " OR (escalated_at IS NOT NULL AND (claimed_by IS NULL OR claimed_by = escalated_by))"
+    sql += ") ORDER BY created_at LIMIT ?"
+    conn = connect()
+    try:
+        rows = conn.execute(sql, (limit,)).fetchall()
+    finally:
+        conn.close()
+    return [dict(r) for r in rows]
+
+
+def due_lucy_events(cutoff: str, max_resends: int) -> list[dict]:
+    """Unclaimed Lucy-stage events whose last send is older than cutoff and that may still be sent again."""
+    conn = connect()
+    try:
+        rows = conn.execute(
+            f"SELECT * FROM lucy_events WHERE {_LUCY_OPEN} AND stopped = 0 AND send_count < ?"
             " AND last_sent_at <= ? ORDER BY created_at", (1 + max_resends, cutoff)).fetchall()
     finally:
         conn.close()
@@ -1792,7 +1853,7 @@ def mark_lucy_resend(event_id: str, cutoff: str, max_resends: int, now: str | No
     with immediate() as conn:
         cur = conn.execute(
             "UPDATE lucy_events SET send_count = send_count + 1, last_sent_at = ? WHERE event_id = ?"
-            " AND claimed_by IS NULL AND stopped = 0 AND send_count < ? AND last_sent_at <= ?",
+            f" AND {_LUCY_OPEN} AND stopped = 0 AND send_count < ? AND last_sent_at <= ?",
             (now or _now(), event_id, 1 + max_resends, cutoff))
         if cur.rowcount != 1:
             return 0
