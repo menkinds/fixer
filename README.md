@@ -190,3 +190,22 @@ Set two values in FIXER `.env`:
 FIXER calls `POST /api/fixer/run` and `GET /api/fixer/result?name=...`. The API has no run id.
 FIXER keeps a run mark `<task name>|<UTC time>`. A finish counts for this run only when `finished_at` is not before the mark.
 `finished_at` has no time zone. FIXER reads it as NAS time with `FIXER_NAS_RUNNER_UTC_OFFSET` (default `+09:00`).
+
+## Miu (muse role) limits, actor names, ops rules
+
+Miu (Muse, token name `miu`, role `muse`) shares Lucy's daily FIXER work as a sub agent. Owner decision 2026-12-17.
+
+- Actor name: for role `muse` the recorded actor is always `miu`, also when the token is named `muse` (set once in
+  `call_tool`). Lucy stays `lucy`. Old rows are not rewritten. The /events author filter lists `miu` and `lucy` separately.
+  Questions Miu asks keep the agent `muse` (the 질문함 chips use it).
+- Miu may: read tools, `claim_event`, `append_note`, `create_task` (triage now/later/prep), `update_task`, `answer_question`,
+  `close_task`, `report_event`, `escalate_to_lucy`, `escalate_event_to_lucy`, `ask_lucy`, `report_usage` (own), `get_ops_rules`.
+- Miu may not: `ask_owner`, `withdraw_owner_question` (403); `create_task` with `owner_only=true` or priority `top` (403);
+  `update_task` with priority `top` (403, body change stays blocked). `report_event` kinds for Miu: `pr_merged`, `pr_closed`,
+  `deploy`, `ci`, `task_closed`, `question_answered`, `plan_approved`, `routine_failed`, `other`; `cloudflare`, `priority_work`,
+  `gbrain`, `repo`, `save`, `runner` give 403. Hermes keeps `ci`, `question_answered`, `routine_failed`, `other`.
+- Lucy only: `ask_owner`, owner-only tasks, high-risk / auth / token / scope / Dockerfile merges, external accounts (Cloudflare).
+- Ops rules: one document "FIXER 운영 규칙" in `kv` key `ops_rules`. `get_ops_rules` (no arguments; muse, hermes and Lucy-level
+  tokens; Lara, motoko, eyes get 403) returns `text`, `updated_at`, `updated_by`; with nothing stored it returns the default
+  from `synology/app/ops_rules_default.md`. `set_ops_rules(text)` (max 20000 characters) is Lucy only and writes one 문서함
+  entry. The /hermes page shows the document read-only.

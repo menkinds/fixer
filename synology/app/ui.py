@@ -16,6 +16,7 @@ from fastapi.templating import Jinja2Templates
 
 from . import agents as agents_mod
 from . import oauth
+from . import mcp as mcp_mod
 from . import attachments, automerge, db, events, flow, flowsvg, hermes_status, lucy_webhook, muse_status, paging, repo_pick, tachikoma
 from .config import load_settings
 from . import avatars as avatars_mod
@@ -490,7 +491,7 @@ def owner_answers_lucy(request: Request, qid: str, answer: str = Form(""), actio
 @router.get("/hermes", response_class=HTMLResponse)
 def hermes_page(request: Request):
     """Hermes status (read only): health from the API server, recent sessions when a key is set."""
-    return _page(request, "hermes.html", lane=None, active="hermes", h=hermes_status.fetch(), m=muse_status.view())
+    return _page(request, "hermes.html", lane=None, active="hermes", h=hermes_status.fetch(), m=muse_status.view(), ops=mcp_mod.ops_rules())
 
 
 @router.get("/agents", response_class=HTMLResponse)

@@ -40,5 +40,10 @@
 {% if not m.open and m.state.level == 'ok' %}<p class="muted" data-empty>미우에게 열린 질문 없음</p>{% endif %}
 {% endif %}
 </div>
+<h2>{{ icon('shield') }} FIXER 운영 규칙</h2>
+<div class="card" data-ops-rules>
+<p class="muted">{% if ops.updated_at %}{% set w = ops.updated_at|when_kst %}갱신 {{ w.text }} ({{ w.rel }}){% if ops.updated_by %} · {{ ops.updated_by }}{% endif %}{% else %}기본 규칙(저장된 문서 없음){% endif %} · 읽기 전용, 루시만 set_ops_rules로 바꿉니다.</p>
+<pre style="white-space:pre-wrap;margin:0">{{ ops.text }}</pre>
+</div>
 <style>.hsum{margin:8px 0 14px;font-size:1.05em}.hsum[data-hermes-summary=warn]{color:var(--warn)}table[data-sessions]{width:100%;border-collapse:collapse}table[data-sessions] td,table[data-sessions] th{padding:6px 8px;border-bottom:1px solid var(--line);text-align:left}</style>
 {% endblock %}

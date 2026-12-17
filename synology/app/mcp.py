@@ -5,6 +5,7 @@ Same bearer tokens and lane rules as /api/. A tool never reads or writes a lane 
 
 import base64
 import json
+from pathlib import Path
 from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, Request, Response
@@ -138,6 +139,14 @@ TOOLS = [
               "reset_at": {"type": ["string", "number"],
                            "description": "Weekly reset time: ISO 8601 with offset (2026-12-17T12:48+09:00) or unix seconds."}},
              ["percent_used"])),
+    ("get_ops_rules",
+     "Read the one shared FIXER ops-rules document (text, updated_at, updated_by). Muse, Hermes and Lucy. "
+     "Returns the built-in default text until Lucy stores one with set_ops_rules.",
+     _schema({})),
+    ("set_ops_rules",
+     "Lucy only (a token with both lanes). Replace the shared FIXER ops-rules document (max 20000 characters). "
+     "Writes one 문서함 entry.",
+     _schema({"text": _S}, ["text"])),
     ("report_event",
      "Report what Lucy did (merge, deploy, CI, close, and so on). Sends one Telegram line and writes the 문서함. "
      "Needs a token with both lanes (Lucy).",
@@ -150,6 +159,13 @@ ANSWER_MAX = 5000
 HERMES_TOOLS = agents.HERMES_TOOLS
 # report_event kinds that Hermes may write. Merge, deploy, repo and Cloudflare events stay with Lucy.
 HERMES_EVENT_KINDS = ("ci", "question_answered", "routine_failed", "other")
+# report_event kinds that Muse (Miu) may write. cloudflare, priority_work, gbrain, repo, save and runner stay with Lucy.
+MUSE_EVENT_KINDS = ("pr_merged", "pr_closed", "deploy", "ci", "task_closed", "question_answered", "plan_approved",
+                    "routine_failed", "other")
+MUSE_ACTOR = "miu"  # the name recorded for role muse, whatever the token is called
+OPS_RULES_KEY = "ops_rules"
+OPS_RULES_MAX = 20000
+OPS_RULES_DEFAULT = Path(__file__).with_name("ops_rules_default.md")
 HERMES_ANSWER_TAG = "(Hermes) "
 
 
@@ -516,13 +532,60 @@ def call_tool(name: str, args: dict, lanes: tuple[str, ...], role: str | None = 
     if not agents.allowed(role, name):
         raise ToolFail(403, f"agent {role} is not allowed to call tool {name}")
     actor = actor or role or _actor(lanes)
+    if role == "muse":
+        actor = MUSE_ACTOR  # one place: every record of the muse role says miu
     if role == "hermes":
         return _hermes_call(name, args, lanes, actor)
     return _run(name, args, lanes, actor, role)
 
 
+def _ops_rules(name: str, args: dict, lanes: tuple[str, ...], actor: str, role: str | None) -> dict:
+    """The shared FIXER ops-rules document. Read: muse, hermes, Lucy. Write: Lucy only (both lanes, not muse/hermes)."""
+    lucy_level = set(db.LANES) <= set(lanes) and role not in agents.FIXED_NAME
+    if name == "set_ops_rules":
+        if not lucy_level:
+            raise ToolFail(403, "set_ops_rules is only for Lucy")
+        text = args.get("text")
+        if not isinstance(text, str) or not text.strip():
+            raise ToolFail(400, "text is required")
+        if len(text) > OPS_RULES_MAX:
+            raise ToolFail(400, f"text is too long (max {OPS_RULES_MAX} characters)")
+        db.kv_set(OPS_RULES_KEY, json.dumps({"text": text, "updated_by": actor}, ensure_ascii=False))
+        events.record("other", "info", actor=actor, note=f"운영 규칙 갱신 ({len(text)}자)", notify=False)
+        return ops_rules()
+    if not (lucy_level or role in ("muse", "hermes")):
+        raise ToolFail(403, f"agent {role} is not allowed to call tool {name}")
+    return ops_rules()
+
+
+def ops_rules() -> dict:
+    """Stored document, else the built-in default. Keys: text, updated_at, updated_by."""
+    raw = db.kv_get(OPS_RULES_KEY)
+    if raw:
+        try:
+            d = json.loads(raw)
+            conn = db.connect()
+            try:
+                r = conn.execute("SELECT updated_at FROM kv WHERE key = ?", (OPS_RULES_KEY,)).fetchone()
+            finally:
+                conn.close()
+            return {"text": d["text"], "updated_at": r[0] if r else None, "updated_by": d.get("updated_by")}
+        except (ValueError, KeyError, TypeError):
+            pass
+    return {"text": OPS_RULES_DEFAULT.read_text(encoding="utf-8"), "updated_at": None, "updated_by": None}
+
+
 def _run(name: str, args: dict, lanes: tuple[str, ...], actor: str, role: str | None):
     """actor is always the agent name from the token (or the lane bot for an OAuth token); the caller cannot set it."""
+    if name in ("get_ops_rules", "set_ops_rules"):
+        return _ops_rules(name, args, lanes, actor, role)
+    if role == "muse" and name == "create_task":
+        if args.get("owner_only") not in (None, False):
+            raise ToolFail(403, "muse cannot create owner-only tasks")
+        if args.get("priority") == "top":
+            raise ToolFail(403, "muse cannot set priority top")
+    if role == "muse" and name == "update_task" and args.get("priority") == "top":
+        raise ToolFail(403, "muse cannot set priority top")
     if name == "escalate_to_muse":
         raise ToolFail(403, "escalate_to_muse is only for the hermes role")
     if name == "escalate_to_lucy":
@@ -706,7 +769,7 @@ def _run(name: str, args: dict, lanes: tuple[str, ...], actor: str, role: str | 
     if name == "ask_owner":
         return _ask_owner(args, lanes, actor)
     if name == "ask_lucy":
-        return ask_lucy(args, lanes, actor if role in agents.FIXED_NAME else None, role)
+        return ask_lucy(args, lanes, role if role in agents.FIXED_NAME else None, role)  # question agent stays "muse"
     if name == "withdraw_owner_question":
         return _withdraw_owner_question(args, lanes)
     if name == "answer_question":
@@ -719,7 +782,7 @@ def _run(name: str, args: dict, lanes: tuple[str, ...], actor: str, role: str | 
         return _report_usage(args, lanes, role)
     if name == "report_event":
         if role in agents.FIXED_NAME:  # muse: its own name, limited kinds
-            return _report_event(args, lanes, actor=actor, kinds=HERMES_EVENT_KINDS)
+            return _report_event(args, lanes, actor=actor, kinds=MUSE_EVENT_KINDS if role == "muse" else HERMES_EVENT_KINDS)
         return _report_event(args, lanes)
     raise KeyError(name)
 

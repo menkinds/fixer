@@ -46,6 +46,7 @@ mcp_servers:
         - report_event
         - escalate_to_muse
         - escalate_to_lucy
+        - get_ops_rules
         - get_task_history
         - get_attachment
         - claim_event

@@ -83,9 +83,9 @@ def test_hermes_allowed(client):
 def test_muse_allowed_and_actor(client, MUSE):
     t = task(client)
     code, ev = mcp(client, MUSE, "report_event", kind="other", result="ok", note="x", actor="lucy")
-    assert code == 200 and ev["actor"] == "muse"
+    assert code == 200 and ev["actor"] == "miu"
     code, out = mcp(client, MUSE, "append_note", id=t["id"], note="muse note")
-    assert code == 200 and "muse" in out["body"]
+    assert code == 200 and "[miu " in out["body"]
     code, new = mcp(client, MUSE, "create_task", lane="personal", title="by muse")
     assert code == 200
     page = client.get("/events").text
