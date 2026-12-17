@@ -99,7 +99,8 @@ def test_muse_allowed_and_actor(client, MUSE):
     assert mcp(client, MUSE, "answer_question", id=q["id"], action="close", answer="ok")[0] == 200
     assert mcp(client, MUSE, "close_task", id=t["id"], status="closed")[0] == 200
     assert mcp(client, MUSE, "ask_owner", title="x")[0] == 403
-    assert mcp(client, MUSE, "report_usage", percent_used=5)[0] == 403
+    assert mcp(client, MUSE, "report_usage", percent_used=5)[0] == 200  # own usage only
+    assert mcp(client, MUSE, "report_usage", agent="lucy", percent_used=5)[0] == 403
     assert mcp(client, MUSE, "claim_event", event_id="nope")[0] == 404
 
 
