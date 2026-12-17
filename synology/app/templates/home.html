@@ -200,8 +200,15 @@
     });
     var glow = {}; d.glow.forEach(function (k) { glow[k] = 1; });
     document.querySelectorAll(".flowsvg .node").forEach(function (n) { n.classList.toggle("on", !!glow[n.dataset.node]); });
+    var laraRun = d.running.filter(function (t) { return t.agent === "lara"; }).length, laraN = Math.min(laraRun, 6);
+    document.querySelectorAll(".flowsvg .larc").forEach(function (g) { g.classList.toggle("on", +g.dataset.n === laraN); });
+    var runTxt = /\n실행 중 작업 \d+개/;
+    document.querySelectorAll('.flowsvg .node[data-node="lara"]').forEach(function (n) {
+      var add = laraRun ? "\n실행 중 작업 " + laraRun + "개" : "", t = n.querySelector(".lift > title"), al = n.getAttribute("aria-label");
+      if (t) t.textContent = t.textContent.replace(runTxt, "") + add;
+      if (al) n.setAttribute("aria-label", al.replace(runTxt, "").replace(/( 카드 보기)$/, add + "$1"));
+    });
     var subs = {
-      "lara-run": d.running.filter(function (t) { return t.agent === "lara"; }).length || "",
       "inbox-q": d.open_questions || "", "confirm-n": d.escalated || "", "hermes-q": d.hermes_questions || ""
     };
     subs["miu-use"] = d.muse_usage_percent == null ? "" : Math.round(d.muse_usage_percent) + "%";

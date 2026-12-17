@@ -82,12 +82,12 @@ def test_active_app_is_bright_and_listed_first(client, env):
     assert "opacity:calc(.45 + .55 * var(--app-active))" in BASE
 
 
-def test_more_chip_after_8_on_phone_and_12_on_desktop(client, env, monkeypatch):
+def test_more_chip_after_4_on_phone_and_12_on_desktop(client, env, monkeypatch):
     monkeypatch.setenv("FIXER_REPOS", REPOS)
     html = client.get("/").text
     desk, ph = html.split('<svg class="flowsvg phone"')[0], phone_svg(html)
-    assert len(re.findall(r'class="node app(?: live)?"', desk)) == 12 and len(re.findall(r'class="node app(?: live)?"', ph)) == 8
-    for svg, n in ((desk, 5), (ph, 9)):
+    assert len(re.findall(r'class="node app(?: live)?"', desk)) == 12 and len(re.findall(r'class="node app(?: live)?"', ph)) == 4
+    for svg, n in ((desk, 5), (ph, 13)):
         more = re.search(r'<a href="/repos"[^>]*><g class="node app more".*?>\+(\d+)<', svg)
         assert more and int(more.group(1)) >= n
 
@@ -159,3 +159,30 @@ def test_latin_names_are_not_split_mid_word():
     from app import flowsvg
     assert flowsvg._wrap("claudia", 4) == ["claudia"] and flowsvg._wrap("Valerie", 4) == ["Valerie"]
     assert len(flowsvg._wrap("averyverylongname", 4)) == 1 and flowsvg._wrap("averyverylongname", 4)[0].endswith("…")
+
+
+def _lara_arcs(svg_html, sfx_phone):
+    return re.findall(r'<g class="larc( on)?" data-n="(\d)" aria-hidden="true">(.*?)</g>', svg_html)
+
+
+def test_lara_arcs_count_follows_running_tasks(client, env):
+    from app import flowsvg
+    for run, want in ((0, 0), (1, 1), (2, 2), (3, 3), (6, 6), (9, 6)):
+        out = flowsvg._Svg(set(), {}).lara_arcs(100, 100, 33, min(run, 99))
+        on = [(n, body.count("<circle")) for o, n, body in _lara_arcs(out, False) if o]
+        assert on == ([(str(want), want)] if want else [])
+    state = {"agents": [], "running": [{"agent": "lara"}] * 3 + [{"agent": "talia"}], "open_questions": 0, "escalated": 0}
+    assert flowsvg.sub_values(state)["lara-run"] == "3"
+
+
+def test_lara_arcs_in_both_svgs_no_number_badge_and_text(client, env):
+    html = client.get("/").text
+    desk, ph = html.split('<svg class="flowsvg phone"')[0], phone_svg(html)
+    for svg, r in ((desk, "33"), (ph, "27")):
+        assert 'data-sub="lara-run"' not in svg
+        assert len(_lara_arcs(svg, False)) == 6 and f'r="{r}"' in svg
+        assert not [1 for o, _n, _b in _lara_arcs(svg, False) if o]  # nothing running: no visible arcs
+        assert "실행 중 작업" not in svg
+    assert re.search(r"\.flowsvg \.larc\.on\{display:inline", BASE)
+    assert re.search(r"prefers-reduced-motion: reduce\)\{[^\n]*\.flowsvg \.larc[,{]", BASE)
+    assert "pointer-events:none" in BASE.split(".flowsvg .larc{")[1].split("}")[0]
