@@ -2,7 +2,7 @@
 {% block title %}새 작업{% endblock %}
 {% block main %}
 <div class="pagehead"><h1>{{ icon('plus') }} {{ LANE_LABEL[lane] }} · 새 작업</h1>
-  <button type="submit" form="newtask" aria-label="저장" title="저장">{{ icon('save') }}</button></div>
+  <button type="submit" form="newtask" aria-label="저장" title="저장">{{ icon('save') }} 저장</button></div>
 {% if error %}<p class="err">{{ error }}</p>{% endif %}
 <form method="post" action="/{{ lane }}/tasks" enctype="multipart/form-data" id="newtask" data-saving>
   <label for="title">제목</label>
