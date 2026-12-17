@@ -374,6 +374,7 @@ def _usage_view() -> dict | None:
     return usage.view(usage.latest())
 
 
+QTAB_SHORT = {"hermes": "에르메스", "muse": "미우", "lucy": "루시", "owner": "용용"}
 QTAB_NAMES = {"hermes": "에르메스가 답할 질문", "muse": "미우(뮤즈)가 답할 질문", "lucy": "루시가 답할 질문", "owner": "용용이 답할 질문"}
 
 
@@ -408,7 +409,7 @@ def _questions_ctx(request: Request, to: str) -> dict:
     count, page = _qfilter(to, archive_view, level)
     pg = paging.build(request, "page", q.get("page"), count())
     rows, _ = page(pg["page"])
-    tabs = [dict(key=t, name=QTAB_NAMES[t], count=counts[t], label=f"{QTAB_NAMES[t]} ({counts[t]})",
+    tabs = [dict(key=t, name=QTAB_NAMES[t], short=QTAB_SHORT[t], count=counts[t], label=f"{QTAB_NAMES[t]} ({counts[t]})",
                  href=f"/questions?to={t}" + ("&view=archive" if archive_view else ""))
             for t in QTAB_NAMES]
     levels = [dict(key=k, name=n, active=k == level, href=f"/questions?to=lucy&level={k}",
