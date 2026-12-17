@@ -542,14 +542,26 @@ def _plus(since: str | None, seconds: int) -> str | None:
     return (t + timedelta(seconds=seconds)).astimezone(timezone.utc).isoformat(timespec="seconds")
 
 
-def recheck(task: dict) -> None:
-    """Owner asked to try again now: move the blocking pipeline row (CI, deploy, main CI) and run one dispatch pass."""
+def recheck(task: dict) -> str:
+    """Owner asked to try again now: move the blocking pipeline row (CI, deploy, main CI, open PR) from live GitHub
+    data and run one dispatch pass. It never skips the repo lock or the order.
+
+    Return: "sent" (the task left waiting_repo), "released" (nothing blocks it but it is not sent yet),
+    "waiting" (a blocker is still there), "failed" (the check itself failed; the next tick tries again)."""
     from . import tachikoma
 
+    failed = False
     wait = repo_wait(task)
     if wait and wait["stage"] in ACTIVE + ("review",):
-        advance(wait["task_id"])
+        failed = advance(wait["task_id"]) == "error"
     tachikoma.run_pass()
+    fresh = db.get_task(task["id"]) or task
+    if fresh.get("dispatch_status") != "waiting_repo" or fresh["status"] != task["status"]:
+        return "sent"
+    wait = repo_wait(fresh)
+    if wait:
+        return "failed" if failed or wait.get("check_error") else "waiting"
+    return "failed" if failed else "released"
 
 
 # ---- waking Lucy ------------------------------------------------------------------

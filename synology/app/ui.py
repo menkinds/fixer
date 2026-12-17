@@ -120,7 +120,9 @@ def _safe_next(value: str | None, default: str) -> str:
 
 # Fixed message codes shown after an action. Free text from the URL is never printed.
 MSG_TEXT = {"saved": "저장했습니다.", "done": "완료로 바꿨습니다.", "closed": "종료했습니다.", "reopened": "다시 열었습니다.",
-            "resent": "다시 보냈습니다.", "approved": "승인했습니다."}
+            "resent": "다시 보냈습니다.", "approved": "승인했습니다.",
+            "recheck_sent": "다시 확인했습니다. 앞 작업이 풀려 이 작업을 지금 보냈습니다.",
+            "recheck_failed": "확인하지 못했습니다(GitHub 응답 오류 등). 다음 확인 때 다시 시도합니다."}
 
 
 def _back(next_value: str | None, default: str, msg: str = "") -> str:
@@ -279,10 +281,21 @@ def _task_page(request: Request, lane: str, task: dict, error, status_code: int 
     revs, info = db.list_revisions(task["id"], rp)
     rpg = paging.build(request, "rp", rp, info["total"])
     wait = automerge.repo_wait(task) if task.get("dispatch_status") == "waiting_repo" else None
-    return _page(request, "task.html", status_code, lane=lane, task=task, error=error, repos=repo_choices(lane),
+    held = _held(task) if task.get("dispatch_status") == "waiting_repo" and not wait else None
+    extra = {}
+    code = request.query_params.get("msg", "")
+    if code == "recheck_wait" and wait:
+        until = f" · 늦어도 {kst(wait['until'])}" if wait.get("until") else " · 시간 제한 없음(PR을 병합하거나 닫아야 풀립니다)"
+        extra["msg_text"] = (f"다시 확인했습니다. 아직 기다립니다: {wait['title'][:60]} · "
+                             f"{WAIT_STAGE.get(wait['stage'], wait['stage'])}{until}")
+    elif code == "recheck_held" and held:
+        extra["msg_text"] = f"다시 확인했습니다. 앞 작업은 풀렸지만 아직 보내지 않았습니다. {held}"
+    elif code in ("recheck_wait", "recheck_held"):
+        extra["msg_text"] = MSG_TEXT["recheck_sent"] if task.get("dispatch_status") != "waiting_repo" else "다시 확인했습니다."
+    return _page(request, "task.html", status_code, **extra, lane=lane, task=task, error=error, repos=repo_choices(lane),
                  pipeline=automerge.get_row(task["id"]),
                  wait=wait,
-                 held=_held(task) if task.get("dispatch_status") == "waiting_repo" and not wait else None,
+                 held=held,
                  now_utc=db._now(), fix_skip=automerge.fix_skip(task),
                  can_approve_merge=automerge.can_approve(task, automerge.get_row(task["id"])), revisions=revs, rpg=rpg,
                  next=_safe_next(request.query_params.get("next"), ""), files=attachments.list_for_task(task["id"]), max_count=attachments.max_count(),
@@ -927,10 +940,13 @@ def recheck(request: Request, lane: str, task_id: str, next: str = Form("")):
     _lane(lane)
     task = _task(lane, task_id)
     try:
-        automerge.recheck(task)
+        state = automerge.recheck(task)
     except Exception as e:  # noqa: BLE001 - show the page again; the tick loop keeps trying
         log.warning("recheck failed: %s", type(e).__name__)
-    return RedirectResponse(_back(next, f"/{lane}/tasks/{task_id}"), status_code=303)
+        state = "failed"
+    msg = {"sent": "recheck_sent", "released": "recheck_held", "waiting": "recheck_wait"}.get(state, "recheck_failed")
+    return RedirectResponse(_back(next, f"/{lane}/tasks/{task_id}", msg) if _safe_next(next, "") else
+                            f"/{lane}/tasks/{task_id}?msg={msg}", status_code=303)
 
 
 @router.post("/{lane}/tasks/{task_id}/resend", dependencies=_SAME_SITE)

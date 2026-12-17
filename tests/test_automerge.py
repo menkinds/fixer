@@ -959,3 +959,82 @@ def test_no_new_fix_task_while_the_pr_head_has_not_changed(client, env, fake):  
     fake.runs[fake.pr["head_sha"]] = fake.runs[old]
     automerge.advance(blocker["id"])
     assert len(_fix_tasks()) == 2
+
+
+# ---- "지금 다시 확인" gives a visible result ------------------------------------------------
+
+
+def _mainci_blocker(env, monkeypatch, fake):  # noqa: F811
+    """A blocker in mainci_wait (merged, main CI judged on GitHub) and a task of the same repo waiting behind it."""
+    monkeypatch.setenv("FIXER_DISPATCH", "1")
+    monkeypatch.setenv("FIXER_MAX_CONCURRENT", "3")
+    blocker = db.create_task("personal", "앞 작업", triage="now", repo="menkinds/fixer")
+    with db.immediate() as conn:
+        conn.execute("UPDATE tasks SET status='done', pr_url=?, job_id='jb' WHERE id=?", (PR, blocker["id"]))
+    automerge._open_row(db.get_task(blocker["id"]), "jb", "x")
+    automerge._upd(blocker["id"], stage="mainci_wait", pr_state="merged", merge_sha="mergesha")
+    waiter = db.create_task("personal", "뒤 작업", triage="now", repo="menkinds/fixer")
+    tachikoma.run_pass()
+    assert db.get_task(waiter["id"])["dispatch_status"] == "waiting_repo"
+    return blocker["id"], waiter["id"]
+
+
+def test_recheck_green_main_ci_releases_and_sends(client, env, monkeypatch, fake):  # noqa: F811
+    blocker, waiter = _mainci_blocker(env, monkeypatch, fake)
+    r = client.post(f"/personal/tasks/{waiter}/recheck", follow_redirects=False)
+    assert r.status_code == 303 and "msg=recheck_sent" in r.headers["location"]
+    assert automerge.get_row(blocker)["stage"] == "done"
+    assert db.get_task(waiter)["dispatch_status"] != "waiting_repo"
+    assert "지금 보냈습니다" in client.get(r.headers["location"]).text
+
+
+def test_recheck_running_main_ci_says_still_waiting(client, env, monkeypatch, fake):  # noqa: F811
+    blocker, waiter = _mainci_blocker(env, monkeypatch, fake)
+    fake.runs["mergesha"] = [{"name": "t", "status": "in_progress", "conclusion": None}]
+    r = client.post(f"/personal/tasks/{waiter}/recheck", follow_redirects=False)
+    assert "msg=recheck_wait" in r.headers["location"]
+    assert automerge.get_row(blocker)["stage"] == "mainci_wait"
+    assert db.get_task(waiter)["dispatch_status"] == "waiting_repo"
+    page = client.get(r.headers["location"]).text
+    assert "아직 기다립니다" in page and "앞 작업" in page and "병합 뒤 main CI 기다리는 중" in page and "늦어도" in page
+
+
+def test_recheck_exception_shows_failure_not_500(client, env, monkeypatch, fake):  # noqa: F811
+    blocker, waiter = _mainci_blocker(env, monkeypatch, fake)
+
+    def boom(task):
+        raise RuntimeError("x")
+
+    monkeypatch.setattr(automerge, "recheck", boom)
+    r = client.post(f"/personal/tasks/{waiter}/recheck", follow_redirects=False)
+    assert r.status_code == 303 and "msg=recheck_failed" in r.headers["location"]
+    page = client.get(r.headers["location"])
+    assert page.status_code == 200 and "확인하지 못했습니다" in page.text
+
+
+def test_recheck_form_is_not_nested(client, env, monkeypatch, fake):  # noqa: F811
+    from html.parser import HTMLParser
+
+    blocker, waiter = _mainci_blocker(env, monkeypatch, fake)
+    html = client.get(f"/personal/tasks/{waiter}").text
+
+    class P(HTMLParser):
+        depth = 0
+        found = False
+        nested = False
+
+        def handle_starttag(self, tag, attrs):
+            if tag == "form":
+                self.depth += 1
+                if self.depth > 1:
+                    self.nested = True
+                if dict(attrs).get("action", "").endswith("/recheck"):
+                    self.found = True
+
+        def handle_endtag(self, tag):
+            if tag == "form":
+                self.depth -= 1
+
+    p = P()
+    p.feed(html)
+    assert p.found and not p.nested
