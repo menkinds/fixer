@@ -12,7 +12,7 @@ TABS = ("hermes", "muse", "lucy", "owner")
 
 def tab_counts(html):
     out = {}
-    for m in re.finditer(r'<a href="/questions\?to=(\w+)[^"]*"[^>]*aria-label="([^"]+)"[^>]*><svg.*?</svg> <span class="qn">(\d+)</span>', html):
+    for m in re.finditer(r'<a href="/questions\?to=(\w+)[^"]*"[^>]*aria-label="([^"]+)"[^>]*><svg.*?</svg> <span class="qname">[^<]*</span> <span class="qn">(\d+)</span>', html):
         out[m.group(1)] = (m.group(2), int(m.group(3)))
     return out
 

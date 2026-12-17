@@ -7,7 +7,7 @@
 <h1>{{ icon('circle-help') }} 질문함</h1>
 <nav class="qtabs" aria-label="질문 종류">
   {% set ticons = {'hermes': 'bot-message-square', 'muse': 'layers', 'lucy': 'bot', 'owner': 'user-round-check'} %}
-  {% for t in tabs %}<a href="{{ t.href }}" class="{{ 'on' if to == t.key }}" data-tip="{{ t.label }}" aria-label="{{ t.label }}"{% if to == t.key %} aria-current="page"{% endif %}>{{ icon(ticons[t.key]) }} <span class="qn">{{ t.count }}</span></a>{% endfor %}
+  {% for t in tabs %}<a href="{{ t.href }}" class="{{ 'on' if to == t.key }}" data-tip="{{ t.label }}" aria-label="{{ t.label }}"{% if to == t.key %} aria-current="page"{% endif %}>{{ icon(ticons[t.key]) }} <span class="qname">{{ t.short }}</span> <span class="qn">{{ t.count }}</span></a>{% endfor %}
 </nav>
 {% if error %}<p class="err">{{ icon('triangle-alert') }} {{ error }}</p>{% endif %}
 <p class="qview">{% if archive_view %}<a href="/questions?to={{ to }}">{{ icon('circle-help') }} 열린 질문 보기</a>{% else %}<a href="/questions?to={{ to }}&view=archive">{{ icon('archive') }} 보관함 보기 ({{ archive_count }}) · 답변 완료·거둔 질문</a>{% endif %}</p>
