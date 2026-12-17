@@ -479,7 +479,7 @@ def test_flow_diagram_uses_agent_data_source_without_duplicates(client, env, gb)
 
 def test_flow_diagram_badges_and_company_pages(client, env, hook, on):
     svg = _svg(client.get("/").text)
-    assert 'data-sub="inbox-q"' in svg and 'data-sub="confirm-n"' in svg and 'data-sub="lara-run"' in svg
+    assert 'data-sub="inbox-q"' in svg and 'data-sub="confirm-n"' in svg and 'data-sub="lara-run"' not in svg
     assert 'data-sub="hermes-q"' in svg
     for path in ("/company", "/company/new", "/questions"):
         html = client.get(path).text

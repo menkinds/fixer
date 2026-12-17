@@ -8,11 +8,6 @@
 <div class="fx home">
 <div class="flowcol">
 <div class="flowwrap" id="flow">{{ flow_svg }}</div>
-<div class="flegend fresh" id="fresh-legend" aria-label="활성도">
-<span>{{ icon('activity') }}</span><span>방금</span><span class="fbar" role="img" aria-label="밝을수록 최근에 접속"></span><span>14일+</span><span class="chip">점선 링 <small>기록 없음</small></span>
-</div>
-<div class="flegend" id="badge-legend" aria-label="배지 설명"><span class="chip">분홍 숫자 <small>열린 질문·결정 수</small></span><span>아이콘을 누르면 해당 질문함·화면으로 이동</span></div>
-<p class="muted" id="flow-note"></p>
 </div>
 </div>
 <div id="flow-tip" role="tooltip" hidden></div>
@@ -200,8 +195,15 @@
     });
     var glow = {}; d.glow.forEach(function (k) { glow[k] = 1; });
     document.querySelectorAll(".flowsvg .node").forEach(function (n) { n.classList.toggle("on", !!glow[n.dataset.node]); });
+    var laraRun = d.running.filter(function (t) { return t.agent === "lara"; }).length, laraN = Math.min(laraRun, 6);
+    document.querySelectorAll(".flowsvg .larc").forEach(function (g) { g.classList.toggle("on", +g.dataset.n === laraN); });
+    var runTxt = /\n실행 중 작업 \d+개/;
+    document.querySelectorAll('.flowsvg .node[data-node="lara"]').forEach(function (n) {
+      var add = laraRun ? "\n실행 중 작업 " + laraRun + "개" : "", t = n.querySelector(".lift > title"), al = n.getAttribute("aria-label");
+      if (t) t.textContent = t.textContent.replace(runTxt, "") + add;
+      if (al) n.setAttribute("aria-label", al.replace(runTxt, "").replace(/( 카드 보기)$/, add + "$1"));
+    });
     var subs = {
-      "lara-run": d.running.filter(function (t) { return t.agent === "lara"; }).length || "",
       "inbox-q": d.open_questions || "", "confirm-n": d.escalated || "", "hermes-q": d.hermes_questions || ""
     };
     subs["miu-use"] = d.muse_usage_percent == null ? "" : Math.round(d.muse_usage_percent) + "%";
@@ -214,8 +216,6 @@
       s.classList.toggle("off", !v);
       if (t.textContent !== v) countUp(t, v);
     });
-    document.getElementById("flow-note").textContent = "열린 질문 " + d.open_questions + " · 에르메스 " + d.hermes_questions + " · 용용이 답할 질문 " + d.escalated +
-      (d.scheduler_tick_text ? " · 스케줄러 " + d.scheduler_tick_text : "");
   }
   function poll() {
     if (document.hidden) return;

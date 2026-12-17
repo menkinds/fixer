@@ -129,10 +129,6 @@ html:has(body.noscroll),body.noscroll{overflow:hidden;height:100%;overscroll-beh
 .flowwrap{flex:1 1 auto;min-height:0;min-width:0;display:flex;justify-content:center;align-items:center;overflow:hidden}
 .flowsvg{width:100%;height:100%;display:block}
 .flowsvg.phone{display:none}
-.flegend{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;margin:6px 0 0;font-size:.74rem;color:var(--muted)}
-.flegend .chip{display:inline-flex;gap:6px;align-items:center;border:1px solid var(--line);border-radius:99px;padding:2px 10px;background:var(--surface-2);color:var(--text);font-family:var(--mono)}
-.flegend .chip small{color:var(--muted);font-family:inherit;font-size:.72rem}
-#flow-note{margin:4px 0 0;font-size:.74rem}
 #flow-tip{white-space:pre-line;position:fixed;z-index:40;max-width:260px;padding:6px 10px;border:1px solid var(--neon-cyan);border-radius:8px;background:var(--surface);color:var(--text);font-size:.78rem;box-shadow:var(--glow-cyan);pointer-events:none}
 #flow-tip[hidden]{display:none}
 @media (hover:none){ #flow-tip{display:none!important}}
@@ -141,12 +137,10 @@ html:has(body.noscroll),body.noscroll{overflow:hidden;height:100%;overscroll-beh
 .flowsvg{display:none}
 .flowsvg.phone{display:block;width:100%;height:auto}
 .flowwrap{overflow-y:auto;align-items:flex-start;justify-content:center;touch-action:pan-y;-webkit-overflow-scrolling:touch}
-.flegend.fresh{font-size:.72rem;gap:4px 8px}
-#flow-note{font-size:.72rem}
 .flowsvg.phone .nlabel{font-size:13px}.flowsvg.phone .nlabel.big{font-size:17px}.flowsvg.phone .nsub,.flowsvg.phone .owlabel{font-size:13px}
 .flowsvg.phone .sub text{font-size:13px}.flowsvg.phone .ptitle{font-size:14px}
 .flowsvg.phone .owlabel{font-size:11px}
-/* the legend sits above the gesture / navigation bar */
+/* keep the content clear of the gesture / navigation bar */
 body.noscroll main{padding-bottom:max(24px,calc(10px + env(safe-area-inset-bottom,0px)))}
 }
 /* apps stage: --app-active is 1 (running task or open PR) or 0 (idle). Same idea as --fresh of the agents. */
@@ -187,6 +181,8 @@ body.noscroll main{padding-bottom:max(24px,calc(10px + env(safe-area-inset-botto
 @keyframes fx-pulse{to{stroke-dashoffset:-94}}
 .flowsvg .spin.on{display:inline;fill:none;stroke:var(--neon-cyan);stroke-width:2.4;stroke-linecap:round;stroke-dasharray:46 174;transform-box:fill-box;transform-origin:center;animation:fx-spin 1.2s linear infinite}
 @keyframes fx-spin{to{transform:rotate(360deg)}}
+.flowsvg .larc{display:none;pointer-events:none;fill:none;stroke:var(--lane-personal);stroke-width:2.4;stroke-linecap:round;transform-box:fill-box;transform-origin:center;animation:fx-spin 1.2s linear infinite}
+.flowsvg .larc.on{display:inline}.flowsvg .larc circle{fill:none;stroke:inherit}
 .flowsvg .dbar.on{display:inline}.flowsvg .dtrack{fill:var(--line)}.flowsvg .dfill{fill:var(--neon-cyan);filter:drop-shadow(0 0 3px var(--neon-cyan));animation:fx-slide 1.2s ease-in-out infinite alternate}
 @keyframes fx-slide{to{transform:translateX(32px)}}
 .flowsvg .node.hot{--hc:var(--neon-cyan)}.flowsvg .node.hot.wait{--hc:var(--neon-yellow)}
@@ -195,7 +191,7 @@ body.noscroll main{padding-bottom:max(24px,calc(10px + env(safe-area-inset-botto
 .flowsvg .node.wait:not(.hot) .sq,.flowsvg .node.on.wait:not(.hot) .sq{stroke:var(--neon-yellow);stroke-width:2}
 .flowsvg .node.err .sq,.flowsvg .node.on.err .sq,.flowsvg .node.hot.err .sq{stroke:var(--neon-red);stroke-width:2.2;animation:none;filter:drop-shadow(0 0 5px var(--neon-red))}
 .flowsvg.paused *{animation-play-state:paused!important}
-@media (prefers-reduced-motion: reduce){.flowsvg .eg.active .pulse,.flowsvg .spin.on,.flowsvg .dfill,.flowsvg .node.hot .sq{animation:none!important}.flowsvg .eg.active .pulse{display:none}.flowsvg .eg.active .edge{stroke-width:3.2}.flowsvg .dfill{width:48px}}
+@media (prefers-reduced-motion: reduce){.flowsvg .eg.active .pulse,.flowsvg .spin.on,.flowsvg .larc,.flowsvg .dfill,.flowsvg .node.hot .sq{animation:none!important}.flowsvg .eg.active .pulse{display:none}.flowsvg .eg.active .edge{stroke-width:3.2}.flowsvg .dfill{width:48px}}
 .flowsvg .sq{stroke-width:1}
 .flowsvg .t0 .sq{stroke:var(--neon-yellow);stroke-width:2.5}
 .flowsvg .node.t0 .lift{filter:drop-shadow(0 0 8px color-mix(in srgb,var(--neon-yellow) 60%,transparent))}
@@ -210,7 +206,6 @@ body.noscroll main{padding-bottom:max(24px,calc(10px + env(safe-area-inset-botto
 .flowsvg .t3.agent .lift{filter:drop-shadow(0 0 calc(8px * var(--fresh)) color-mix(in srgb,var(--lc) calc(var(--fresh) * 70%),transparent))}
 .flowsvg .node.agent .aic{opacity:calc(.45 + .55 * var(--fresh));transition:opacity var(--dur-slow,600ms) var(--ease-out)}
 .flowsvg .node.agent.nofresh .sq{stroke-dasharray:3 3}
-.flegend.fresh{margin-top:4px}.flegend .fbar{width:120px;height:8px;border-radius:99px;border:1px solid var(--line);background:linear-gradient(90deg,var(--neon-cyan),color-mix(in srgb,var(--neon-cyan) 20%,var(--muted)))}
 .fbadge{font-family:var(--mono);font-size:.72rem}.pill.fresh{border-color:color-mix(in srgb,var(--neon-cyan) calc(var(--fresh) * 100%),var(--line));color:color-mix(in srgb,var(--neon-cyan) calc(var(--fresh) * 100%),var(--muted))}
 .flowsvg .t4 .sq{stroke:var(--muted);stroke-opacity:.8}
 .flowsvg .nlabel{fill:var(--text);font-size:13px}

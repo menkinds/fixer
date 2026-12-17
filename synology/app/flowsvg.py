@@ -39,7 +39,8 @@ LEADERSHIP = {"lucy", "tachikoma"}  # shown in their own tiers, never as worker 
 LEADERSHIP_NODES = {"muse", "hermes"}  # fixed leadership nodes (미우, 에르메스): a GBrain token with their name is the same agent
 
 # Count badges: sub id -> (node, corner). Same ids as before, so the poll script keeps working.
-SUBS = {"lara-run": ("lara", "tr"), "lara-use": ("lara", "br"), "lucy-use": ("lucy", "br"),
+LARA_ARCS_MAX = 6
+SUBS = {"lara-use": ("lara", "br"), "lucy-use": ("lucy", "br"),
         "miu-use": ("miu", "br"), "inbox-q": ("inbox", "tr"), "confirm-n": ("you", "tr"), "hermes-q": ("hermes", "tr")}
 # Every fixed node opens a FIXER page. /events has no pr or deploy tag in the code, so those two open the whole list.
 LINKS = {"you": "/questions?to=owner", "tasks": "/inbox", "inbox": "/questions", "docs": "/events", "hermes": "/hermes", "miu": "/questions?to=muse",
@@ -156,6 +157,10 @@ class _Svg:
         if contact is not None:  # agent node: freshness variable, dashed ring when there is no record, tooltip line
             tip = f"{label}\n{tip}\n{contact['last_contact_text']}"
             acc += " nofresh" if contact["contact_none"] else ""
+        run = 0
+        if key == "lara":  # running-task count: rotating arcs (decorative) + text in the tooltip and aria-label
+            run = int(self.subs.get("lara-run") or 0)
+            tip += f"\n실행 중 작업 {run}개" if run else ""
         name = f"{label} · {tip}" if tip != label else label
         fr = f' style="--fresh:{contact["freshness"]:g}"' if contact is not None else ""
         if agent:  # clickable: opens the agent card
@@ -169,6 +174,8 @@ class _Svg:
         out.append(f"<title>{escape(tip)}</title>")
         hw = hw or max(size, 56)  # tap area: width hw, from hw/2 above the centre down to the label
         out.append(f'<rect class="hit" x="{cx - hw / 2:g}" y="{cy - hw / 2:g}" width="{hw:g}" height="{hh or hw + 30:g}" fill="transparent"/>')
+        if key == "lara":  # sibling drawn just before the node (not nested: the node group's first </g> must still follow the "sq" circle)
+            self.body.append(self.lara_arcs(cx, cy, size / 2 + 7, run))
         if kind == "agent" or round_:  # agent icons are circles
             out.append(f'<circle class="sq" cx="{cx:g}" cy="{cy:g}" r="{size / 2:g}" fill="url(#nf{self.sfx})"/>')
         else:
@@ -208,6 +215,17 @@ class _Svg:
         out.append("</g></g></a>" if href and not agent else "</g></g>")
         self.body.append("".join(out))
 
+    def lara_arcs(self, cx: float, cy: float, r: float, run: int) -> str:
+        """Arcs on one circle, one per running task (max 6). One group per count 1..6; the page script shows the matching one."""
+        shown = min(run, LARA_ARCS_MAX)
+        out = []
+        for n in range(1, LARA_ARCS_MAX + 1):
+            ln = min(20, 50 / n)  # percent of the circle: Tachikoma-like for 1, shorter so the gaps stay visible for more
+            arcs = "".join(f'<circle cx="{cx:g}" cy="{cy:g}" r="{r:g}" pathLength="100" stroke-dasharray="{ln:g} {100 - ln:g}" '
+                           f'transform="rotate({i * 360 / n:g} {cx:g} {cy:g})"/>' for i in range(n))
+            out.append(f'<g class="larc{" on" if n == shown else ""}" data-n="{n}" aria-hidden="true">{arcs}</g>')
+        return "".join(out)
+
     def tier_label(self, tier: int, y: float) -> None:
         self.body.append(f'<text class="tier t{tier}" x="8" y="{y:g}">{escape(TIER_ORDER[tier])}</text>'
                          f'<line class="tline t{tier}" x1="8" y1="{y + 7:g}" x2="{GUT - 14}" y2="{y + 7:g}"/>')
@@ -238,7 +256,7 @@ def _group(svg: _Svg, x: float, y: float, w: float, rows: int, title: str, cls: 
                  contact=(contacts or {}).get(ident, NO_CONTACT), **extra)
 
 
-APPS_SHOW = {"desktop": 12, "phone": 8}  # chips before the +N chip
+APPS_SHOW = {"desktop": 12, "phone": 4}  # chips before the +N chip
 
 
 def _clip(text: str, n: int) -> str:
