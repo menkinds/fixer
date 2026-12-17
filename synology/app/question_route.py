@@ -239,7 +239,7 @@ def to_lucy(question_id: str, note: str | None, actor: str, from_levels: tuple[s
     if moved is None:
         return None
     _log_move(actor, moved, log_text)
-    lucy_webhook.notify_question_asked(moved)  # question_asked:<id> is sent once only
+    lucy_webhook.notify_question_asked(moved, direct=True)  # sent once only; already past the Muse level: never to Miu
     return moved
 
 
@@ -270,7 +270,7 @@ def move_up(question_id: str, reason: str | None, actor: str, log_text: str) -> 
         return to_muse(question_id, reason, actor, ("hermes",), log_text)
     moved = db.hand_to_lucy(question_id, reason)
     if moved is not None:
-        lucy_webhook.notify_question_asked(moved)
+        lucy_webhook.notify_question_asked(moved, direct=True)
     return moved
 
 

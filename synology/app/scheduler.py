@@ -229,6 +229,7 @@ def tick() -> None:
             log.warning("tick mark failed: %s", type(e).__name__)
         question_route.fallback_pass()
         question_route.muse_fallback_pass()
+        lucy_webhook.miu_timeout_pass()
         question_route.owner_fallback_pass()
         poll_once()
         lucy_webhook.resend_pass()  # an event Lucy did not claim: same event_id again (never raises)
@@ -259,6 +260,7 @@ def _fallback_loop() -> None:
     while not _stop.wait(FALLBACK_INTERVAL):
         question_route.fallback_pass()
         question_route.muse_fallback_pass()
+        lucy_webhook.miu_timeout_pass()
 
 
 def _start_fallback() -> None:

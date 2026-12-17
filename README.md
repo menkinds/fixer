@@ -134,6 +134,29 @@ claims an event, FIXER sends the same event again (same `event_id`, no new quest
 `FIXER_LUCY_RESEND_MIN` minutes (default 30, `0` = off), at most 2 times. An event that has no work left (question
 answered, PR merged, task closed) is not sent again.
 
+### Miu first (optional)
+
+`FIXER_MIU_FIRST_EVENTS=1` (default off, not a secret) lets Miu (Muse, token name `miu`) take Lucy's personal-lane events
+first, to save Lucy usage. It works only when Miu is set up (`FIXER_MUSE_WEBHOOK_URL` or a `/agent-pending` key). With
+the switch off, or Miu not set up, every event goes to Lucy as before.
+
+- A new `job_ended`, `question_asked` or `owner_answered` event of the personal lane (an event without a lane follows its
+  task; no task = Lucy) is stored in `lucy_events` as usual, but sent first to the Muse webhook
+  (`FIXER_MUSE_WEBHOOK_URL`, same Bearer format) with `"first": "muse"` and the same `event_id`. Company events go to Lucy.
+  Without a Muse webhook, Miu polls `list_pending_events` and nothing is sent. If the Muse POST fails after two tries, the
+  event goes to Lucy at once (one 문서함 entry, actor `tachikoma`).
+- A question that already passed the Muse level (Hermes -> Muse -> Lucy chain) goes to Lucy directly, never to Miu again.
+- One shared lock: `claim_event` and `lucy_events.claimed_by`. In the Miu stage only `muse` and Lucy can claim (Hermes gets
+  403). A second claim returns 409. A claim by Miu stops the fallback and the resend.
+- Fallback: an event nobody claimed within `MUSE_ANSWER_TIMEOUT_MIN` minutes (default 30) goes to Lucy once, with one 문서함
+  entry. After that the normal Lucy resend applies. An event still in the Miu stage is never resent to Lucy.
+- `escalate_event_to_lucy(event_id, note)` (muse only, `note` required): gives an event Miu claimed (or nobody claimed)
+  to Lucy. Same `event_id`, payload plus `"escalated_from": "miu"` and the note. Lucy can then claim it (even if Miu
+  claimed it before); Miu cannot claim it again. A second escalation returns 409.
+- `list_pending_events` (no arguments, max 100, oldest first): `event_id`, `kind`, `task_id`, `payload`, `created_at`,
+  `stage` (`muse` or `lucy`). Muse sees only unclaimed Miu-stage events; Lucy sees those and the escalated events
+  Lucy has not claimed. Other roles get 403.
+
 ## API tests
 
     pytest tests/test_tasks.py
