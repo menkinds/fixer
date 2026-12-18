@@ -591,7 +591,8 @@ def test_every_fixed_node_is_wired_and_has_tooltip_and_aria(client, env):
     svg = _svg(client.get("/").text)
     hrefs = _node_hrefs(svg)
     assert hrefs == {"you": "/questions?to=owner", "tasks": "/inbox", "inbox": "/questions", "docs": "/events", "hermes": "/hermes", "miu": "/questions?to=muse",
-                     "usage": "/usage", "repo": "/repos", "pr": "/events", "deploy": "/events"}
+                     "usage": "/usage", "repo": "/repos", "pr": "/events", "ci": "/events", "merge": "/events",
+                     "deploy": "/events", "mainci": "/events"}
     for key in hrefs:
         node = re.search(r'<a href="[^"]+" aria-label="([^"]+)"><g class="node[^"]*" data-node="%s">(.*?)</g></g></a>' % key, svg, re.S)
         assert node and node.group(1) and "<title>" in node.group(2), key
@@ -606,7 +607,7 @@ def test_no_ellipsis_on_fixed_nodes_and_no_dots(client, env):
     assert "animateMotion" not in svg and 'class="dot"' not in svg
     assert "…" not in svg
     texts = re.findall(r'<text class="nlabel[^"]*"[^>]*>([^<]*)</text>', svg)
-    assert "GitHub 레포" not in texts and "nas-runner" not in texts and {"GitHub", "PR", "배포"} <= set(texts)
+    assert "GitHub 레포" not in texts and "nas-runner" not in texts and {"GitHub", "PR", "CI", "머지", "배포", "메인 CI"} <= set(texts)
 
 
 def test_agent_names_wrap_to_two_lines():
@@ -628,9 +629,9 @@ def test_hierarchy_sizes_and_one_way_divider(client, env):
     for m in re.finditer(r'<text class="tier t\d"[^>]*>', svg):
         assert "rotate" not in m.group(0)
     assert re.findall(r'<g class="tg" style="--i:(\d)"', svg) == ["0", "1", "2", "3", "4"]
-    # github -> 앱 -> PR -> 배포 pipeline: three arrows on one horizontal line
+    # pipeline row: PR -> CI -> 머지 -> 배포 -> 메인 CI, four arrows on one horizontal line (GitHub -> 앱 is one more)
     ys = re.findall(r'class="edge "[^>]*marker-end="url\(#ah\)" d="M[\d.]+,([\d.]+) H[\d.]+"', svg)
-    assert len(ys) == 3 and len(set(ys)) == 1
+    assert len(ys) == 5 and len(set(ys[1:])) == 1 and ys[0] != ys[1]
 
 
 def test_home_has_no_app_panel_and_no_zoom(client, env):

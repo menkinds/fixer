@@ -176,7 +176,7 @@
     (d.wait_nodes || []).forEach(function (k) { wait[k] = 1; }); (d.error_nodes || []).forEach(function (k) { err[k] = 1; });
     var tachiOn = !!(act["edge-tachi-personal"] || act["edge-tachi-company"]);
     document.querySelectorAll(".flowsvg .spin").forEach(function (sp) { sp.classList.toggle("on", tachiOn); });
-    document.querySelectorAll(".flowsvg .dbar").forEach(function (db) { db.classList.toggle("on", !!act["edge-pr-deploy"]); });
+    document.querySelectorAll(".flowsvg .dbar").forEach(function (db) { db.classList.toggle("on", !!act["edge-merge-deploy"]); });
     // apps stage: same list as the page? Then only the bright/dim state changes. A new list needs a reload.
     var stale = false;
     document.querySelectorAll(".flowsvg").forEach(function (v) {

@@ -302,12 +302,13 @@ def _usage(key: str) -> dict:
 
 
 DISPATCH_SECONDS = 300   # a dispatch this recent keeps the tachikoma edge active
-ERROR_SECONDS = 3600     # a failed task this recent paints its agent node red
+ERROR_SECONDS = 3600     # a failed task this recent paints its agent node red (also a red CI/merge/deploy/main CI row)
+MERGE_SECONDS = 120      # a merge this recent keeps the ci -> merge edge active (the green-CI state alone is too short to see)
 CLOSED = ("done", "closed", "archived")
 EDGE_TO = {  # edge id -> node at its end (breathes while the edge is active)
     "edge-you-lucy": "lucy", "edge-lucy-fixer": "tachi", "edge-tachi-personal": "lara", "edge-tachi-company": "motoko",
     "edge-agents-repo": "repo", "edge-agents-repo-company": "repo", "edge-repo-app": "apps", "edge-app-pr": "pr",
-    "edge-pr-deploy": "deploy",
+    "edge-pr-ci": "ci", "edge-ci-merge": "merge", "edge-merge-deploy": "deploy", "edge-deploy-mainci": "mainci",
     "edge-review": "miu",
 }
 
@@ -337,6 +338,47 @@ def deploy_active(stages: list[str]) -> bool:
     return "deploy_wait" in stages
 
 
+def pipe_edges(rows: list[dict], now: datetime) -> set[str]:
+    """Bottom pipeline edges from task_pipeline rows (stage, ci_result, merge_result, updated_at). No GitHub call.
+
+    ci_wait = PR CI runs; ci_wait + green = CI passed, merge is next (or the row merged in the last MERGE_SECONDS);
+    deploy_wait = deploy runs; mainci_wait = CI of main runs."""
+    out = set()
+    for r in rows:
+        st = r.get("stage")
+        if st == "ci_wait":
+            out.add("edge-pr-ci")
+            if r.get("ci_result") == "green":
+                out.add("edge-ci-merge")
+        elif st == "deploy_wait":
+            out.add("edge-merge-deploy")
+        elif st == "mainci_wait":
+            out.add("edge-deploy-mainci")
+        a = _age(r.get("updated_at"), now)
+        if r.get("merge_result") == "merged" and a is not None and 0 <= a < MERGE_SECONDS:
+            out.add("edge-ci-merge")
+    return out
+
+
+def pipe_errors(rows: list[dict], now: datetime) -> set[str]:
+    """Pipeline nodes painted red. Only rows changed in the last ERROR_SECONDS, so a row that never leaves a red
+    state does not stay red forever. A done/closed/handed-off row no longer blocks on its PR CI."""
+    out = set()
+    for r in rows:
+        a = _age(r.get("updated_at"), now)
+        if a is None or not 0 <= a < ERROR_SECONDS:
+            continue
+        if r.get("ci_result") in ("red", "timeout") and r.get("stage") not in ("done", "closed", "handed_off"):
+            out.add("ci")
+        if r.get("merge_result") == "failed":
+            out.add("merge")
+        if r.get("deploy_result") in ("failed", "timeout"):
+            out.add("deploy")
+        if r.get("main_ci_result") in ("red", "timeout"):
+            out.add("mainci")
+    return out
+
+
 def review_active(questions: list[dict]) -> bool:
     """An open question that went to Hermes and comes from a held PR."""
     return any(q.get("route_to") == "hermes" and q.get("pr_url") for q in questions)
@@ -358,7 +400,7 @@ def failed_recent(tasks: list[dict], now: datetime) -> bool:
 
 
 def active_edges(lanes: dict[str, list[dict]], stages: list[str], hermes_qs: list[dict], escalated: int,
-                 lucy_seen: str | None, now: datetime) -> list[str]:
+                 lucy_seen: str | None, now: datetime, pipe: list[dict] = ()) -> list[str]:
     """lanes: lane -> its own tasks only. Each lane is read by its own call, so no lane reads the other."""
     out = set()
     for lane, tid in (("personal", "edge-tachi-personal"), ("company", "edge-tachi-company")):
@@ -370,8 +412,9 @@ def active_edges(lanes: dict[str, list[dict]], stages: list[str], hermes_qs: lis
         out.add("edge-agents-repo-company")
     if out & {"edge-agents-repo", "edge-agents-repo-company"}:
         out.update(("edge-repo-app", "edge-app-pr"))
+    out |= pipe_edges(list(pipe), now)
     if deploy_active(stages):
-        out.add("edge-pr-deploy")
+        out.add("edge-merge-deploy")
     if review_active(hermes_qs):
         out.add("edge-review")
     if you_lucy_active(escalated):
@@ -435,7 +478,9 @@ def _counts() -> dict:
         lanes = {ln: [dict(r) for r in conn.execute(  # one query for each lane: a lane never reads the other
             f"SELECT {cols} FROM tasks WHERE lane = ? AND status NOT IN ('archived', 'closed', 'done')", (ln,))]
                  for ln in db.LANE_BOT}
-        stages = [r[0] for r in conn.execute("SELECT stage FROM task_pipeline")]
+        pipe = [dict(r) for r in conn.execute(
+            "SELECT stage, ci_result, merge_result, deploy_result, main_ci_result, updated_at FROM task_pipeline")]
+        stages = [r["stage"] for r in pipe]
         hermes_qs = [dict(r) for r in conn.execute(
             "SELECT route_to, pr_url FROM questions WHERE status = 'open' AND route_to = 'hermes'")]
         running = [dict(r) for r in conn.execute(
@@ -447,7 +492,7 @@ def _counts() -> dict:
     finally:
         conn.close()
     return {"running": running, "open_q": open_q, "esc": esc, "hermes_q": hermes_q, "lanes": lanes,
-            "stages": stages, "hermes_qs": hermes_qs}
+            "stages": stages, "pipe": pipe, "hermes_qs": hermes_qs}
 
 
 def state() -> dict:
@@ -493,10 +538,10 @@ def state() -> dict:
     glow |= on & {"tachikoma", "lucy", "motoko", "lara"}
     glow = {"tachi" if g == "tachikoma" else g for g in glow}
     now = datetime.now(timezone.utc)
-    edges = active_edges(c["lanes"], c["stages"], c["hermes_qs"], c["esc"], seen.get("lucy"), now)
+    edges = active_edges(c["lanes"], c["stages"], c["hermes_qs"], c["esc"], seen.get("lucy"), now, c["pipe"])
     wait = sorted(({"inbox"} if c["open_q"] else set()) | ({"you"} if c["esc"] else set())
                   | ({"hermes"} if c["hermes_q"] else set()))
-    err = sorted({db.LANE_BOT[ln] for ln, ts in c["lanes"].items() if failed_recent(ts, now)})
+    err = sorted({db.LANE_BOT[ln] for ln, ts in c["lanes"].items() if failed_recent(ts, now)} | pipe_errors(c["pipe"], now))
     app_list = apps(c["lanes"])
     return {
         "active_edges": edges, "edge_to": EDGE_TO, "wait_nodes": wait, "error_nodes": err,
