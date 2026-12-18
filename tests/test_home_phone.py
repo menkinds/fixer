@@ -26,9 +26,9 @@ def test_title_legend_panel_and_toggle_are_gone(client, env):
 def test_apps_stage_is_between_github_and_pr(client, env):
     html = client.get("/").text
     for svg in (html.split('<svg class="flowsvg phone"')[0], phone_svg(html)):
-        i = [svg.index(f'data-node="{k}"') for k in ("repo", "app", "pr", "deploy")]
+        i = [svg.index(f'data-node="{k}"') for k in ("repo", "app", "pr", "ci", "merge", "deploy", "mainci")]
         assert i == sorted(i)
-        for e in ("edge-repo-app", "edge-app-pr", "edge-pr-deploy"):
+        for e in ("edge-repo-app", "edge-app-pr", "edge-pr-ci", "edge-ci-merge", "edge-merge-deploy", "edge-deploy-mainci"):
             assert f'data-edge="{e}"' in svg
     assert flow.EDGE_TO["edge-repo-app"] == "apps" and flow.EDGE_TO["edge-app-pr"] == "pr"
 

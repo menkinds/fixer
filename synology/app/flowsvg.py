@@ -1,6 +1,7 @@
 """SVG of the FIXER chain of command. Two layouts from ONE state: desktop (960 wide) and phone (400 wide).
 CSS shows one of them (max-width 899px = phone). Both use the same node code, so ids, labels and links match.
-The apps stage sits in the pipeline: GitHub -> 앱 -> PR -> 배포.
+The apps stage sits in the pipeline: GitHub -> 앱 -> PR -> CI -> 머지 -> 배포 -> 메인 CI.
+The five stages after the apps panel sit on a row under it (same on desktop and phone).
 
 Top to bottom is rank: 주인 -> 대장 -> 운영 -> 에이전트 -> 저장소·배포.
 Questions go 에르메스 (1차, in FIXER) -> 미우 (1차 처리, free) -> 루시 (최종 판단) -> 용용; a PR the merge rules hold back becomes such a question.
@@ -44,7 +45,7 @@ SUBS = {"lara-use": ("lara", "br"), "lucy-use": ("lucy", "br"),
         "miu-use": ("miu", "br"), "inbox-q": ("inbox", "tr"), "confirm-n": ("you", "tr"), "hermes-q": ("hermes", "tr")}
 # Every fixed node opens a FIXER page. /events has no pr or deploy tag in the code, so those two open the whole list.
 LINKS = {"you": "/questions?to=owner", "tasks": "/inbox", "inbox": "/questions", "docs": "/events", "hermes": "/hermes", "miu": "/questions?to=muse",
-         "usage": "/usage", "repo": "/repos", "pr": "/events", "deploy": "/events"}
+         "usage": "/usage", "repo": "/repos", "pr": "/events", "ci": "/events", "merge": "/events", "deploy": "/events", "mainci": "/events"}
 
 
 def _ident(name: str) -> str:
@@ -259,6 +260,17 @@ def _group(svg: _Svg, x: float, y: float, w: float, rows: int, title: str, cls: 
 APPS_SHOW = {"desktop": 12, "phone": 4}  # chips before the +N chip
 
 
+# Pipeline stages after the apps panel: (node, icon, label, tooltip). Edge i joins stage i and i+1.
+PIPE = (
+    ("pr", "git-pull-request", "PR", "GitHub PR · CI 통과·충돌 없으면 FIXER가 병합 · 일지 열기"),
+    ("ci", "flask-conical", "CI", "PR의 CI 확인 중 · 통과해야 병합 · 일지 열기"),
+    ("merge", "git-merge", "머지", "CI 통과 뒤 FIXER가 PR 병합 · 일지 열기"),
+    ("deploy", "rocket", "배포", "nas-runner · 병합 뒤 NAS 배포 · 일지 열기"),
+    ("mainci", "shield-check", "메인 CI", "병합 뒤 main 브랜치 CI 확인 · 일지 열기"),
+)
+PIPE_EDGES = ("edge-pr-ci", "edge-ci-merge", "edge-merge-deploy", "edge-deploy-mainci")
+
+
 def _clip(text: str, n: int) -> str:
     return text if len(text) <= n else text[:n - 1] + "…"
 
@@ -371,7 +383,7 @@ def _layout(state: dict, glow: set[str], subs: dict[str, str]) -> str:
                     f'<line class="vdiv" x1="{dx:g}" y1="{py + 8}" x2="{dx:g}" y2="{py + ph - 8}"/>{shield}'
                     f'<text class="owlabel" transform="translate({dx + 4:g},{py + ph / 2 + 22:g}) rotate(-90)" text-anchor="middle">'
                     f'회사 → 개인 열람 불가</text></g>')
-    # tier 4: GitHub -> 앱 -> PR -> 배포 pipeline (the apps stage is a panel of chips between GitHub and PR)
+    # tier 4: GitHub -> 앱 -> PR -> CI -> 머지 -> 배포 -> 메인 CI (the apps stage is a panel of chips between GitHub and PR)
     svg.tier(4)
     ay = py + ph + 44
     all_apps = state.get("apps", [])
@@ -379,21 +391,25 @@ def _layout(state: dict, glow: set[str], subs: dict[str, str]) -> str:
     ah = 40 + max(1, -(-n_apps // 5)) * 32 + 4
     ry = ay + ah / 2
     svg.tier_label(4, ay + 12)
-    gx, apx, apw, prx, dpx = 124, 180, 520, 780, 890
+    gx, apx, apw = 124, 180, 520
+    pry = ay + ah + 56  # the five stages sit on a row under the apps panel
+    xs = [230 + 130 * i for i in range(len(PIPE))]
     svg.edge("edge-agents-repo", f"M{pcx:g},{py + ph} V{ay - 16:g} H{gx:g} V{ry - 30:g}", "lane-personal", arrow=True, cls="personal")
     svg.edge("edge-agents-repo-company", f"M{ccx:g},{py + ph} V{ay - 16:g} H{gx:g}", "lane-company", cls="company")
     svg.node("repo", gx, ry, 56, NAV_ICONS["repo"], "GitHub", 4, tip="GitHub 레포 · 저장소 설정 열기", kind="repo", href=LINKS["repo"])
     apps_chips(svg, state, apx, ay, apw, cols=5, cw=96, pitch=32, ch=26, head=40, show=APPS_SHOW["desktop"], clip=12)
-    svg.node("pr", prx, ry, 56, "git-pull-request", "PR", 4, tip="GitHub PR · CI 통과·충돌 없으면 FIXER가 병합 · 일지 열기", kind="repo", href=LINKS["pr"])
-    svg.node("deploy", dpx, ry, 56, "rocket", "배포", 4, tip="nas-runner · 병합 뒤 NAS 배포 · 일지 열기", kind="repo", href=LINKS["deploy"])
+    for (key, icon, label, tip), x in zip(PIPE, xs):
+        svg.node(key, x, pry, 56, icon, label, 4, tip=tip, kind="repo", href=LINKS[key])
     svg.edge("edge-repo-app", f"M{gx + 34:g},{ry:g} H{apx - 2}", "neon-cyan", arrow=True)
-    svg.edge("edge-app-pr", f"M{apx + apw},{ry:g} H{prx - 34:g}", "neon-cyan", arrow=True)
-    svg.edge("edge-pr-deploy", f"M{prx + 34:g},{ry:g} H{dpx - 34:g}", "neon-cyan", arrow=True)
+    svg.edge("edge-app-pr", f"M{xs[0]},{ay + ah} V{pry - 34:g}", "neon-cyan", arrow=True)
+    for eid, x0, x1 in zip(PIPE_EDGES, xs, xs[1:]):
+        svg.edge(eid, f"M{x0 + 34},{pry:g} H{x1 - 34}", "neon-cyan", arrow=True)
     # progress bar under the deploy node: slides only while a deploy runs
-    svg.body.append(f'<g class="dbar{" on" if "edge-pr-deploy" in active else ""}"><rect class="dtrack" x="{dpx - 24:g}" y="{ry + 32:g}" width="48" height="3" rx="1.5"/>'
-                    f'<rect class="dfill" x="{dpx - 24:g}" y="{ry + 32:g}" width="16" height="3" rx="1.5"/></g>')
+    dpx = xs[3]
+    svg.body.append(f'<g class="dbar{" on" if "edge-merge-deploy" in active else ""}"><rect class="dtrack" x="{dpx - 24:g}" y="{pry + 32:g}" width="48" height="3" rx="1.5"/>'
+                    f'<rect class="dfill" x="{dpx - 24:g}" y="{pry + 32:g}" width="16" height="3" rx="1.5"/></g>')
     svg.finish()
-    height = max(ay + ah, ry + 56) + 8
+    height = pry + 56 + 8
     head = (f'<svg class="flowsvg" viewBox="0 0 {W} {height:g}" xmlns="http://www.w3.org/2000/svg" role="group" '
             'aria-label="FIXER 작업 흐름 · 지휘 체계" preserveAspectRatio="xMidYMid meet">' + _defs())
     return head + "".join(svg.body) + "</svg>"
@@ -474,7 +490,7 @@ def _layout_phone(state: dict, glow: set[str], subs: dict[str, str]) -> str:
                     f'<line class="vdiv" x1="{dx:g}" y1="{py + 8}" x2="{dx:g}" y2="{py + php - 8}"/>{shield}'
                     f'<text class="owlabel" x="{tx:g}" y="{ty:g}" text-anchor="middle">회사→개인</text>'
                     f'<text class="owlabel" x="{tx:g}" y="{ty + 15:g}" text-anchor="middle">열람 불가</text></g>')
-    # tier 4: GitHub -> 앱 -> PR -> 배포. GitHub left of the apps panel, PR and 배포 under it.
+    # tier 4: GitHub -> 앱 -> PR -> CI -> 머지 -> 배포 -> 메인 CI. GitHub left of the apps panel, the five stages in a row under it.
     svg.tier(4)
     ay = py + ph + 30
     all_apps = state.get("apps", [])
@@ -488,12 +504,13 @@ def _layout_phone(state: dict, glow: set[str], subs: dict[str, str]) -> str:
     # two columns of low chips: whole repo names fit, the panel stays about as tall as three columns of tall chips
     apps_chips(svg, state, 92, ay, 300, cols=2, cw=140, pitch=34, ch=26, head=30, show=APPS_SHOW["phone"], clip=17)
     svg.edge("edge-repo-app", f"M{gx + 24},{gy} H90", "neon-cyan", arrow=True)
-    pry = ay + ah + 38
-    prx, dpx = 150, 280
-    svg.node("pr", prx, pry, 44, "git-pull-request", "PR", 4, tip="GitHub PR · CI 통과·충돌 없으면 FIXER가 병합 · 일지 열기", kind="repo", href=LINKS["pr"], hw=60, hh=76)
-    svg.node("deploy", dpx, pry, 44, "rocket", "배포", 4, tip="nas-runner · 병합 뒤 NAS 배포 · 일지 열기", kind="repo", href=LINKS["deploy"], hw=60, hh=76)
-    svg.edge("edge-app-pr", f"M{prx},{ay + ah} V{pry - 24}", "neon-cyan", arrow=True)
-    svg.edge("edge-pr-deploy", f"M{prx + 24},{pry} H{dpx - 24}", "neon-cyan", arrow=True)
+    pry = ay + ah + 46
+    xs = [52 + 76 * i for i in range(len(PIPE))]  # one row of five under the panel
+    for (key, icon, label, tip), x in zip(PIPE, xs):
+        svg.node(key, x, pry, 40, icon, label, 4, tip=tip, kind="repo", href=LINKS[key], hw=60, hh=76)
+    svg.edge("edge-app-pr", f"M110,{ay + ah} V{ay + ah + 12} H{xs[0]} V{pry - 22}", "neon-cyan", arrow=True)
+    for eid, x0, x1 in zip(PIPE_EDGES, xs, xs[1:]):
+        svg.edge(eid, f"M{x0 + 22},{pry} H{x1 - 22}", "neon-cyan", arrow=True)
     svg.finish()
     height = pry + 56
     head = (f'<svg class="flowsvg phone" viewBox="0 0 {PW} {height:g}" xmlns="http://www.w3.org/2000/svg" role="group" '
