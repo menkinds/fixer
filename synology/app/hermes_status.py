@@ -29,12 +29,12 @@ def base_url() -> str:
     return (settings_store.get("FIXER_HERMES_URL").strip() or DEFAULT_URL).rstrip("/")
 
 
-def _get(path: str, key: str = "") -> tuple[int, object]:
+def _get(path: str, key: str = "", base: str = "") -> tuple[int, object]:
     """GET one path. Return (http status, parsed JSON or None). Status 0 means no answer."""
     headers = {"User-Agent": USER_AGENT, "Accept": "application/json"}
     if key:
         headers["Authorization"] = f"Bearer {key}"
-    req = urllib.request.Request(base_url() + path, headers=headers, method="GET")
+    req = urllib.request.Request((base or base_url()) + path, headers=headers, method="GET")
     try:
         with urllib.request.urlopen(req, timeout=TIMEOUT) as resp:  # noqa: S310 - URL comes from .env
             code, raw = resp.status, resp.read(1 << 20)
@@ -108,10 +108,11 @@ def fetch() -> dict:
     Health and sessions run in parallel under one DEADLINE. A request still running at the deadline counts as no answer.
     """
     key = os.environ.get("FIXER_HERMES_API_KEY", "").strip()
+    base = base_url()  # read here, not in the pool threads: the deadline must not wait for a settings read
     pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="hermes")
     try:
-        f_health = pool.submit(_get, "/health")
-        f_sess = pool.submit(_get, f"/api/sessions?limit={LIMIT}", key) if key else None
+        f_health = pool.submit(_get, "/health", "", base)
+        f_sess = pool.submit(_get, f"/api/sessions?limit={LIMIT}", key, base) if key else None
         wait([f for f in (f_health, f_sess) if f], timeout=DEADLINE)
 
         def result(f):
