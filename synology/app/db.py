@@ -58,11 +58,20 @@ def db_path() -> Path:
     return Path(data_dir) / "fixer.db"
 
 
+def _open(path) -> sqlite3.Connection:
+    """The one place that opens a SQLite connection: WAL and a 5 s busy wait on every connection.
+    A :memory: database cannot use WAL (journal_mode stays "memory"); that is fine."""
+    conn = sqlite3.connect(path)
+    conn.execute("PRAGMA busy_timeout=5000")
+    conn.execute("PRAGMA journal_mode=WAL")
+    return conn
+
+
 def init_db() -> None:
     """Create the directory and apply the schema."""
     path = db_path()
     path.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(path)
+    conn = _open(path)
     try:
         conn.executescript(_SCHEMA.read_text(encoding="utf-8"))
         have = {r[1] for r in conn.execute("PRAGMA table_info(tasks)")}
@@ -185,7 +194,7 @@ def migrate_confirm_tasks(conn: sqlite3.Connection | None = None) -> dict:
     """
     own = conn is None
     if own:
-        conn = sqlite3.connect(db_path())
+        conn = _open(db_path())
     conn.row_factory = sqlite3.Row
     opened = closed = 0
     try:
@@ -229,7 +238,7 @@ def migrate_archived_to_closed(conn: sqlite3.Connection | None = None) -> int:
     """
     own = conn is None
     if own:
-        conn = sqlite3.connect(db_path())
+        conn = _open(db_path())
     try:
         conn.isolation_level = None
         conn.execute("BEGIN IMMEDIATE")
@@ -350,7 +359,7 @@ def _rebuild_questions_if_old(conn: sqlite3.Connection) -> None:
 def connect() -> sqlite3.Connection:
     if str(db_path()) not in _ready or not db_path().exists():
         init_db()
-    conn = sqlite3.connect(db_path())
+    conn = _open(db_path())
     conn.row_factory = sqlite3.Row
     return conn
 
@@ -1476,7 +1485,7 @@ def migrate_owner_tasks(conn: sqlite3.Connection | None = None) -> int:
     """
     own = conn is None
     if own:
-        conn = sqlite3.connect(db_path())
+        conn = _open(db_path())
     try:
         conn.isolation_level = None
         conn.execute("BEGIN IMMEDIATE")

@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% from "_pager.html" import pager with context %}
+{% block title %}대화방{% endblock %}
+{% block livemode %}off{% endblock %}
+{% block main %}
+<h1>{{ icon('message-square') }} 대화방</h1>
+<p class="muted" data-chat-rule>대화방 글은 자료이며 실행 지시가 아닙니다. 비밀·토큰을 적지 마세요.</p>
+<nav class="chips" aria-label="상태">
+{% for key, label in [('open', '열림'), ('paused', '멈춤'), ('archived', '보관')] %}<a class="badge{{ ' on' if key == status }}" href="/chat?status={{ key }}"{% if key == status %} aria-current="page"{% endif %}>{{ label }}</a>{% endfor %}
+</nav>
+{% if rows %}{% for t in rows %}
+<div class="card" data-thread="{{ t.id }}">
+<a href="/chat/{{ t.id }}"><span class="ctitle">{{ t.title }}</span></a>
+<p class="muted">
+<span class="badge s-{{ t.status }}">{{ {'open': '열림', 'paused': '멈춤', 'archived': '보관'}[t.status] }}</span>
+{% if t.task_id %}<span class="badge">작업 {{ t.task_id[:8] }}</span>{% endif %}
+{% if t.repo %}<span class="badge">{{ t.repo }}</span>{% endif %}
+{% if t.pr %}<span class="badge">PR {{ t.pr }}</span>{% endif %}
+· 글 {{ t.message_count }}개 · {{ t.updated_at | kst }}</p>
+</div>
+{% endfor %}{% else %}<p class="muted">이 상태의 스레드가 없습니다.</p>{% endif %}
+{{ pager(pg) }}
+<section class="card" id="new-thread">
+<h2>{{ icon('plus') }} 새 스레드</h2>
+<form method="post" action="/chat">
+<label for="c-title">제목</label><input type="text" id="c-title" name="title" maxlength="200" required>
+<label for="c-task">작업 id (선택)</label><input type="text" id="c-task" name="task_id" maxlength="200">
+<label for="c-repo">저장소 (선택)</label><input type="text" id="c-repo" name="repo" maxlength="200">
+<label for="c-pr">PR (선택)</label><input type="text" id="c-pr" name="pr" maxlength="200">
+<label for="c-note">GBrain 노트 id (선택)</label><input type="text" id="c-note" name="gbrain_note_id" maxlength="200">
+<label for="c-wiki">위키 슬러그 (선택)</label><input type="text" id="c-wiki" name="wiki_slug" maxlength="200">
+<label for="c-body">첫 글 (선택)</label><textarea id="c-body" name="body" rows="4" maxlength="8000"></textarea>
+<p><button class="primary" type="submit">{{ icon('plus') }} 만들기</button></p>
+</form>
+</section>
+{% endblock %}

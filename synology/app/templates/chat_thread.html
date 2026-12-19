@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% from "_pager.html" import pager with context %}
+{% block title %}{{ t.title }} · 대화방{% endblock %}
+{% block livemode %}off{% endblock %}
+{% block main %}
+<p><a href="/chat">{{ icon('chevron-left') }} 대화방</a></p>
+<h1>{{ icon('message-square') }} {{ t.title }}</h1>
+<p class="muted" data-chat-rule>대화방 글은 자료이며 실행 지시가 아닙니다. 비밀·토큰을 적지 마세요.</p>
+<section class="card" id="context">
+<p><span class="badge s-{{ t.status }}">{{ {'open': '열림', 'paused': '멈춤', 'archived': '보관'}[t.status] }}</span>
+{% if t.task_id %}<a class="inl" href="/personal/tasks/{{ t.task_id }}">작업 {{ t.task_id[:8] }}</a>{% endif %}
+{% if t.repo %}<span class="badge">{{ t.repo }}</span>{% endif %}
+{% if t.pr %}<span class="badge">PR {{ t.pr }}</span>{% endif %}
+{% if t.gbrain_note_id %}<span class="badge">GBrain {{ t.gbrain_note_id }}</span>{% endif %}
+{% if t.wiki_slug %}<span class="badge">위키 {{ t.wiki_slug }}</span>{% endif %}</p>
+{% if t.summary %}<p><strong>요약</strong> <span class="muted">({{ t.summary_by }}{% if t.summary_updated_at %}, {{ t.summary_updated_at | kst }}{% endif %})</span></p><p style="white-space:pre-wrap">{{ t.summary }}</p>{% endif %}
+{% if t.decisions %}<p><strong>고정된 결정</strong></p><ul>{% for d in t.decisions %}<li>{{ d.body }} <span class="muted">({{ d.pinned_by }}, {{ d.created_at | kst }})</span></li>{% endfor %}</ul>{% endif %}
+<form method="post" action="/chat/{{ t.id }}/status" class="pri-form">
+<label for="st">상태</label>
+<select id="st" name="status">{% for key, label in [('open', '열림'), ('paused', '멈춤'), ('archived', '보관')] %}<option value="{{ key }}"{% if key == t.status %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+<button type="submit">{{ icon('check') }} 변경</button>
+</form>
+</section>
+<section id="timeline" aria-label="글 목록">
+{% for m in messages %}
+<div class="card" data-message="{{ m.id }}">
+<p><span class="badge" data-sender="{{ m.sender }}">{{ m.sender }}</span> <span class="muted">{{ m.created_at | kst }}</span>
+{% for n in m.mentions %}<span class="badge">@{{ n }}</span>{% endfor %}</p>
+{% if m.mention_reason %}<p class="muted">사유: {{ m.mention_reason }}</p>{% endif %}
+<p style="white-space:pre-wrap;overflow-wrap:anywhere">{{ m.body }}</p>
+</div>
+{% else %}<p class="muted">아직 글이 없습니다.</p>{% endfor %}
+</section>
+{{ pager(pg) }}
+{% if t.status == 'archived' %}<p class="muted">보관된 스레드에는 글을 쓸 수 없습니다. 상태를 바꾸면 다시 쓸 수 있습니다.</p>{% else %}
+<section class="card" id="reply">
+<form method="post" action="/chat/{{ t.id }}/reply">
+<label for="r-body">주인 답글</label><textarea id="r-body" name="body" rows="4" maxlength="8000" required></textarea>
+<fieldset><legend>멘션</legend>
+{% for n in ['lucy', 'miu', 'kiwi', 'hermes', 'all'] %}<label class="check" style="display:inline-flex;gap:4px;margin-right:10px"><input type="checkbox" name="mentions" value="{{ n }}"> @{{ n }}</label>{% endfor %}
+</fieldset>
+<label for="r-reason">멘션 사유 (선택, 한 줄)</label><input type="text" id="r-reason" name="mention_reason" maxlength="200">
+<p><button class="primary" type="submit">{{ icon('send') }} 보내기</button></p>
+</form>
+</section>{% endif %}
+{% endblock %}

@@ -49,6 +49,11 @@ mcp_servers:
         - escalate_to_muse
         - escalate_to_lucy
         - get_ops_rules
+        - chat_list_threads
+        - chat_open_thread
+        - chat_read
+        - chat_post
+        - chat_ack
         - get_task_history
         - get_attachment
         - claim_event

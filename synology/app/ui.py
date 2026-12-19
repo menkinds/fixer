@@ -17,7 +17,7 @@ from fastapi.templating import Jinja2Templates
 from . import agents as agents_mod
 from . import oauth
 from . import mcp as mcp_mod
-from . import attachments, automerge, db, events, flow, flowsvg, hermes_status, lucy_webhook, muse_status, paging, repo_pick, tachikoma
+from . import attachments, automerge, chat as chat_mod, db, events, flow, flowsvg, hermes_status, lucy_webhook, muse_status, paging, repo_pick, tachikoma
 from .config import load_settings
 from . import avatars as avatars_mod
 from .avatars import avatar_url
@@ -767,6 +767,63 @@ def _inbox_page(request: Request, lane: str | None, p: str, pri: str = "", sort:
                  q=q, repo=repo, repo_list=repos, found=sum(totals.values()), next_here=_here(request),
                  usage=_usage_view() if lane in (None, "personal") else None,
                  company_usage=_company_usage_view() if lane == "company" else None)
+
+
+# --- 대화방 (chatroom). Defined before the /{lane} catch-alls. The sender of every post here is "owner".
+CHAT_STATUS = ("open", "paused", "archived")
+
+
+def _chat_call(request: Request, fn, *a):
+    """Run a chat call; a rule violation becomes the fixed error page with the same status."""
+    try:
+        return fn(*a), None
+    except db.TaskError as e:
+        return None, error_page(request, e.code, e.message if e.code < 500 else None)
+
+
+@router.get("/chat", response_class=HTMLResponse)
+def chat_list(request: Request, status: str = "open"):
+    status = status if status in CHAT_STATUS else "open"
+    total = chat_mod.ui_threads(status, 0, 0)[1]
+    pg = paging.build(request, "page", request.query_params.get("page"), total)
+    rows, _ = chat_mod.ui_threads(status, pg["limit"], pg["offset"])
+    return _page(request, "chat.html", lane=None, active="chat", rows=rows, pg=pg, status=status)
+
+
+@router.post("/chat", dependencies=_SAME_SITE)
+def chat_create(request: Request, title: str = Form(""), task_id: str = Form(""), repo: str = Form(""), pr: str = Form(""),
+                gbrain_note_id: str = Form(""), wiki_slug: str = Form(""), body: str = Form("")):
+    out, err = _chat_call(request, chat_mod.ui_create, {"title": title, "task_id": task_id, "repo": repo, "pr": pr,
+                                                        "gbrain_note_id": gbrain_note_id, "wiki_slug": wiki_slug, "body": body})
+    return err or RedirectResponse(f"/chat/{out['id']}", status_code=303)
+
+
+@router.get("/chat/{thread_id}", response_class=HTMLResponse)
+def chat_thread(request: Request, thread_id: str):
+    t, err = _chat_call(request, chat_mod.ui_thread, thread_id)
+    if err:
+        return err
+    # Oldest to newest. Without ?page the newest page is shown (last page).
+    raw = request.query_params.get("page") or 10 ** 9
+    pg = paging.build(request, "page", raw, t["message_count"])
+    path = request.url.path
+    pg["prev"] = f"{path}?page={pg['page'] - 1}" if pg["page"] > 1 else None
+    pg["next"] = f"{path}?page={pg['page'] + 1}" if pg["page"] < pg["pages"] else None
+    msgs = chat_mod.ui_messages(t["id"], pg["limit"], pg["offset"])
+    return _page(request, "chat_thread.html", lane=None, active="chat", t=t, messages=msgs, pg=pg)
+
+
+@router.post("/chat/{thread_id}/reply", dependencies=_SAME_SITE)
+def chat_reply(request: Request, thread_id: str, body: str = Form(""), mentions: list[str] = Form(default_factory=list),
+               mention_reason: str = Form("")):
+    out, err = _chat_call(request, chat_mod.ui_post, thread_id, {"body": body, "mentions": mentions, "mention_reason": mention_reason})
+    return err or RedirectResponse(f"/chat/{thread_id}", status_code=303)
+
+
+@router.post("/chat/{thread_id}/status", dependencies=_SAME_SITE)
+def chat_status(request: Request, thread_id: str, status: str = Form("")):
+    _, err = _chat_call(request, chat_mod.set_status, thread_id, status)
+    return err or RedirectResponse(f"/chat/{thread_id}", status_code=303)
 
 
 @router.get("/inbox", response_class=HTMLResponse)

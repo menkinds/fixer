@@ -11,17 +11,19 @@ from dataclasses import dataclass
 
 from .db import LANES
 
+# Chatroom (대화방) tools: personal-lane participants only (lucy, muse, kiwi, hermes). See chat.py.
+CHAT_TOOLS = ("chat_list_threads", "chat_open_thread", "chat_read", "chat_post", "chat_ack")
 # Read tools: no change to any data.
 READ_TOOLS = ("list_tasks", "get_task", "get_task_history", "get_attachment", "list_questions")
 # First version of the worker roles. Hermes keeps the rights it already had (create_task, answer_question,
 # escalate_to_lucy) so the running question flow does not break.
 HERMES_TOOLS = (*READ_TOOLS, "claim_event", "append_note", "report_event",
-                "create_task", "answer_question", "escalate_to_muse", "escalate_to_lucy", "get_ops_rules")
+                "create_task", "answer_question", "escalate_to_muse", "escalate_to_lucy", "get_ops_rules", *CHAT_TOOLS)
 # Muse gets escalate_to_lucy too (she is the level above Hermes) but not escalate_to_muse.
 MUSE_TOOLS = (*(t for t in HERMES_TOOLS if t != "escalate_to_muse"), "close_task", "ask_lucy", "update_task",
               "report_usage", "escalate_event_to_lucy", "list_pending_events")  # report_usage: only for itself (mcp.py)
 # Kiwi (Pickle app wiki assistant): reads and closes only questions routed to it, asks Lucy, reports answers.
-KIWI_TOOLS = ("list_questions", "answer_question", "ask_lucy", "report_event")
+KIWI_TOOLS = ("list_questions", "answer_question", "ask_lucy", "report_event", *CHAT_TOOLS)
 # eyes (menkinds/eyes) files layout issues found in fixture-mode screenshots.
 EYES_TOOLS = (*READ_TOOLS, "create_task", "append_note")
 
