@@ -102,7 +102,7 @@ The hook receives `repo`, `prompt`, `create_pr: true`, and `thread` (the task id
 A task that fixes a PR (`fix_pr`) on that PR's own `claude/` branch (`base`) is sent with `branch` set to that branch and `create_pr: false`: the runner pushes to the PR branch and opens no PR of its own. A CI fix task is made once per PR head commit: while the head commit stays the same, FIXER makes no new one.
 A task may also have `extra_repos` (up to 4): other repositories changed in the same job. The new-task form sets it when you pick several repositories (the first is `repo`). The hook then receives `extra_repos` as well. The runner (gbrain-nas claude-runner with `extra_repos` support) checks them out on the same branch and opens one PR per changed repository. FIXER keeps those PRs in `extra_prs`. A multi-repo task is never auto-merged: Lucy or the owner merges its PRs together.
 Tachikoma takes the one personal running slot, sets `running`, and stores the job id. A failed call frees the slot and adds to `retry_count`. After 3 failures the status is `escalated`. A task is never sent twice.
-Company dispatch is a stub: Tachikoma records `dispatch_status=stubbed`. It calls no hook, even when `FIXER_HOOK_URL_COMPANY` is set.
+Company dispatch is a stub: Tachikoma records `dispatch_status=stubbed`. It calls no hook.
 
 ## Lucy webhook events
 
@@ -148,7 +148,7 @@ the switch off, or Miu not set up, every event goes to Lucy as before.
 - A question that already passed the Muse level (Hermes -> Muse -> Lucy chain) goes to Lucy directly, never to Miu again.
 - One shared lock: `claim_event` and `lucy_events.claimed_by`. In the Miu stage only `muse` and Lucy can claim (Hermes gets
   403). A second claim returns 409. A claim by Miu stops the fallback and the resend.
-- Fallback: an event nobody claimed within `MUSE_ANSWER_TIMEOUT_MIN` minutes (default 30) goes to Lucy once, with one 문서함
+- Fallback: an event nobody claimed within `FIXER_MUSE_ANSWER_TIMEOUT_MIN` minutes (default 30; the old name `MUSE_ANSWER_TIMEOUT_MIN` still works) goes to Lucy once, with one 문서함
   entry. After that the normal Lucy resend applies. An event still in the Miu stage is never resent to Lucy.
 - `escalate_event_to_lucy(event_id, note)` (muse only, `note` required): gives an event Miu claimed (or nobody claimed)
   to Lucy. Same `event_id`, payload plus `"escalated_from": "miu"` and the note. Lucy can then claim it (even if Miu

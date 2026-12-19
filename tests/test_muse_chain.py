@@ -124,11 +124,19 @@ def test_timeout_minutes_setting(client, wh, hermes_wh, monkeypatch):
     webhook_on(monkeypatch, wh)
     route_on(monkeypatch, hermes_wh)
     muse_on(monkeypatch)
-    monkeypatch.setenv("MUSE_ANSWER_TIMEOUT_MIN", "5")
+    monkeypatch.setenv("FIXER_MUSE_ANSWER_TIMEOUT_MIN", "5")
     _, q = ask(client, LARA)
     mcp(client, HERMES, "escalate_to_muse", id=q["id"], note="x")
     age(q["id"], "muse_sent_at", 6)
     assert question_route.muse_fallback_pass() == 1 and level(q["id"]) == "lucy"
+
+
+def test_timeout_minutes_old_name_fallback(monkeypatch):
+    monkeypatch.delenv("FIXER_MUSE_ANSWER_TIMEOUT_MIN", raising=False)
+    monkeypatch.setenv("MUSE_ANSWER_TIMEOUT_MIN", "7")
+    assert question_route.muse_timeout_min() == 7
+    monkeypatch.setenv("FIXER_MUSE_ANSWER_TIMEOUT_MIN", "3")
+    assert question_route.muse_timeout_min() == 3
 
 
 def test_webhook_failure_goes_to_lucy(client, wh, hermes_wh, monkeypatch):
