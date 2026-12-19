@@ -3,6 +3,7 @@
 > 최종 갱신: 2026-12-16
 
 ## 현재 상태
+- 2026-12-19 (키 대장 분리 2단계): /settings 화면(소유자만, 비밀 아닌 설정 저장·되돌리기·출처 표시, 비밀 키는 이름·set/empty·sha256 앞 4자만), 내비 설정 아이콘. tests/test_settings_page.py. [[fixer-2026-12-19-settings-screen]]
 - 2026-12-19 (Pickle Kiwi 에이전트): kiwi 역할(MCP 전용, 도구 4개), 루시 전용 ask_kiwi, /agent-pending?agent=kiwi 공개, 키위 답 시 루시 웹훅 1회, 질문함 키위 탭. tests/test_kiwi.py. [[fixer-2026-12-19-kiwi-agent]]
 - 2026-12-19 (Hermes 키 분리): HERMES_MODEL_BASE_URL을 config.yaml 고정값으로 옮기고 .env.example에 API_SERVER_KEY(optional) 추가. [[fixer-2026-12-19-hermes-env-secrets-only]]
 - 2026-12-19 (CI 수정): hermes_status._get에 base 인자가 생겨 테스트 가짜 _get이 깨진 것을 가짜 함수 시그니처로 맞춤. muse_status 테스트 18개 통과. [[fixer-2026-12-19-runner-hook-20261219-030241-38e953]]

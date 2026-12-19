@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block title %}설정{% endblock %}
+{% block livemode %}off{% endblock %}
+{% block main %}
+<h1>{{ icon('settings') }} 설정</h1>
+<p class="muted">비밀이 아닌 설정만 바꿉니다. 저장하면 재시작 없이 바로 적용됩니다. 값의 출처: db(여기서 저장) → env(.env) → 기본값. 포트·바인드 주소·데이터 폴더·소유자 이메일은 .env에서만 바꿉니다.</p>
+{% if msg_text %}<p class="muted" role="status">{{ icon('check') }} {{ msg_text }}</p>{% endif %}
+{% if errors %}<p class="err" role="alert">{{ icon('triangle-alert') }} 잘못된 값이 있어 그 칸은 저장하지 않았습니다.</p>{% endif %}
+<form method="post" action="/settings">
+{% for g in groups %}
+<section class="card" id="g-{{ g.id }}">
+<h2>{{ g.label }}</h2>
+{% for it in g['items'] %}
+  {% set shown = posted[it.key] if it.key in posted else it.value %}
+  <label for="s-{{ it.key }}">{{ it.key }} <span class="badge" data-source="{{ it.source }}">{{ {'db': 'db', 'env': 'env', 'default': '기본값', 'unset': '비어 있음'}[it.source] }}</span></label>
+  <input type="text" id="s-{{ it.key }}" name="{{ it.key }}" value="{{ shown }}" autocomplete="off"{% if it.key in errors %} aria-invalid="true"{% endif %}>
+  {% if it.key in errors %}<p class="err" data-error="{{ it.key }}">{{ errors[it.key] }}</p>{% endif %}
+  {% if it.source == 'db' %}<button type="submit" name="reset" value="{{ it.key }}" formnovalidate>{{ icon('rotate-ccw') }} env/기본값으로 되돌리기</button>{% endif %}
+{% endfor %}
+</section>
+{% endfor %}
+<p><button class="primary" type="submit">{{ icon('save') }} 저장</button></p>
+</form>
+<section class="card" id="secrets">
+<h2>{{ icon('key-round') }} 비밀 키 (읽기 전용)</h2>
+<p class="muted">값은 보이지 않습니다. 바꾸려면 secret-tokens 앱과 .env를 쓰세요. 확인용으로 sha256의 앞 4자만 보입니다.</p>
+<ul>{% for s in secrets %}<li><code>{{ s.key }}</code> — {% if s.set %}설정됨 <code>{{ s.hash4 }}</code>{% else %}비어 있음{% endif %}</li>{% endfor %}</ul>
+</section>
+{% endblock %}
