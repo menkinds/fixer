@@ -3,6 +3,7 @@
 > 최종 갱신: 2026-12-16
 
 ## 현재 상태
+- 2026-12-19 (Hermes 키 분리): HERMES_MODEL_BASE_URL을 config.yaml 고정값으로 옮기고 .env.example에 API_SERVER_KEY(optional) 추가. [[fixer-2026-12-19-hermes-env-secrets-only]]
 - 2026-12-19 (CI 수정): hermes_status._get에 base 인자가 생겨 테스트 가짜 _get이 깨진 것을 가짜 함수 시그니처로 맞춤. muse_status 테스트 18개 통과. [[fixer-2026-12-19-runner-hook-20261219-030241-38e953]]
 - 2026-12-19 (키 대장 분리 1단계): settings_store(app_settings 표, db>env>기본값) 추가, 비밀 아닌 설정 읽기를 settings_store.get으로, 스케줄러 스레드는 항상 시작하고 매 틱 FIXER_ENABLED·INTERVAL을 읽음. 화면은 아직 없음. [[fixer-2026-12-19-settings-store]]
 - 2026-12-19 (키 대장 3단계): 죽은 키 7개 제거, MUSE_ANSWER_TIMEOUT_MIN→FIXER_ 접두어(옛 이름 폴백), Hermes README에 API_SERVER_KEY 설명. [[fixer-2026-12-19-key-ledger-step3]]

@@ -326,12 +326,12 @@ def test_deploy_kit_rules():
         if m:
             assert lines[i - 1].startswith("# "), m.group(1)
     optional = {"HERMES_PAID_BASE_URL", "HERMES_PAID_API_KEY", "TELEGRAM_BOT_TOKEN", "TELEGRAM_ALLOWED_USERS",
-                "HERMES_IMAGE_TAG"}
+                "HERMES_IMAGE_TAG", "API_SERVER_KEY"}
     for i, line in enumerate(lines):
         m = re.match(r"([A-Z_]+)=", line)
         if m and m.group(1) in optional:
             assert "optional" in lines[i - 1].lower(), m.group(1)
-    for key in ("FIXER_URL", "FIXER_HERMES_TOKEN", "FIXER_HERMES_WEBHOOK_SECRET", "HERMES_MODEL_BASE_URL"):
+    for key in ("FIXER_URL", "FIXER_HERMES_TOKEN", "FIXER_HERMES_WEBHOOK_SECRET", "API_SERVER_KEY"):
         assert key in texts[".env.example"]
     # the MCP include list in config.yaml equals the server allow-list
     for tool in mcp_mod.HERMES_TOOLS:
