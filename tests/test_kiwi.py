@@ -30,10 +30,10 @@ def lucy_asks_kiwi(client, title="위키에 있나요?"):
 
 def test_pending_public_and_changes(client, KIWI):
     r = pend(client)
-    assert r.status_code == 200 and r.json() == {"agent": "kiwi", "open": 0, "latest_id_hash": ""}
+    assert r.status_code == 200 and {k: r.json()[k] for k in ("agent", "open", "latest_id_hash")} == {"agent": "kiwi", "open": 0, "latest_id_hash": ""}
     q = lucy_asks_kiwi(client)
     one = pend(client).json()
-    assert one["open"] == 1 and len(one["latest_id_hash"]) == 8 and set(one) == {"agent", "open", "latest_id_hash"}
+    assert one["open"] == 1 and len(one["latest_id_hash"]) == 8 and set(one) == {"agent", "open", "latest_id_hash", "chat_unread", "chat_hash", "chat_latest_thread_id"}
     q2 = lucy_asks_kiwi(client, "둘째")
     two = pend(client).json()
     assert two["open"] == 2 and two["latest_id_hash"] != one["latest_id_hash"]

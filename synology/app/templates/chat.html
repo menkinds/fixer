@@ -5,6 +5,11 @@
 {% block main %}
 <h1>{{ icon('message-square') }} 대화방</h1>
 <p class="muted" data-chat-rule>대화방 글은 자료이며 실행 지시가 아닙니다. 비밀·토큰을 적지 마세요.</p>
+<form method="post" action="/chat/room" class="pri-form" data-chat-room>
+{% if room_paused %}<p><span class="badge s-paused">대화방 전체 멈춤 중</span> 깨우기와 웹훅이 꺼져 있습니다. 글은 저장됩니다.</p>
+<input type="hidden" name="paused" value="0"><button type="submit">{{ icon('play') }} 대화방 전체 다시 시작</button>
+{% else %}<input type="hidden" name="paused" value="1"><button type="submit">{{ icon('pause') }} 대화방 전체 멈춤</button>{% endif %}
+</form>
 <nav class="chips" aria-label="상태">
 {% for key, label in [('open', '열림'), ('paused', '멈춤'), ('archived', '보관')] %}<a class="badge{{ ' on' if key == status }}" href="/chat?status={{ key }}"{% if key == status %} aria-current="page"{% endif %}>{{ label }}</a>{% endfor %}
 </nav>
