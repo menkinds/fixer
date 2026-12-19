@@ -12,7 +12,8 @@ from dataclasses import dataclass
 from .db import LANES
 
 # Chatroom (대화방) tools: personal-lane participants only (lucy, muse, kiwi, hermes). See chat.py.
-CHAT_TOOLS = ("chat_list_threads", "chat_open_thread", "chat_read", "chat_post", "chat_ack")
+CHAT_TOOLS = ("chat_list_threads", "chat_open_thread", "chat_read", "chat_post", "chat_ack",
+              "chat_pin_decision", "chat_create_task")
 # Read tools: no change to any data.
 READ_TOOLS = ("list_tasks", "get_task", "get_task_history", "get_attachment", "list_questions")
 # First version of the worker roles. Hermes keeps the rights it already had (create_task, answer_question,

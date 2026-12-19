@@ -54,6 +54,8 @@ mcp_servers:
         - chat_read
         - chat_post
         - chat_ack
+        - chat_pin_decision
+        - chat_create_task
         - get_task_history
         - get_attachment
         - claim_event

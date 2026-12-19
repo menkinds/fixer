@@ -14,7 +14,11 @@
 {% if t.gbrain_note_id %}<span class="badge">GBrain {{ t.gbrain_note_id }}</span>{% endif %}
 {% if t.wiki_slug %}<span class="badge">위키 {{ t.wiki_slug }}</span>{% endif %}</p>
 {% if t.summary %}<p><strong>요약</strong> <span class="muted">({{ t.summary_by }}{% if t.summary_updated_at %}, {{ t.summary_updated_at | kst }}{% endif %})</span></p><p style="white-space:pre-wrap">{{ t.summary }}</p>{% endif %}
-{% if t.decisions %}<p><strong>고정된 결정</strong></p><ul>{% for d in t.decisions %}<li>{{ d.body }} <span class="muted">({{ d.pinned_by }}, {{ d.created_at | kst }})</span></li>{% endfor %}</ul>{% endif %}
+{% if t.decisions %}<p><strong>고정된 결정</strong></p><ul>{% for d in t.decisions %}<li data-decision="{{ d.id }}"><span style="white-space:pre-wrap">{{ d.body }}</span> <span class="muted">({{ d.pinned_by }}, {{ d.created_at | kst }})</span>
+<form method="post" action="/chat/{{ t.id }}/decisions/{{ d.id }}/delete" style="display:inline"><button type="submit" aria-label="고정 해제" title="고정 해제">{{ icon('x') }} 해제</button></form></li>{% endfor %}</ul>{% endif %}
+{% if t.status != 'archived' %}<form method="post" action="/chat/{{ t.id }}/decisions" id="pin-form">
+<label for="pin-body">결정 고정</label><textarea id="pin-body" name="body" rows="2" maxlength="2000" required></textarea>
+<button type="submit">{{ icon('pin') }} 고정</button></form>{% endif %}
 <form method="post" action="/chat/{{ t.id }}/status" class="pri-form">
 <label for="st">상태</label>
 <select id="st" name="status">{% for key, label in [('open', '열림'), ('paused', '멈춤'), ('archived', '보관')] %}<option value="{{ key }}"{% if key == t.status %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
@@ -28,6 +32,13 @@
 {% for n in m.mentions %}<span class="badge">@{{ n }}</span>{% endfor %}</p>
 {% if m.mention_reason %}<p class="muted">사유: {{ m.mention_reason }}</p>{% endif %}
 <p style="white-space:pre-wrap;overflow-wrap:anywhere">{{ m.body }}</p>
+{% if m.kind == 'message' %}<details><summary>{{ icon('list-checks') }} 작업으로 만들기</summary>
+<form method="post" action="/chat/{{ t.id }}/messages/{{ m.id }}/task">
+<label>제목</label><input type="text" name="title" maxlength="200" value="[FIXER] 대화방: {{ t.title }}">
+<label>저장소</label><input type="text" name="repo" value="{{ t.repo or 'menkinds/fixer' }}">
+<label>프롬프트 (비우면 글 내용으로 만듭니다)</label><textarea name="prompt" rows="3"></textarea>
+<button type="submit">{{ icon('list-checks') }} 만들기</button></form></details>
+{% if t.status != 'archived' %}<button type="button" data-pin-from="{{ m.id }}" onclick="document.getElementById('pin-body').value=this.closest('[data-message]').querySelector('p[style*=pre-wrap]:not(.muted)').textContent.trim().slice(0,2000);document.getElementById('pin-body').focus()">{{ icon('pin') }} 고정</button>{% endif %}{% endif %}
 </div>
 {% else %}<p class="muted">아직 글이 없습니다.</p>{% endfor %}
 </section>
