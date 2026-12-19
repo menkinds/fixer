@@ -85,7 +85,7 @@ ICONS: dict[str, str] = {
 # One icon per thing, shared by the home diagram (flowsvg.py) and the header (base.html).
 NAV_ICONS = {"flow": "activity", "tasks": "list-checks", "questions": "circle-help", "docs": "scroll-text",
              "hermes": "bot-message-square", "usage": "chart-line", "repo": "github",
-             "admin": "shield", "settings": "settings"}
+             "admin": "shield", "settings": "settings", "chat": "message-square"}
 
 
 def icon(name: str) -> Markup:

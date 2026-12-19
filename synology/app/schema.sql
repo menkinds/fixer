@@ -303,3 +303,62 @@ CREATE TABLE IF NOT EXISTS task_revisions (
     created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_task_revisions_task ON task_revisions (task_id, id);
+
+-- Chatroom (대화방), personal lane. Phase 1: threads, messages, per-agent read cursors.
+-- chat_wakes and chat_decisions are prepared for later phases (no code writes wakes yet).
+CREATE TABLE IF NOT EXISTS chat_threads (
+    id                    TEXT PRIMARY KEY,
+    lane                  TEXT NOT NULL DEFAULT 'personal',
+    title                 TEXT NOT NULL,
+    status                TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open','paused','archived')),
+    task_id               TEXT,
+    repo                  TEXT,
+    pr                    TEXT,
+    gbrain_note_id        TEXT,
+    wiki_slug             TEXT,
+    summary               TEXT,
+    summary_by            TEXT,
+    summary_updated_at    TEXT,
+    agent_turns_since_human INTEGER NOT NULL DEFAULT 0,
+    created_by            TEXT NOT NULL,
+    created_at            TEXT NOT NULL,
+    updated_at            TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_chat_threads_status ON chat_threads (lane, status, updated_at);
+CREATE TABLE IF NOT EXISTS chat_messages (
+    id             INTEGER PRIMARY KEY AUTOINCREMENT,
+    thread_id      TEXT NOT NULL REFERENCES chat_threads(id),
+    sender         TEXT NOT NULL,
+    body           TEXT NOT NULL,
+    mentions       TEXT NOT NULL DEFAULT '[]',
+    mention_reason TEXT,
+    reply_to       INTEGER,
+    kind           TEXT NOT NULL DEFAULT 'message' CHECK (kind IN ('message','system')),
+    created_at     TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_chat_messages_thread ON chat_messages (thread_id, id);
+CREATE TABLE IF NOT EXISTS chat_cursors (
+    thread_id    TEXT NOT NULL,
+    agent        TEXT NOT NULL,
+    last_read_id INTEGER NOT NULL DEFAULT 0,
+    updated_at   TEXT NOT NULL,
+    PRIMARY KEY (thread_id, agent)
+);
+CREATE TABLE IF NOT EXISTS chat_wakes (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    thread_id  TEXT NOT NULL,
+    agent      TEXT NOT NULL,
+    message_id INTEGER NOT NULL,
+    status     TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','claimed','done')),
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_chat_wakes_agent ON chat_wakes (agent, status);
+CREATE TABLE IF NOT EXISTS chat_decisions (
+    id        INTEGER PRIMARY KEY AUTOINCREMENT,
+    thread_id TEXT NOT NULL,
+    body      TEXT NOT NULL,
+    pinned_by TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_chat_decisions_thread ON chat_decisions (thread_id, id);
