@@ -6,13 +6,13 @@
 {% block main %}
 <h1>{{ icon('circle-help') }} 질문함</h1>
 <nav class="qtabs" aria-label="질문 종류">
-  {% set ticons = {'hermes': 'bot-message-square', 'muse': 'layers', 'lucy': 'bot', 'owner': 'user-round-check'} %}
+  {% set ticons = {'hermes': 'bot-message-square', 'muse': 'layers', 'lucy': 'bot', 'kiwi': 'message-square', 'owner': 'user-round-check'} %}
   {% for t in tabs %}<a href="{{ t.href }}" class="{{ 'on' if to == t.key }}" data-tip="{{ t.label }}" aria-label="{{ t.label }}"{% if to == t.key %} aria-current="page"{% endif %}>{{ icon(ticons[t.key]) }} <span class="qname">{{ t.short }}</span> <span class="qn">{{ t.count }}</span></a>{% endfor %}
 </nav>
 {% if error %}<p class="err">{{ icon('triangle-alert') }} {{ error }}</p>{% endif %}
 <p class="qview">{% if archive_view %}<a href="/questions?to={{ to }}">{{ icon('circle-help') }} 열린 질문 보기</a>{% else %}<a href="/questions?to={{ to }}&view=archive">{{ icon('archive') }} 보관함 보기 ({{ archive_count }}) · 답변 완료·거둔 질문</a>{% endif %}</p>
-{% if to in ('hermes', 'lucy', 'muse') %}
-{% if not archive_view %}{% if to == 'hermes' %}<p class="muted">에르메스(또는 무료 LLM)가 먼저 볼 차례인 열린 질문입니다. 에르메스가 답하면 보관함으로 가고, 못 답하면 미우나 루시에게 넘깁니다. '내가 대신 답하기'로 직접 답할 수 있습니다.</p>{% elif to == 'muse' %}<p class="muted">미우(뮤즈)가 답할 차례인 열린 질문입니다. 답은 미우가 MCP로 합니다. 미우가 쉬는 동안에는 '내가 대신 답하기'로 직접 답할 수 있습니다.</p>{% else %}<p class="muted">모든 에이전트가 루시에게 남긴 열린 질문입니다. 답변은 루시가 MCP로 합니다. 루시가 쉬는 동안에는 '내가 대신 답하기'로 직접 답하거나 닫을 수 있습니다. 용용이 정해야 하는 것만 루시가 용용에게 넘깁니다.</p>{% endif %}{% endif %}
+{% if to in ('hermes', 'lucy', 'muse', 'kiwi') %}
+{% if not archive_view %}{% if to == 'hermes' %}<p class="muted">에르메스(또는 무료 LLM)가 먼저 볼 차례인 열린 질문입니다. 에르메스가 답하면 보관함으로 가고, 못 답하면 미우나 루시에게 넘깁니다. '내가 대신 답하기'로 직접 답할 수 있습니다.</p>{% elif to == 'kiwi' %}<p class="muted">루시가 피클 키위에게 한 열린 질문입니다. 키위가 /agent-pending?agent=kiwi를 확인하고 MCP로 답합니다. 답이 오면 보관함으로 가고 루시가 깨어납니다.</p>{% elif to == 'muse' %}<p class="muted">미우(뮤즈)가 답할 차례인 열린 질문입니다. 답은 미우가 MCP로 합니다. 미우가 쉬는 동안에는 '내가 대신 답하기'로 직접 답할 수 있습니다.</p>{% else %}<p class="muted">모든 에이전트가 루시에게 남긴 열린 질문입니다. 답변은 루시가 MCP로 합니다. 루시가 쉬는 동안에는 '내가 대신 답하기'로 직접 답하거나 닫을 수 있습니다. 용용이 정해야 하는 것만 루시가 용용에게 넘깁니다.</p>{% endif %}{% endif %}
 {% if to == 'muse' and m %}<p data-muse-badge="{{ m.state.level if m.state else 'error' }}">{% if m.state %}{{ icon(m.state.icon) }} <strong>{{ m.state.label }}</strong>{% if m.state.reason %} · {{ m.state.reason }}{% endif %}{% else %}<span class="muted">미우 상태를 읽지 못했습니다.</span>{% endif %} <a href="/hermes">{{ icon('bot') }} 에르메스·미우 상태</a></p>{% endif %}
 {% if levels %}<nav class="qlevels" aria-label="처리 단계">{% for l in levels %}<a href="{{ l.href }}" class="badge{{ ' on' if l.active }}"{% if l.active %} aria-current="true"{% endif %}>{{ icon('bot') if l.key == 'lucy' else icon('bot-message-square') if l.key == 'hermes' else icon('layers') if l.key == 'muse' else icon('list-checks') }} {{ l.name }} {{ l.count }}</a> {% endfor %}</nav>{% endif %}
 {% for q in rows %}
@@ -28,7 +28,7 @@
   <p><span class="badge">{{ '에스컬레이션' if q.status == 'escalated' else '답변 완료' }}</span>{% if q.answered_at %} <span class="muted">{{ q.answered_at|kst }}</span>{% endif %}</p>
   {% if q.answer %}<p class="answer">{{ icon('message-square') }} {{ q.answer }}</p>{% endif %}
   {% if q.followup_task_id and q.followup_lane %}<p><a class="badge" href="/{{ q.followup_lane }}/tasks/{{ q.followup_task_id }}" title="{{ q.followup_title }}">{{ icon('link') }} 후속 작업 {{ q.followup_task_id[:8] }}</a></p>{% endif %}
-  {% else %}
+  {% elif to != 'kiwi' %}
   <details><summary>{{ icon('user-round-check') }} 내가 대신 답하기</summary>
   <form method="post" action="/questions/lucy/{{ q.id }}/answer">
     <textarea name="answer" maxlength="5000" placeholder="답변 (비우면 답 없이 닫기)" aria-label="답변"></textarea>
@@ -38,7 +38,7 @@
   </details>
   {% endif %}
 </div>
-{% else %}{{ qempty('보관된 질문 없음' if archive_view else '미우에게 열린 질문 없음' if to == 'muse' else '에르메스에게 열린 질문 없음' if to == 'hermes' else '열린 질문 없음') }}{% endfor %}
+{% else %}{{ qempty('보관된 질문 없음' if archive_view else '미우에게 열린 질문 없음' if to == 'muse' else '키위에게 열린 질문 없음' if to == 'kiwi' else '에르메스에게 열린 질문 없음' if to == 'hermes' else '열린 질문 없음') }}{% endfor %}
 {% else %}
 {% if not archive_view %}<p class="muted">용용이 답할 질문입니다. 루시가 혼자 정할 수 없어 남겼습니다(머지 OK, 권한·데이터 삭제, NAS 수동 작업 등). 답을 적으면 보관함으로 가고 루시에게 전달됩니다.</p>{% endif %}
 {% for q in rows %}

@@ -20,6 +20,8 @@ HERMES_TOOLS = (*READ_TOOLS, "claim_event", "append_note", "report_event",
 # Muse gets escalate_to_lucy too (she is the level above Hermes) but not escalate_to_muse.
 MUSE_TOOLS = (*(t for t in HERMES_TOOLS if t != "escalate_to_muse"), "close_task", "ask_lucy", "update_task",
               "report_usage", "escalate_event_to_lucy", "list_pending_events")  # report_usage: only for itself (mcp.py)
+# Kiwi (Pickle app wiki assistant): reads and closes only questions routed to it, asks Lucy, reports answers.
+KIWI_TOOLS = ("list_questions", "answer_question", "ask_lucy", "report_event")
 # eyes (menkinds/eyes) files layout issues found in fixture-mode screenshots.
 EYES_TOOLS = (*READ_TOOLS, "create_task", "append_note")
 
@@ -40,6 +42,7 @@ AGENTS: tuple[Agent, ...] = (
     Agent("motoko", "FIXER_MOTOKO_TOKEN", ("company",)),
     Agent("hermes", "FIXER_HERMES_TOKEN", ("personal",), HERMES_TOOLS, mcp_only=True, audit_create=True),
     Agent("muse", None, ("personal",), MUSE_TOOLS, mcp_only=True, audit_create=True),
+    Agent("kiwi", None, ("personal",), KIWI_TOOLS, mcp_only=True),
     Agent("eyes", "FIXER_EYES_TOKEN", ("personal",), EYES_TOOLS, mcp_only=True, audit_create=True),
 )
 BY_NAME = {a.name: a for a in AGENTS}

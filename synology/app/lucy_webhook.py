@@ -287,6 +287,23 @@ def notify_question_asked(question: dict, direct: bool = False) -> bool:
         return False
 
 
+def notify_kiwi_answered(question: dict) -> bool:
+    """Kiwi closed a question that Lucy asked it: one question_asked event (wakes Lucy), sent direct (never to Miu).
+    The event id is unique for the answer. Never raise."""
+    try:
+        cfg = config()
+        if cfg is None:
+            return False
+        url, secret = cfg
+        body = {"event": "question_asked", "question_id": question["id"], "agent": "kiwi", "answered_by": "kiwi",
+                "lane": question.get("lane"), "task_id": question.get("task_id")}
+        return _send_new(f"question_answered:kiwi:{question['id']}", "question_asked", body, secret, url,
+                         question.get("task_id"), lane=question.get("lane"), direct=True)
+    except Exception as e:  # noqa: BLE001
+        _warn(e)
+        return False
+
+
 def _still_needed(row: dict) -> bool:
     """False when Lucy has nothing left to do for this event (so it is not sent again)."""
     from . import automerge

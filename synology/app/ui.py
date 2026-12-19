@@ -388,17 +388,17 @@ def _usage_view() -> dict | None:
     return usage.view(usage.latest())
 
 
-QTAB_SHORT = {"hermes": "에르메스", "muse": "미우", "lucy": "루시", "owner": "용용"}
-QTAB_NAMES = {"hermes": "에르메스가 답할 질문", "muse": "미우(뮤즈)가 답할 질문", "lucy": "루시가 답할 질문", "owner": "용용이 답할 질문"}
+QTAB_SHORT = {"hermes": "에르메스", "muse": "미우", "lucy": "루시", "kiwi": "키위", "owner": "용용"}
+QTAB_NAMES = {"hermes": "에르메스가 답할 질문", "muse": "미우(뮤즈)가 답할 질문", "lucy": "루시가 답할 질문", "kiwi": "키위가 답할 질문", "owner": "용용이 답할 질문"}
 
 
-QLEVELS = {"lucy": "루시", "hermes": "에르메스", "muse": "뮤즈", "all": "전체"}
+QLEVELS = {"lucy": "루시", "hermes": "에르메스", "muse": "뮤즈", "kiwi": "키위", "all": "전체"}
 
 
 def _qfilter(to: str, archive: bool, level: str | None = None):
     """The one filter of a 질문함 tab. Return (count, page): both use the same statuses and flags.
     Every tab has an open list and an archive (?view=archive). The tab count and the list come from this function only."""
-    if to in ("hermes", "muse"):  # each first-line box: open = at that level, archive = closed while that level held it
+    if to in ("hermes", "muse", "kiwi"):  # each first-line box: open = at that level, archive = closed while that level held it
         statuses, extra = (("answered",), {"level": to}) if archive else (("open",), {"level": to})
     elif not archive:
         statuses, extra = ("open",), ({"level": level or "lucy"} if to == "lucy" else {})  # lucy tab: lucy level unless filtered
@@ -436,7 +436,7 @@ def _questions_ctx(request: Request, to: str) -> dict:
 @router.get("/questions", response_class=HTMLResponse)
 def questions_page(request: Request, to: str = "owner"):
     """질문함 with two parts. lucy: questions from Lara, Lucy answers by MCP. owner: questions from Lucy, the owner answers here."""
-    if to not in ("hermes", "muse", "lucy", "owner"):
+    if to not in ("hermes", "muse", "lucy", "kiwi", "owner"):
         to = "owner"
     return _page(request, "questions.html", **_questions_ctx(request, to))
 

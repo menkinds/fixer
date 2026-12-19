@@ -191,6 +191,25 @@ FIXER calls `POST /api/fixer/run` and `GET /api/fixer/result?name=...`. The API 
 FIXER keeps a run mark `<task name>|<UTC time>`. A finish counts for this run only when `finished_at` is not before the mark.
 `finished_at` has no time zone. FIXER reads it as NAS time with `FIXER_NAS_RUNNER_UTC_OFFSET` (default `+09:00`).
 
+## Kiwi (Pickle)
+
+Pickle Kiwi (the GBrain wiki assistant inside the Pickle app) and Lucy exchange questions through FIXER. Pickle cannot
+receive webhooks, so there is no Kiwi webhook.
+
+- Kiwi -> Lucy (real time): Kiwi calls `ask_lucy`. FIXER sends the normal `question_asked` Lucy webhook at once (no
+  Hermes/LLM first line, no Miu-first).
+- Lucy -> Kiwi (zero-token polling): Lucy calls `ask_kiwi` (Lucy only; personal lane, `route_to='kiwi'`, no webhook, no
+  Telegram). Kiwi's scheduled `check.sh` does a plain GET on `https://fixer.effortlesslab.com/agent-pending?agent=kiwi`
+  with no key (`{agent, open, latest_id_hash}`) and wakes Kiwi only when `open` grows or the hash changes. Kiwi reads with
+  `list_questions` (default `to=kiwi`) and answers with `answer_question(action=close, answer=...)`. The answer sends one
+  `question_asked` webhook to Lucy (`event_id` `question_answered:kiwi:<id>`, `answered_by: kiwi`). Lucy reads it with
+  `list_questions(to=kiwi, status=answered)`.
+- Tools Kiwi may call: `list_questions` (only `to=kiwi`), `answer_question` (only `close`, only its own open
+  questions), `ask_lucy`, `report_event` (`question_answered`, `other`). Everything else gives 403. A Kiwi key is MCP only.
+- MCP URL: `https://fixer.effortlesslab.com/mcp`. Kiwi questions show in 질문함 on the "키위" tab and never in Lucy's list.
+- Owner: on `/agents` use "MCP 키 발급" with name `kiwi`, role `kiwi`, lane personal, scope write; give the key and the two
+  URLs to Kiwi. On the NAS `.env` set `FIXER_PENDING_PUBLIC_AGENTS=muse,kiwi`. There is no `FIXER_KIWI_TOKEN`.
+
 ## Miu (muse role) limits, actor names, ops rules
 
 Miu (Muse, token name `miu`, role `muse`) shares Lucy's daily FIXER work as a sub agent. Owner decision 2026-12-17.

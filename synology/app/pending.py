@@ -1,7 +1,7 @@
 """GET /agent-pending: a cheap open-question counter for agents that can only do a plain HTTP GET.
 
 FIXER_PENDING_KEYS holds `agent:key,agent:key`. The key picks the agent; the caller cannot pick another one.
-Only the levels hermes, muse and lucy are supported. owner is never supported (owner questions stay private).
+Only the levels hermes, muse, lucy and kiwi are supported. owner is never supported (owner questions stay private).
 The answer holds only the agent name, a count and a short hash. No text, ids, task ids or repo names.
 FIXER_PENDING_PUBLIC_AGENTS (comma list, optional) names agents that may read `?agent=<name>` with no key and
 without an entry in FIXER_PENDING_KEYS. A listed name that is not a supported agent gives 404.
@@ -18,7 +18,7 @@ from . import agents, db, settings_store
 
 router = APIRouter()
 PATH = "/agent-pending"
-LEVELS = ("hermes", "muse", "lucy")  # route_to value of a question held at that level; lucy also holds NULL
+LEVELS = ("hermes", "muse", "lucy", "kiwi")  # route_to value of a question held at that level; lucy also holds NULL
 
 
 def _config() -> list[tuple[str, str]]:

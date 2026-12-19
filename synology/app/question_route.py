@@ -293,7 +293,7 @@ def escalate(question_id: str, note: str | None, actor: str = "hermes") -> dict:
     if q["route_to"] is None and actor == "hermes":
         db.mark_sent_to_hermes(question_id)  # it never went through Hermes (routing was off): claim it so only one path sends
     levels = ("hermes",) if actor == "hermes" else ("hermes", "muse")
-    if actor == "muse" and q["route_to"] is None:
+    if actor in ("muse", "kiwi") and q["route_to"] is None:
         db.mark_sent_to_hermes(question_id)
     moved = to_lucy(question_id, note, actor, levels,
                     f"루시에게 올림 ({actor}): {q['text'][:120]}" + (f" - 이유: {note}" if note else ""))
