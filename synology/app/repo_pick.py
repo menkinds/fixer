@@ -11,7 +11,7 @@ import json
 import os
 import re
 
-from . import hermes_status, spec_prompt
+from . import hermes_status, settings_store, spec_prompt
 from .logging_setup import get_logger
 
 log = get_logger("fixer.repo_pick")
@@ -30,9 +30,9 @@ def _config() -> tuple[str, str, str] | None:
     key = os.environ.get("FIXER_HERMES_API_KEY", "").strip()
     if key:
         return hermes_status.base_url(), key, ""
-    url = os.environ.get("FIXER_QA_LLM_URL", "").strip()
+    url = settings_store.get("FIXER_QA_LLM_URL").strip()
     if url:
-        return url, os.environ.get("FIXER_QA_LLM_KEY", "").strip(), os.environ.get("FIXER_QA_LLM_MODEL", "").strip()
+        return url, os.environ.get("FIXER_QA_LLM_KEY", "").strip(), settings_store.get("FIXER_QA_LLM_MODEL").strip()
     return None
 
 

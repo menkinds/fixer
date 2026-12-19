@@ -21,7 +21,7 @@ from urllib.parse import urlencode, urlsplit
 from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse, JSONResponse
 
-from . import agents, db
+from . import agents, db, settings_store
 from .icons import icon
 from .logging_setup import get_logger
 
@@ -81,7 +81,7 @@ def sha256(value: str) -> str:
 
 
 def base_url(request: Request) -> str:
-    fixed = os.environ.get("FIXER_PUBLIC_BASE_URL", "").strip().rstrip("/")
+    fixed = settings_store.get("FIXER_PUBLIC_BASE_URL").strip().rstrip("/")
     if fixed:
         return fixed
     h = request.headers
@@ -94,7 +94,7 @@ def resource_metadata_url(request: Request) -> str:
 
 
 def redirect_hosts() -> set[str]:
-    extra = os.environ.get("FIXER_OAUTH_REDIRECT_HOSTS", "")
+    extra = settings_store.get("FIXER_OAUTH_REDIRECT_HOSTS")
     return set(DEFAULT_HOSTS) | {x.strip().lower() for x in extra.split(",") if x.strip()}
 
 

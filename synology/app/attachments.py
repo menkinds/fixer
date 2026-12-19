@@ -20,7 +20,7 @@ import time
 import uuid
 from pathlib import Path
 
-from . import db
+from . import db, settings_store
 from .config import DEFAULTS
 from .logging_setup import get_logger
 
@@ -42,7 +42,7 @@ class AttachmentError(db.TaskError):
 
 
 def _int_env(key: str, default: int) -> int:
-    raw = os.environ.get(key, "").strip()
+    raw = settings_store.get(key).strip()
     try:
         val = int(raw) if raw else default
     except ValueError:
@@ -280,7 +280,7 @@ def verify(att_id: str, exp, sig) -> bool:
 
 
 def base_url() -> str:
-    return (os.environ.get("FIXER_PUBLIC_BASE_URL", "").strip().rstrip("/")) or FALLBACK_BASE
+    return (settings_store.get("FIXER_PUBLIC_BASE_URL").strip().rstrip("/")) or FALLBACK_BASE
 
 
 def signed_url(att_id: str) -> str:
@@ -345,7 +345,7 @@ def shrink_image(data: bytes, mime: str, limit: int) -> tuple[bytes, str] | None
 
 def inline_budget() -> int:
     """Total raw bytes of images sent as base64 in one prompt. 0 turns inline off."""
-    raw = os.environ.get("FIXER_ATTACHMENT_INLINE_MAX_BYTES", "").strip()
+    raw = settings_store.get("FIXER_ATTACHMENT_INLINE_MAX_BYTES").strip()
     try:
         return max(0, int(raw)) if raw else INLINE_DEFAULT
     except ValueError:

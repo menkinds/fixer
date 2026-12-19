@@ -14,7 +14,7 @@ import os
 
 from fastapi import APIRouter, Header, HTTPException, Query, Response
 
-from . import agents, db
+from . import agents, db, settings_store
 
 router = APIRouter()
 PATH = "/agent-pending"
@@ -32,7 +32,7 @@ def _config() -> list[tuple[str, str]]:
 
 
 def _public() -> set[str]:
-    raw = os.environ.get("FIXER_PENDING_PUBLIC_AGENTS", "").split(",")
+    raw = settings_store.get("FIXER_PENDING_PUBLIC_AGENTS").split(",")
     return {n for n in (p.strip().lower() for p in raw) if n}
 
 

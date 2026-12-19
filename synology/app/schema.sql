@@ -193,6 +193,13 @@ CREATE TABLE IF NOT EXISTS kv (
     updated_at TEXT NOT NULL
 );
 
+-- Settings the owner can change without a rebuild (read through settings_store). Secrets never live here.
+CREATE TABLE IF NOT EXISTS app_settings (
+    key        TEXT PRIMARY KEY,
+    value      TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS agent_seen (
     agent   TEXT PRIMARY KEY,
     seen_at TEXT NOT NULL

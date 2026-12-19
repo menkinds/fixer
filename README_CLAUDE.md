@@ -3,6 +3,8 @@
 > 최종 갱신: 2026-12-16
 
 ## 현재 상태
+- 2026-12-19 (CI 수정): hermes_status._get에 base 인자가 생겨 테스트 가짜 _get이 깨진 것을 가짜 함수 시그니처로 맞춤. muse_status 테스트 18개 통과. [[fixer-2026-12-19-runner-hook-20261219-030241-38e953]]
+- 2026-12-19 (키 대장 분리 1단계): settings_store(app_settings 표, db>env>기본값) 추가, 비밀 아닌 설정 읽기를 settings_store.get으로, 스케줄러 스레드는 항상 시작하고 매 틱 FIXER_ENABLED·INTERVAL을 읽음. 화면은 아직 없음. [[fixer-2026-12-19-settings-store]]
 - 2026-12-19 (키 대장 3단계): 죽은 키 7개 제거, MUSE_ANSWER_TIMEOUT_MIN→FIXER_ 접두어(옛 이름 폴백), Hermes README에 API_SERVER_KEY 설명. [[fixer-2026-12-19-key-ledger-step3]]
 - 2026-12-19 (질문 답변 후속 작업 약속 검사): answer_question에 followup_task_id 추가, 약속 문구만 있고 task id 없으면 400, 보관함 카드에 후속 작업 배지. 전체 통과, 브라우저 미확인. [[fixer-2026-12-19-question-followup-task]]
 - 2026-12-19 (활성 내비 버튼 텍스트 삭제): 헤더 활성 아이콘의 ::before 라벨 제거, 툴팁·aria-label 유지. 브라우저 미확인. [[fixer-2026-12-19-runner-hook-20261219-005832-a5143b]]

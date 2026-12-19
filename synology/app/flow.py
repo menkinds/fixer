@@ -13,7 +13,7 @@ import time
 import urllib.request
 from datetime import datetime, timedelta, timezone
 
-from . import db, usage
+from . import db, settings_store, usage
 from .logging_setup import get_logger
 
 log = get_logger("fixer.flow")
@@ -114,7 +114,7 @@ def clip_profile(text: str, n: int = 200) -> str:
 
 
 def _config() -> tuple[str, str] | None:
-    url = os.environ.get("FIXER_GBRAIN_URL", "").strip().rstrip("/")
+    url = settings_store.get("FIXER_GBRAIN_URL").strip().rstrip("/")
     token = os.environ.get("FIXER_GBRAIN_AGENTS_TOKEN", "").strip()
     return (url, token) if url and token else None
 
