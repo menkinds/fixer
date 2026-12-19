@@ -27,6 +27,7 @@
   {% if archive_view %}
   <p><span class="badge">{{ '에스컬레이션' if q.status == 'escalated' else '답변 완료' }}</span>{% if q.answered_at %} <span class="muted">{{ q.answered_at|kst }}</span>{% endif %}</p>
   {% if q.answer %}<p class="answer">{{ icon('message-square') }} {{ q.answer }}</p>{% endif %}
+  {% if q.followup_task_id and q.followup_lane %}<p><a class="badge" href="/{{ q.followup_lane }}/tasks/{{ q.followup_task_id }}" title="{{ q.followup_title }}">{{ icon('link') }} 후속 작업 {{ q.followup_task_id[:8] }}</a></p>{% endif %}
   {% else %}
   <details><summary>{{ icon('user-round-check') }} 내가 대신 답하기</summary>
   <form method="post" action="/questions/lucy/{{ q.id }}/answer">

@@ -74,7 +74,7 @@ def init_db() -> None:
         _rebuild_questions_if_old(conn)
         _ensure_finished_at(conn)
         qcols = {r[1] for r in conn.execute("PRAGMA table_info(questions)")}
-        for col in ("route_to", "hermes_sent_at", "muse_sent_at"):
+        for col in ("route_to", "hermes_sent_at", "muse_sent_at", "followup_task_id"):
             if col not in qcols:
                 conn.execute(f"ALTER TABLE questions ADD COLUMN {col} TEXT")
         lecols = {r[1] for r in conn.execute("PRAGMA table_info(lucy_events)")}
@@ -1142,20 +1142,22 @@ def latest_personal_job_id() -> str | None:
 QUESTION_STATUSES = ("open", "answered", "escalated")
 LIST_QUESTION_STATUSES = ("open", "answered", "escalated", "withdrawn")  # the MCP enum (withdrawn: owner questions only)
 _QUESTION_KEYS = ("id", "task_id", "job_id", "pr_url", "text", "created_at", "status", "answer", "answered_at",
-                  "follow_up_job_id", "route_to", "hermes_sent_at", "muse_sent_at")
+                  "follow_up_job_id", "route_to", "hermes_sent_at", "muse_sent_at", "followup_task_id")
 AGENT_MAX, QUESTION_TITLE_MAX = 40, 1000
 
 
 def _question(r: sqlite3.Row) -> dict:
     out = {k: r[k] for k in _QUESTION_KEYS}
+    out.update(followup_lane=r["followup_lane"], followup_title=r["followup_title"])
     out.update(task_title=r["task_title"], lane=r["q_lane"], repo=r["q_repo"], task_status=r["task_status"],
                body=r["body"], agent=r["agent"] or "lara", pr=r["pr_url"])
     return out
 
 
 _Q_SELECT = ("SELECT q.*, t.title AS task_title, COALESCE(q.lane, t.lane) AS q_lane,"
-             " COALESCE(q.repo, t.repo) AS q_repo, t.status AS task_status"
-             " FROM questions q LEFT JOIN tasks t ON t.id = q.task_id")
+             " COALESCE(q.repo, t.repo) AS q_repo, t.status AS task_status,"
+             " ft.lane AS followup_lane, ft.title AS followup_title"
+             " FROM questions q LEFT JOIN tasks t ON t.id = q.task_id LEFT JOIN tasks ft ON ft.id = q.followup_task_id")
 
 
 def list_questions(status: str | None = "open", lanes: tuple[str, ...] = LANES) -> list[dict]:
@@ -1517,11 +1519,30 @@ def _open_question(conn, question_id: str) -> sqlite3.Row:
     return q
 
 
-def close_question(question_id: str, answer: str | None) -> None:
+def tasks_with_prefix(prefix: str) -> list[str]:
+    with connect() as conn:
+        return [r["id"] for r in conn.execute("SELECT id FROM tasks WHERE id LIKE ? LIMIT 2", (prefix + "%",))]
+
+
+def resolve_task_id(token: str) -> str | None:
+    """Full task id for a full 32-hex id or a unique prefix of 8+ hex characters. None: no match or ambiguous."""
+    t = token.lower()
+    if not (8 <= len(t) <= 32) or any(c not in "0123456789abcdef" for c in t):
+        return None
+    with connect() as conn:
+        rows = conn.execute("SELECT id FROM tasks WHERE id = ? OR id LIKE ? LIMIT 2", (t, t + "%")).fetchall()
+    ids = {r["id"] for r in rows}
+    exact = [i for i in ids if i == t]
+    if exact:
+        return exact[0]
+    return next(iter(ids)) if len(ids) == 1 else None
+
+
+def close_question(question_id: str, answer: str | None, followup_task_id: str | None = None) -> None:
     with immediate() as conn:
         q = _open_question(conn, question_id)
-        conn.execute("UPDATE questions SET status = 'answered', answer = ?, answered_at = ? WHERE id = ?",
-                     (answer, _now(), question_id))
+        conn.execute("UPDATE questions SET status = 'answered', answer = ?, answered_at = ?, followup_task_id = ?"
+                     " WHERE id = ?", (answer, _now(), followup_task_id, question_id))
         _settle(conn, q["task_id"])
 
 
@@ -1538,7 +1559,8 @@ def answer_from_first_responder(question_id: str, answer: str) -> bool:
     return True
 
 
-def escalate_question(question_id: str, answer: str | None, reason: str | None = None) -> dict:
+def escalate_question(question_id: str, answer: str | None, reason: str | None = None,
+                      followup_task_id: str | None = None) -> dict:
     """Mark the question escalated and make one owner question (same list as ask_owner). Return the owner question."""
     with immediate() as conn:
         q = _open_question(conn, question_id)
@@ -1560,8 +1582,8 @@ def escalate_question(question_id: str, answer: str | None, reason: str | None =
             "INSERT INTO owner_questions (id, task_id, repo, pr, title, body, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
             (new_id, q["task_id"], q["repo"] or (t["repo"] if t else None), pr, title,
              "\n".join(lines)[:OWNER_BODY_MAX] or None, now))
-        conn.execute("UPDATE questions SET status = 'escalated', answer = ?, answered_at = ? WHERE id = ?",
-                     (answer, now, question_id))
+        conn.execute("UPDATE questions SET status = 'escalated', answer = ?, answered_at = ?, followup_task_id = ?"
+                     " WHERE id = ?", (answer, now, followup_task_id, question_id))
         _settle(conn, q["task_id"])
     return get_owner_question(new_id)  # type: ignore[return-value]
 
