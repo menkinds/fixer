@@ -74,7 +74,8 @@ CREATE TABLE IF NOT EXISTS questions (
     follow_up_job_id TEXT,
     route_to         TEXT,  -- NULL: Lucy as before. 'hermes': sent to Hermes first. 'muse': Muse level. 'lucy': escalated or timed out.
     hermes_sent_at   TEXT,
-    muse_sent_at     TEXT
+    muse_sent_at     TEXT,
+    followup_task_id TEXT  -- full id of the follow-up task the answer promises (NULL: none)
 );
 CREATE INDEX IF NOT EXISTS idx_questions_status ON questions (status, created_at);
 CREATE INDEX IF NOT EXISTS idx_questions_task ON questions (task_id);

@@ -5,6 +5,7 @@ Same bearer tokens and lane rules as /api/. A tool never reads or writes a lane 
 
 import base64
 import json
+import re
 from pathlib import Path
 from datetime import datetime, timedelta, timezone
 
@@ -112,8 +113,12 @@ TOOLS = [
      _schema({"title": _S, "body": _S, "task_id": _S, "repo": _S, "pr": _S}, ["title"])),
     ("answer_question",
      "Answer one open question. action: follow_up (start a hook job on the same branch and PR; only for a question "
-     "that has a hook job), close (store the answer, start no job), escalate (make an owner question, like ask_owner).",
-     _schema({"id": _S, "answer": _S, "action": {"type": "string", "enum": ["follow_up", "close", "escalate"]}},
+     "that has a hook job), close (store the answer, start no job), escalate (make an owner question, like ask_owner). "
+     "followup_task_id: id of the follow-up task that this answer promises (full 32-character id or a unique prefix of 8 "
+     "or more characters). An answer that promises later work (따로 고, 추후, 후속 작업, follow-up task ...) is rejected "
+     "unless it has a real task id: create the task with create_task first.",
+     _schema({"id": _S, "answer": _S, "action": {"type": "string", "enum": ["follow_up", "close", "escalate"]},
+              "followup_task_id": _S},
              ["id", "action"])),
     ("escalate_to_muse",
      "Hermes only. Give an open question to Muse (the level above Hermes). note = short reason (required). "
@@ -245,6 +250,16 @@ def _get_attachment(args: dict, lanes: tuple[str, ...]):
             {"type": "image", "data": base64.b64encode(data).decode(), "mimeType": att["mime"]}]
 
 
+_PROMISE_PHRASES = ("따로 고", "따로 올", "따로 등록", "따로 처리", "후속 작업", "별도 과제", "별도 작업", "추후",
+                    "나중에 고", "follow-up task", "separate task")
+_HEX_TOKEN = re.compile(r"(?<![0-9A-Za-z])[0-9a-fA-F]{8,32}(?![0-9A-Za-z])")
+
+
+def _promises_follow_up(answer: str) -> bool:
+    low = answer.lower()
+    return any(p in low for p in _PROMISE_PHRASES)
+
+
 def _answer_question(args: dict, lanes: tuple[str, ...], actor: str | None = None) -> dict:
     qid, action, answer = args.get("id"), args.get("action"), args.get("answer")
     if not isinstance(qid, str):
@@ -258,19 +273,35 @@ def _answer_question(args: dict, lanes: tuple[str, ...], actor: str | None = Non
         raise ToolFail(400, f"answer is too long (max {ANSWER_MAX})")
     if action == "follow_up" and not answer:
         raise ToolFail(400, "answer is required for follow_up")
+    fid = args.get("followup_task_id")
+    if fid is not None and not isinstance(fid, str):
+        raise ToolFail(400, "followup_task_id must be text")
+    fid = (fid or "").strip() or None
     q = db.get_question(qid)
     if q is None:
         raise ToolFail(404, "question not found")
     _need_lane(lanes, q["lane"])
+    if fid:
+        full = db.resolve_task_id(fid)
+        if full is None:
+            only_hex = 8 <= len(fid) <= 32 and all(c in "0123456789abcdefABCDEF" for c in fid)
+            if only_hex and len(fid) < 32 and len(db.tasks_with_prefix(fid.lower())) > 1:
+                raise ToolFail(400, "followup_task_id prefix matches more than one task")
+            raise ToolFail(400, "followup_task_id does not match a task (full 32-character id or a unique prefix of 8 or more)")
+        fid = full
+    if action in ("close", "escalate") and answer and not fid and _promises_follow_up(answer) \
+            and not any(db.resolve_task_id(m) for m in _HEX_TOKEN.findall(answer)):
+        raise ToolFail(400, "This answer promises follow-up work but gives no task id. Create the follow-up task first "
+                            "with create_task, then call answer_question again with followup_task_id.")
     if action == "follow_up" and not (q["job_id"] and q["task_id"]):
         raise ToolFail(400, "follow_up needs a question from a hook job; use close or escalate for this question")
     out: dict = {}
     if action == "follow_up":
         out["task"] = tachikoma.send_follow_up(qid, answer)  # type: ignore[arg-type]
     elif action == "close":
-        db.close_question(qid, answer)
+        db.close_question(qid, answer, fid)
     else:
-        oq = db.escalate_question(qid, answer)
+        oq = db.escalate_question(qid, answer, followup_task_id=fid)
         out["owner_question"] = oq
         events.record("ask_owner", "info", actor=actor or _actor(lanes), task_id=oq["task_id"], repo=oq["repo"],
                       pr=oq["pr"], note=oq["title"])  # one Telegram line, like ask_owner
