@@ -114,7 +114,7 @@ def test_env_example_descriptions():
             missing.append(m.group(1))
     assert missing == []
     assert set(keys) == set(config.ALL_KEYS) | {"DATA_HOST_DIR", "APP_DATA_HOST_DIR"}
-    optional = {"APP_DATA_HOST_DIR", "FIXER_GBRAIN_URL", "FIXER_GBRAIN_TOKEN", "FIXER_TELEGRAM_BOT_TOKEN",
+    optional = {"APP_DATA_HOST_DIR", "FIXER_GBRAIN_URL", "FIXER_TELEGRAM_BOT_TOKEN",
                 "FIXER_TELEGRAM_CHAT_ID", "FIXER_USAGE_ALERT_PCT", "FIXER_USAGE_ALERT_RATIO"}
     optional |= {k for k in keys if k.endswith("_COMPANY")}
     for i, line in enumerate(lines):

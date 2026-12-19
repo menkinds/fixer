@@ -199,7 +199,7 @@ MUSE_TIMEOUT_NOTE = "뮤즈가 {minutes}분 안에 답하지 않음(timeout)"
 
 def muse_timeout_min() -> int:
     try:
-        return max(1, int(os.environ.get("MUSE_ANSWER_TIMEOUT_MIN") or 30))
+        return max(1, int(os.environ.get("FIXER_MUSE_ANSWER_TIMEOUT_MIN") or os.environ.get("MUSE_ANSWER_TIMEOUT_MIN") or 30))
     except ValueError:
         return 30
 
@@ -317,7 +317,7 @@ def escalate_to_muse(question_id: str, note: str | None) -> dict:
 
 
 def muse_fallback_pass(now: datetime | None = None) -> int:
-    """A question that sat at the Muse level longer than MUSE_ANSWER_TIMEOUT_MIN goes to Lucy. Never raise."""
+    """A question that sat at the Muse level longer than FIXER_MUSE_ANSWER_TIMEOUT_MIN goes to Lucy. Never raise."""
     sent = 0
     try:
         now = now or datetime.now(timezone.utc)

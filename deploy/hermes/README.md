@@ -18,6 +18,11 @@ Hermes uses its own FIXER token (`FIXER_HERMES_TOKEN`). FIXER limits it on the s
 
 The Hermes token does not work on the `/api/` routes.
 
+## API_SERVER_KEY
+
+`API_SERVER_KEY` is the Hermes API server key. It is the same value as `FIXER_HERMES_API_KEY` in the FIXER `.env`.
+Set it in the Hermes `data/.env` on the NAS (it wins over the `.env` next to the compose file). FIXER uses it read-only to list recent sessions. Do not write the value in this repository.
+
 ## Steps (you run these by hand)
 
 1. **FIXER side first.** In the FIXER `.env` set:

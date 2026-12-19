@@ -187,7 +187,7 @@ def escalate_event(event_id: str, by: str, note: str) -> bool:
 
 
 def miu_timeout_pass(now: datetime | None = None) -> int:
-    """A Miu-stage event nobody claimed within MUSE_ANSWER_TIMEOUT_MIN minutes goes to Lucy, once. Never raise."""
+    """A Miu-stage event nobody claimed within FIXER_MUSE_ANSWER_TIMEOUT_MIN minutes goes to Lucy, once. Never raise."""
     sent = 0
     try:
         from . import question_route

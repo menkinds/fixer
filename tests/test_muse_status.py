@@ -73,7 +73,7 @@ def test_counts_ignore_old_rows_and_other_levels(client, muse_on):
 
 
 def test_open_question_age_and_page(client, muse_on, monkeypatch):
-    monkeypatch.setenv("MUSE_ANSWER_TIMEOUT_MIN", "30")
+    monkeypatch.setenv("FIXER_MUSE_ANSWER_TIMEOUT_MIN", "30")
     db.touch_agent("muse")
     put_question("o1", sent=ago(minutes=31))
     v = muse_status.view(NOW)
