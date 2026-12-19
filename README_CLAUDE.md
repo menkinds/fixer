@@ -3,6 +3,7 @@
 > 최종 갱신: 2026-12-16
 
 ## 현재 상태
+- 2026-12-19 (/settings 화면): 1단계 settings_store.py가 어느 브랜치에도 없어 코드 변경 없이 중단. [[fixer-2026-12-19-settings-screen-blocked]]
 - 2026-12-19 (질문 답변 후속 작업 약속 검사): answer_question에 followup_task_id 추가, 약속 문구만 있고 task id 없으면 400, 보관함 카드에 후속 작업 배지. 전체 통과, 브라우저 미확인. [[fixer-2026-12-19-question-followup-task]]
 - 2026-12-19 (활성 내비 버튼 텍스트 삭제): 헤더 활성 아이콘의 ::before 라벨 제거, 툴팁·aria-label 유지. 브라우저 미확인. [[fixer-2026-12-19-runner-hook-20261219-005832-a5143b]]
 - 2026-12-19 (홈 phone 탭 영역·간격·겹침 7건): flowsvg 폰 hit 영역을 44px 이상·빈틈 없이 맞추고 에스컬레이션 글자 이동. flow 관련 151개 통과, eyes·브라우저 미확인. [[fixer-2026-12-19-runner-hook-20261219-001150-156753]]
