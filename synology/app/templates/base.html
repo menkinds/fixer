@@ -252,6 +252,7 @@ body.noscroll main{padding-bottom:max(24px,calc(10px + env(safe-area-inset-botto
   <a href="/usage" class="ib {{ 'on' if active == 'usage' }}" {% if active == 'usage' %}aria-current="page" {% endif %}aria-label="추이" data-eyes-id="nav-usage" data-tip="추이">{{ icon(NAV_ICONS['usage']) }}</a>
   <a href="/repos" class="ib {{ 'on' if active == 'repos' }}" {% if active == 'repos' %}aria-current="page" {% endif %}aria-label="저장소 설정" data-eyes-id="nav-repos" data-tip="저장소 설정">{{ icon(NAV_ICONS['repo']) }}</a>
   <a href="/agents" class="ib {{ 'on' if active == 'agents' }}" {% if active == 'agents' %}aria-current="page" {% endif %}aria-label="관리자" data-eyes-id="nav-agents" data-tip="관리자">{{ icon(NAV_ICONS['admin']) }}</a>
+  <a href="/settings" class="ib {{ 'on' if active == 'settings' }}" {% if active == 'settings' %}aria-current="page" {% endif %}aria-label="설정" data-eyes-id="nav-settings" data-tip="설정">{{ icon(NAV_ICONS['settings']) }}</a>
   </nav>
 </header>{% endblock %}
 <main class="{% block mainclass %}{% endblock %}">{% block main %}{% endblock %}</main>

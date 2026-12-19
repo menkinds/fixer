@@ -120,7 +120,8 @@ def _safe_next(value: str | None, default: str) -> str:
 
 # Fixed message codes shown after an action. Free text from the URL is never printed.
 MSG_TEXT = {"saved": "저장했습니다.", "done": "완료로 바꿨습니다.", "closed": "종료했습니다.", "reopened": "다시 열었습니다.",
-            "resent": "다시 보냈습니다.", "approved": "승인했습니다.",
+            "resent": "다시 보냈습니다.", "settings-saved": "설정을 저장했습니다. 바로 적용됩니다.",
+            "settings-reset": "저장된 값을 지웠습니다. env/기본값으로 돌아갑니다.", "approved": "승인했습니다.",
             "recheck_sent": "다시 확인했습니다. 앞 작업이 풀려 이 작업을 지금 보냈습니다.",
             "recheck_failed": "확인하지 못했습니다(GitHub 응답 오류 등). 다음 확인 때 다시 시도합니다."}
 
@@ -614,6 +615,41 @@ def agents_revoke(request: Request, token_id: int):
         return HTMLResponse("잘못된 요청", status_code=403)
     oauth.revoke_token(token_id)
     return RedirectResponse("/agents", status_code=303)
+
+
+def _settings_view(request: Request, errors: dict | None = None, status_code: int = 200,
+                   posted: dict | None = None) -> HTMLResponse:
+    from . import settings_view
+
+    return _page(request, "settings.html", status_code=status_code, lane=None, active="settings", groups=settings_view.groups(),
+                 secrets=settings_view.secrets_view(), errors=errors or {}, posted=posted or {})
+
+
+@router.get("/settings", response_class=HTMLResponse)
+def settings_page(request: Request):
+    """Owner only: non-secret settings with their source (db/env/default). Secrets are listed read-only."""
+    from . import oauth
+
+    if (blocked := oauth.owner_gate(request)) is not None:
+        return blocked
+    return _settings_view(request)
+
+
+@router.post("/settings", dependencies=_SAME_SITE)
+async def settings_save(request: Request):
+    from . import oauth, settings_view
+
+    if (blocked := oauth.owner_gate(request)) is not None:
+        return blocked
+    form = {k: v for k, v in (await request.form()).items() if isinstance(v, str)}
+    if form.get("reset"):
+        if not settings_view.reset(form["reset"]):
+            raise HTTPException(status_code=400, detail="unknown setting")
+        return RedirectResponse("/settings?msg=settings-reset", status_code=303)
+    saved, errors = settings_view.apply(form)
+    if errors:
+        return _settings_view(request, errors=errors, status_code=400, posted=form)
+    return RedirectResponse("/settings?msg=settings-saved" if saved else "/settings", status_code=303)
 
 
 @router.get("/usage", response_class=HTMLResponse)
