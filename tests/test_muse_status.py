@@ -122,7 +122,7 @@ def test_badge_only_on_muse_tab(client, muse_off):
 
 # ---- acceptance 1: deadline
 def test_hermes_down_page_is_fast(client, monkeypatch):
-    def slow(path, key=""):
+    def slow(path, key="", base=""):
         time.sleep(1.5)
         return 200, {"status": "ok"}
 
@@ -137,7 +137,7 @@ def test_hermes_down_page_is_fast(client, monkeypatch):
 
 
 def test_sessions_slow_gives_error_state(monkeypatch):
-    def get(path, key=""):
+    def get(path, key="", base=""):
         if path == "/health":
             return 200, {"status": "ok", "version": "1"}
         time.sleep(1.5)
