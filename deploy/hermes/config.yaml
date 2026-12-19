@@ -3,10 +3,12 @@
 # Keys follow the Hermes docs (configuration, MCP, webhooks). Checked against Hermes v0.23.6.
 
 # Model: your own OpenAI-compatible endpoint (FreeLLMAPI) is the default cheap model.
+# base_url is not a secret, so it is fixed here (Hermes host network = NAS loopback). Edit this line to change it.
+# default (the model name) has no documented default value, so it still comes from HERMES_MODEL_NAME in .env.
 model:
   default: ${HERMES_MODEL_NAME}
   provider: custom
-  base_url: ${HERMES_MODEL_BASE_URL}
+  base_url: http://127.0.0.1:3001/v1
   api_key: ${HERMES_MODEL_API_KEY}
 
 # Optional paid model. Switch in chat with: /model custom:paid:<model name>
