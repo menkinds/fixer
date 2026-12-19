@@ -36,7 +36,6 @@ def _db_value(key: str) -> str:
     try:
         conn = db.connect()
         try:
-            conn.execute(_TABLE)
             r = conn.execute("SELECT value FROM app_settings WHERE key = ?", (key,)).fetchone()
         finally:
             conn.close()
