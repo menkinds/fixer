@@ -1160,15 +1160,17 @@ _Q_SELECT = ("SELECT q.*, t.title AS task_title, COALESCE(q.lane, t.lane) AS q_l
              " FROM questions q LEFT JOIN tasks t ON t.id = q.task_id LEFT JOIN tasks ft ON ft.id = q.followup_task_id")
 
 
-def list_questions(status: str | None = "open", lanes: tuple[str, ...] = LANES) -> list[dict]:
-    """Questions of the given status (None = any), newest first, only for questions in `lanes`."""
+def list_questions(status: str | None = "open", lanes: tuple[str, ...] = LANES, route: str | None = None) -> list[dict]:
+    """Questions of the given status (None = any), newest first, only for questions in `lanes`.
+    route=None: questions for Lucy (never the ones routed to Kiwi). route="kiwi": only those routed to Kiwi."""
     if status is not None and status not in QUESTION_STATUSES:
         raise TaskError("status must be open, answered, or escalated for questions to Lucy", 400)
     conn = connect()
     try:
         rows = conn.execute(
-            _Q_SELECT + " WHERE (? IS NULL OR q.status = ?) ORDER BY q.created_at DESC, q.rowid DESC",
-            (status, status)).fetchall()
+            _Q_SELECT + " WHERE (? IS NULL OR q.status = ?)"
+            + (" AND q.route_to = 'kiwi'" if route == "kiwi" else " AND COALESCE(q.route_to, '') != 'kiwi'")
+            + " ORDER BY q.created_at DESC, q.rowid DESC", (status, status)).fetchall()
     finally:
         conn.close()
     return [_question(r) for r in rows if r["q_lane"] in lanes]
@@ -1178,7 +1180,7 @@ HERMES_ANSWERED = "q.status = 'answered' AND COALESCE(q.route_to, '') = 'hermes'
 
 
 LEVEL_SQL = {"lucy": " AND COALESCE(q.route_to, 'lucy') = 'lucy'", "hermes": " AND q.route_to = 'hermes'",
-             "muse": " AND q.route_to = 'muse'"}  # level filter of the open list; anything else = all levels
+             "muse": " AND q.route_to = 'muse'", "kiwi": " AND q.route_to = 'kiwi'"}  # level filter of the open list; anything else = all levels
 
 
 def _by_hermes(by_hermes: bool | None) -> str:
@@ -1270,6 +1272,14 @@ def create_lucy_question(lane: str, agent: str, title: str, body: str | None, ta
             (qid, task_id or None, (pr or "").strip()[:300] or None, title, body, agent, lane,
              (repo or "").strip()[:120] or None, _now()))
     return get_question(qid)  # type: ignore[return-value]
+
+
+def create_kiwi_question(title: str, body: str | None, task_id: str | None, repo: str | None, pr: str | None) -> dict:
+    """Lucy asks Kiwi (personal lane). The question waits with route_to='kiwi'; no webhook, no Telegram."""
+    q = create_lucy_question("personal", "lucy", title, body, task_id, repo, pr)
+    with immediate() as conn:
+        conn.execute("UPDATE questions SET route_to = 'kiwi' WHERE id = ?", (q["id"],))
+    return get_question(q["id"])  # type: ignore[return-value]
 
 
 def get_question(question_id: str) -> dict | None:

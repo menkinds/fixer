@@ -72,7 +72,7 @@ CREATE TABLE IF NOT EXISTS questions (
     answer           TEXT,
     answered_at      TEXT,
     follow_up_job_id TEXT,
-    route_to         TEXT,  -- NULL: Lucy as before. 'hermes': sent to Hermes first. 'muse': Muse level. 'lucy': escalated or timed out.
+    route_to         TEXT,  -- NULL: Lucy as before. 'hermes': sent to Hermes first. 'muse': Muse level. 'lucy': escalated or timed out. 'kiwi': Lucy asked Pickle Kiwi (ask_kiwi).
     hermes_sent_at   TEXT,
     muse_sent_at     TEXT,
     followup_task_id TEXT  -- full id of the follow-up task the answer promises (NULL: none)

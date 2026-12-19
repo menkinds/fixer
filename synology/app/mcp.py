@@ -94,9 +94,16 @@ TOOLS = [
      "List questions. to=lucy (default): questions for Lucy (Lara `## 질문` items and ask_lucy), status open|answered|escalated; "
      "a token sees only its own lanes. "
      "to=owner: questions that Lucy asked the owner with ask_owner, status open|answered|withdrawn; includes the owner answer. "
-     "to=owner needs a token with both lanes (Lucy). Default status is open.",
+     "to=owner needs a token with both lanes (Lucy). Default status is open. "
+     "to=kiwi: questions that Lucy asked Pickle Kiwi with ask_kiwi, status open|answered, with the Kiwi answer. "
+     "Lucy (both lanes) and Kiwi may use it; Kiwi may use only to=kiwi (its default).",
      _schema({"status": {"type": "string", "enum": list(db.LIST_QUESTION_STATUSES)},
-              "to": {"type": "string", "enum": ["lucy", "owner"]}})),
+              "to": {"type": "string", "enum": ["lucy", "owner", "kiwi"]}})),
+    ("ask_kiwi",
+     "Ask Pickle Kiwi a question (Lucy only, token with both lanes). The question is in the personal lane and waits for "
+     "Kiwi, who reads it by polling /agent-pending?agent=kiwi. No webhook and no Telegram. Read the answer with "
+     "list_questions(to=kiwi, status=answered); Kiwi's answer also wakes Lucy with a question_asked event.",
+     _schema({"title": _S, "body": _S, "task_id": _S, "repo": _S, "pr": _S}, ["title"])),
     ("ask_lucy",
      "Ask Lucy a question. Any agent token can use it. The lane is the lane of the token (Lucy's token: the lane of task_id, "
      "else personal). Lucy answers with answer_question. Sends a question_asked webhook event to Lucy.",
@@ -167,6 +174,7 @@ HERMES_EVENT_KINDS = ("ci", "question_answered", "routine_failed", "other")
 # report_event kinds that Muse (Miu) may write. cloudflare, priority_work, gbrain, repo, save and runner stay with Lucy.
 MUSE_EVENT_KINDS = ("pr_merged", "pr_closed", "deploy", "ci", "task_closed", "question_answered", "plan_approved",
                     "routine_failed", "other")
+KIWI_EVENT_KINDS = ("question_answered", "other")
 MUSE_ACTOR = "miu"  # the name recorded for role muse, whatever the token is called
 OPS_RULES_KEY = "ops_rules"
 OPS_RULES_MAX = 20000
@@ -260,7 +268,7 @@ def _promises_follow_up(answer: str) -> bool:
     return any(p in low for p in _PROMISE_PHRASES)
 
 
-def _answer_question(args: dict, lanes: tuple[str, ...], actor: str | None = None) -> dict:
+def _answer_question(args: dict, lanes: tuple[str, ...], actor: str | None = None, role: str | None = None) -> dict:
     qid, action, answer = args.get("id"), args.get("action"), args.get("answer")
     if not isinstance(qid, str):
         raise ToolFail(400, "id is required")
@@ -281,6 +289,20 @@ def _answer_question(args: dict, lanes: tuple[str, ...], actor: str | None = Non
     if q is None:
         raise ToolFail(404, "question not found")
     _need_lane(lanes, q["lane"])
+    if role == "kiwi":  # Kiwi closes only its own open questions, with an answer
+        if action != "close":
+            raise ToolFail(403, "kiwi may only close a question with an answer (action=close)")
+        if q["route_to"] != "kiwi":
+            raise ToolFail(403, "kiwi may answer only questions routed to kiwi")
+        if not answer:
+            raise ToolFail(400, "answer is required")
+        if q["status"] != "open":
+            raise ToolFail(409, "question is not open")
+    elif q["route_to"] == "kiwi":  # Lucy may close it; Hermes and Muse stay out; nobody escalates it
+        if role in agents.FIXED_NAME:
+            raise ToolFail(403, "this question belongs to kiwi")
+        if action != "close":
+            raise ToolFail(400, "a question for kiwi can only be closed (action=close)")
     if fid:
         full = db.resolve_task_id(fid)
         if full is None:
@@ -328,9 +350,9 @@ def ask_lucy(args: dict, lanes: tuple[str, ...], actor: str | None = None, role:
                                     task_id, args.get("repo"), args.get("pr"))
     except db.TaskError as e:
         raise ToolFail(e.code, e.message)
-    if role == "muse":  # Muse is the level under Lucy: Hermes and Muse are already past, so go to Lucy directly
+    if role in ("muse", "kiwi"):  # Muse (and Kiwi) are not first-line routed: go to Lucy directly: Hermes and Muse are already past, so go to Lucy directly
         try:
-            return question_route.escalate(q["id"], None, "muse")
+            return question_route.escalate(q["id"], None, "muse" if role == "muse" else "kiwi")
         except db.TaskError:
             return db.get_question(q["id"]) or q
     question_route.notify_asked(q)
@@ -520,7 +542,7 @@ def _hermes_call(name: str, args: dict, lanes: tuple[str, ...], actor: str = "he
         q = db.get_question(args["id"]) if isinstance(args.get("id"), str) else None
         if q is not None and q["route_to"] == "lucy":
             raise ToolFail(409, "question is already with Lucy")
-        out = _answer_question({**args, "answer": HERMES_ANSWER_TAG + args["answer"].strip()}, lanes, actor)
+        out = _answer_question({**args, "answer": HERMES_ANSWER_TAG + args["answer"].strip()}, lanes, actor, "hermes")
         events.record("answer_question", "ok", actor=actor, task_id=out["question"]["task_id"],
                       note=f"close: {args['answer'].strip()[:150]}")
         return out
@@ -794,7 +816,18 @@ def _run(name: str, args: dict, lanes: tuple[str, ...], actor: str, role: str | 
                       task_id=out["id"], pr=out.get("pr_url"), note=f"{out['title']}: {out.get('result_note') or ''}")
         return out
     if name == "list_questions":
-        to = args.get("to", "lucy")
+        to = args.get("to", "kiwi" if role == "kiwi" else "lucy")
+        if role == "kiwi" and to != "kiwi":
+            raise ToolFail(403, "kiwi reads only its own questions (to=kiwi)")
+        if to == "kiwi":
+            if role in agents.FIXED_NAME and role != "kiwi":
+                raise ToolFail(403, f"{role} may not read the questions for kiwi")
+            if role != "kiwi" and not set(db.LANES) <= set(lanes):
+                raise ToolFail(403, "to=kiwi needs a token with both lanes")
+            status = args.get("status", "open")
+            if status not in ("open", "answered"):
+                raise ToolFail(400, "status must be open or answered for questions to kiwi")
+            return db.list_questions(status, lanes if role == "kiwi" else ("personal",), route="kiwi")
         if to == "owner":
             if not set(db.LANES) <= set(lanes):
                 raise ToolFail(403, "to=owner needs a token with both lanes")
@@ -804,21 +837,34 @@ def _run(name: str, args: dict, lanes: tuple[str, ...], actor: str, role: str | 
         return db.list_questions(args.get("status", "open"), lanes)
     if name == "ask_owner":
         return _ask_owner(args, lanes, actor)
+    if name == "ask_kiwi":
+        if role in agents.FIXED_NAME or not set(db.LANES) <= set(lanes):
+            raise ToolFail(403, "ask_kiwi needs a token with both lanes (Lucy)")
+        for k in ("title", "body", "task_id", "repo", "pr"):
+            if args.get(k) is not None and not isinstance(args[k], str):
+                raise ToolFail(400, f"{k} must be text")
+        try:
+            return db.create_kiwi_question(args.get("title"), args.get("body"), args.get("task_id") or None,  # type: ignore[arg-type]
+                                           args.get("repo"), args.get("pr"))
+        except db.TaskError as e:
+            raise ToolFail(e.code, e.message)
     if name == "ask_lucy":
         return ask_lucy(args, lanes, role if role in agents.FIXED_NAME else None, role)  # question agent stays "muse"
     if name == "withdraw_owner_question":
         return _withdraw_owner_question(args, lanes)
     if name == "answer_question":
-        out = _answer_question(args, lanes, actor)
+        out = _answer_question(args, lanes, actor, role)
         q = out["question"]
         events.record("answer_question", "ok", actor=actor, task_id=q["task_id"],
-                      note=f"{args['action']}: {(args.get('answer') or '')[:150]}")
+                      note=f"{args['action']}: {(args.get('answer') or '')[:150]}", notify=role != "kiwi")
+        if role == "kiwi":
+            lucy_webhook.notify_kiwi_answered(q)  # one direct Lucy webhook; no Telegram
         return out
     if name == "report_usage":
         return _report_usage(args, lanes, role)
     if name == "report_event":
         if role in agents.FIXED_NAME:  # muse: its own name, limited kinds
-            return _report_event(args, lanes, actor=actor, kinds=MUSE_EVENT_KINDS if role == "muse" else HERMES_EVENT_KINDS)
+            return _report_event(args, lanes, actor=actor, kinds=MUSE_EVENT_KINDS if role == "muse" else KIWI_EVENT_KINDS if role == "kiwi" else HERMES_EVENT_KINDS)
         return _report_event(args, lanes)
     raise KeyError(name)
 
