@@ -787,7 +787,13 @@ def chat_list(request: Request, status: str = "open"):
     total = chat_mod.ui_threads(status, 0, 0)[1]
     pg = paging.build(request, "page", request.query_params.get("page"), total)
     rows, _ = chat_mod.ui_threads(status, pg["limit"], pg["offset"])
-    return _page(request, "chat.html", lane=None, active="chat", rows=rows, pg=pg, status=status)
+    return _page(request, "chat.html", lane=None, active="chat", rows=rows, pg=pg, status=status, room_paused=chat_mod.room_paused())
+
+
+@router.post("/chat/room", dependencies=_SAME_SITE)
+def chat_room(request: Request, paused: str = Form("")):
+    chat_mod.set_room_paused(paused == "1")
+    return RedirectResponse("/chat", status_code=303)
 
 
 @router.post("/chat", dependencies=_SAME_SITE)

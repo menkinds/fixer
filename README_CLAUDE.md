@@ -3,6 +3,7 @@
 > 최종 갱신: 2026-12-16
 
 ## 현재 상태
+- 2026-12-19 (대화방 2/5): 본문 @멘션, chat_wakes 깨우기(합치기·쿨다운 2분·시간당 6·턴 6 자동 멈춤·전체 멈춤 스위치), /agent-pending chat_unread/chat_hash/chat_latest_thread_id(키 없으면 thread id null), 루시 웹훅 chat_mentioned(direct). tests/test_chat_wake.py. [[fixer-2026-12-19-chatroom-phase2]]
 - 2026-12-19 (대화방 1/5): chat_* 표 5개, SQLite WAL·busy_timeout, MCP chat_list_threads/open_thread/read/post/ack(lucy·miu·kiwi·hermes만), /chat 화면과 헤더 탭(10칸, 모바일 한 줄). wake·웹훅은 2단계 이후. [[fixer-2026-12-19-chatroom-phase1]]
 - 2026-12-19 (모바일 헤더 한 줄): 로고+아이콘 9개를 440px 이하에서 한 줄로, 360 미만은 숨김 스크롤. 브라우저 미확인. [[fixer-2026-12-19-header-one-row]]
 - 2026-12-19 (키 대장 분리 2단계): /settings 화면(소유자만, 비밀 아닌 설정 저장·되돌리기·출처 표시, 비밀 키는 이름·set/empty·sha256 앞 4자만), 내비 설정 아이콘. tests/test_settings_page.py. [[fixer-2026-12-19-settings-screen]]

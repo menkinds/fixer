@@ -25,6 +25,7 @@ WAKE_KINDS = {
     "job_ended": None,        # see wakes_lucy
     "question_asked": True,   # from ask_lucy or a Lara `## 질문` item (not a FIXER-made question)
     "owner_answered": True,
+    "chat_mentioned": True,   # lucy was mentioned or replied to in a chatroom thread
     "job_retry": False,       # the task goes to Lara again: nothing for Lucy to do
     "job_sent": False,
     "status_change": False,
@@ -287,6 +288,25 @@ def notify_question_asked(question: dict, direct: bool = False) -> bool:
         return False
 
 
+def notify_chat_mentioned(thread_id: str, wake_id: int, message_id: int, reason: str | None) -> bool:
+    """One chat_mentioned event per wake row (coalesced wakes send once). Direct to Lucy, never to Miu.
+    The body holds ids and the scrubbed mention_reason only, never message text. Never raise."""
+    try:
+        cfg = config()
+        if cfg is None:
+            return False
+        url, secret = cfg
+        from . import chat
+
+        body = {"event": "chat_mentioned", "thread_id": thread_id, "message_id": message_id,
+                "mention_reason": _clean(reason or "", secret), "notice": chat.NOTICE}
+        return _send_new(f"chat_mentioned:{thread_id}:{wake_id}", "chat_mentioned", body, secret, url,
+                         lane="personal", direct=True)
+    except Exception as e:  # noqa: BLE001
+        _warn(e)
+        return False
+
+
 def notify_kiwi_answered(question: dict) -> bool:
     """Kiwi closed a question that Lucy asked it: one question_asked event (wakes Lucy), sent direct (never to Miu).
     The event id is unique for the answer. Never raise."""
@@ -312,6 +332,14 @@ def _still_needed(row: dict) -> bool:
         if row["kind"] == "question_asked":
             q = db.get_question(row["event_id"].split(":", 1)[1])
             return bool(q) and q["status"] == "open"
+        if row["kind"] == "chat_mentioned":
+            _, tid, wid = row["event_id"].split(":", 2)
+            conn = db.connect()
+            try:
+                w = conn.execute("SELECT status FROM chat_wakes WHERE id = ? AND thread_id = ?", (wid, tid)).fetchone()
+            finally:
+                conn.close()
+            return bool(w) and w[0] != "done"
         if row["kind"] == "job_ended" and row["task_id"]:
             task = db.get_task(row["task_id"])
             if task is None or task["status"] in ("closed", "archived"):

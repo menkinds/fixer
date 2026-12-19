@@ -82,7 +82,8 @@ def test_open_and_list_with_unread(client, keys):
     assert mcp(client, LUCY, "chat_list_threads", limit=101)[0] == 400
 
 
-def test_read_rules(client, keys):
+def test_read_rules(client, keys, monkeypatch):
+    monkeypatch.setenv("FIXER_CHAT_TURN_CAP", "1000")  # this test posts 25 agent messages in a row
     t = open_thread(client, body="x" * 2000)
     tid = t["id"]
     for i in range(25):

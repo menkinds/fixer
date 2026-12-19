@@ -2,7 +2,9 @@
 
 FIXER_PENDING_KEYS holds `agent:key,agent:key`. The key picks the agent; the caller cannot pick another one.
 Only the levels hermes, muse, lucy and kiwi are supported. owner is never supported (owner questions stay private).
-The answer holds only the agent name, a count and a short hash. No text, ids, task ids or repo names.
+The answer holds only the agent name, counts and short hashes. No text, task ids or repo names.
+Chat fields (chat_unread, chat_hash, chat_latest_thread_id) are computed on every call, never cached. The thread id
+is given only to a caller that used a key; a public no-key request always gets null there.
 FIXER_PENDING_PUBLIC_AGENTS (comma list, optional) names agents that may read `?agent=<name>` with no key and
 without an entry in FIXER_PENDING_KEYS. A listed name that is not a supported agent gives 404.
 Key values are never logged. There is no rate limit: the app has no rate limit helper.
@@ -14,7 +16,7 @@ import os
 
 from fastapi import APIRouter, Header, HTTPException, Query, Response
 
-from . import agents, db, settings_store
+from . import agents, chat, db, settings_store
 
 router = APIRouter()
 PATH = "/agent-pending"
@@ -72,6 +74,13 @@ def count_open(agent: str) -> tuple[int, str]:
     return n, hashlib.sha256(row[0].encode()).hexdigest()[:8] if row else ""
 
 
+def _answer(agent: str, with_thread: bool) -> dict:
+    n, h = count_open(agent)
+    unread, chash, thread = chat.pending_info(agent)
+    return {"agent": agent, "open": n, "latest_id_hash": h, "chat_unread": unread, "chat_hash": chash,
+            "chat_latest_thread_id": thread if with_thread else None}
+
+
 @router.get(PATH, include_in_schema=False)
 def agent_pending(response: Response, key: str | None = Query(default=None),
                   agent: str | None = Query(default=None),
@@ -83,8 +92,7 @@ def agent_pending(response: Response, key: str | None = Query(default=None),
         if requested not in LEVELS:
             raise HTTPException(404)
         response.headers["Cache-Control"] = "no-store"
-        n, h = count_open(requested)
-        return {"agent": requested, "open": n, "latest_id_hash": h}
+        return _answer(requested, False)
     if not cfg:
         raise HTTPException(404)
     response.headers["Cache-Control"] = "no-store"
@@ -94,5 +102,4 @@ def agent_pending(response: Response, key: str | None = Query(default=None),
     agent = _find(cfg, given) if given else None
     if agent is None:
         raise HTTPException(401)
-    n, h = count_open(agent)
-    return {"agent": agent, "open": n, "latest_id_hash": h}
+    return _answer(agent, True)

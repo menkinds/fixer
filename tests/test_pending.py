@@ -53,10 +53,10 @@ def test_empty_config_404(client, monkeypatch):
 
 def test_only_three_fields_and_hash_changes(client):
     empty = get(client).json()
-    assert set(empty) == {"agent", "open", "latest_id_hash"} and empty["open"] == 0 and empty["latest_id_hash"] == ""
+    assert set(empty) == {"agent", "open", "latest_id_hash", "chat_unread", "chat_hash", "chat_latest_thread_id"} and empty["open"] == 0 and empty["latest_id_hash"] == ""
     a = ask(route="muse")
     one = get(client).json()
-    assert set(one) == {"agent", "open", "latest_id_hash"} and len(one["latest_id_hash"]) == 8
+    assert set(one) == {"agent", "open", "latest_id_hash", "chat_unread", "chat_hash", "chat_latest_thread_id"} and len(one["latest_id_hash"]) == 8
     assert a not in str(one)
     ask(route="muse")
     two = get(client).json()
@@ -102,7 +102,7 @@ def test_public_no_key_three_fields(client, monkeypatch):
     q = ask(route="muse")
     r = pub(client, monkeypatch)
     assert r.status_code == 200
-    assert set(r.json()) == {"agent", "open", "latest_id_hash"}
+    assert set(r.json()) == {"agent", "open", "latest_id_hash", "chat_unread", "chat_hash", "chat_latest_thread_id"}
     assert r.json()["agent"] == "muse" and r.json()["open"] == 1 and q not in r.text
 
 
