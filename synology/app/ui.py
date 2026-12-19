@@ -832,6 +832,31 @@ def chat_status(request: Request, thread_id: str, status: str = Form("")):
     return err or RedirectResponse(f"/chat/{thread_id}", status_code=303)
 
 
+@router.post("/chat/{thread_id}/decisions", dependencies=_SAME_SITE)
+def chat_pin(request: Request, thread_id: str, body: str = Form("")):
+    _, err = _chat_call(request, chat_mod.pin_decision, chat_mod.OWNER, {"thread_id": thread_id, "body": body})
+    return err or RedirectResponse(f"/chat/{thread_id}", status_code=303)
+
+
+@router.post("/chat/{thread_id}/decisions/{decision_id}/delete", dependencies=_SAME_SITE)
+def chat_unpin(request: Request, thread_id: str, decision_id: str):
+    _, err = _chat_call(request, chat_mod.unpin_decision, thread_id, decision_id)
+    return err or RedirectResponse(f"/chat/{thread_id}", status_code=303)
+
+
+@router.post("/chat/{thread_id}/messages/{message_id}/task", dependencies=_SAME_SITE)
+def chat_make_task(request: Request, thread_id: str, message_id: str, title: str = Form(""), repo: str = Form(""),
+                   prompt: str = Form("")):
+    def run():
+        ta = chat_mod.task_args({"thread_id": thread_id, "message_id": message_id, "title": title, "prompt": prompt, "repo": repo})
+        tid = ta.pop("_thread")
+        task = db.create_task(ta["lane"], ta["title"], None, ta["triage"], ta["repo"], ta["prompt"])
+        tachikoma.kick()
+        return chat_mod.link_task(chat_mod.OWNER, tid, task)
+    _, err = _chat_call(request, run)
+    return err or RedirectResponse(f"/chat/{thread_id}", status_code=303)
+
+
 @router.get("/inbox", response_class=HTMLResponse)
 def inbox_page(request: Request, l: str = "", p: str = "", pri: str = "", sort: str = "", q: str = "", repo: str = ""):
     """The one inbox. `l` picks personal or company. Empty = both lanes merged."""

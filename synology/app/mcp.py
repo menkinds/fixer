@@ -65,6 +65,11 @@ TOOLS = [
               "reply_to": {"type": "integer"}, "seen_last_id": {"type": "integer"}}, ["thread_id", "body"])),
     ("chat_ack", "Mark messages as read (moves your cursor, never back). Without last_read_id: up to the latest message. Posts nothing.",
      _schema({"thread_id": _S, "last_read_id": {"type": "integer", "minimum": 0}}, ["thread_id"])),
+    ("chat_pin_decision", "Pin a decision at the top of a thread (lucy only; the owner pins in the web UI). Give body or message_id. Secrets are refused." + _CHAT_NOTE,
+     _schema({"thread_id": _S, "body": {"type": "string", "description": "Max 2000 characters."}, "message_id": {"type": "integer"}}, ["thread_id"])),
+    ("chat_create_task", "Create a personal-lane task from a thread (same checks as create_task). Links the thread to the task when it has none." + _CHAT_NOTE,
+     _schema({"thread_id": _S, "message_id": {"type": "integer"}, "title": _S, "prompt": _S, "repo": _S,
+              "triage": {"type": "string", "enum": list(db.TRIAGES)}}, ["thread_id"])),
     ("list_tasks", "List tasks without sent_prompt and with a short body (use get_task for full data). Without lane, list every lane the token may use. Filters: status, triage, priority, q. Every task has priority (top, normal, low).",
      _schema({"lane": _LANE, "status": {"type": "string", "enum": list(db.STATUSES)},
               "triage": {"type": "string", "enum": ["none", *db.TRIAGES]},
@@ -650,8 +655,22 @@ def ops_rules() -> dict:
     return {"text": text, "updated_at": None, "updated_by": None}
 
 
+def _chat_create_task(args: dict, lanes: tuple[str, ...], actor: str, role: str | None) -> dict:
+    """Task from a chat message through the normal create_task path (all its role checks and limits apply)."""
+    try:
+        chat.caller_name(role, lanes)  # 403 for roles outside the chatroom
+        ta = chat.task_args(args)
+        tid = ta.pop("_thread")
+        task = (_hermes_call if role == "hermes" else lambda n, a, l, ac: _run(n, a, l, ac, role))("create_task", ta, lanes, actor)
+        return chat.link_task(actor, tid, task)
+    except db.TaskError as e:
+        raise ToolFail(e.code, e.message)
+
+
 def _run(name: str, args: dict, lanes: tuple[str, ...], actor: str, role: str | None):
     """actor is always the agent name from the token (or the lane bot for an OAuth token); the caller cannot set it."""
+    if name == "chat_create_task":
+        return _chat_create_task(args, lanes, actor, role)
     if name in agents.CHAT_TOOLS:
         return chat.call(name, args, role, lanes)  # sender is the token role, never an argument; 403 for other roles
     if name in ("get_ops_rules", "set_ops_rules"):
