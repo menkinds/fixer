@@ -149,7 +149,7 @@ class _Svg:
     def node(self, key: str, cx: float, cy: float, size: float, icon: str, label: str, tier: int, *,
              tip: str = "", kind: str = "", side: str = "", role: str = "", accent: str = "",
              agent: str = "", href: str = "", wrap: bool = False, contact: dict | None = None,
-             hw: float = 0, hh: float = 0, wrap_per: int = 6, avatar: str = "", round_: bool = False) -> None:
+             hw: float = 0, hh: float = 0, wrap_per: int = 6, avatar: str = "", round_: bool = False, hy: float = 0) -> None:
         on = " on" if key in self.glow else ""
         on += " hot" if key in self.hot else ""
         on += " err" if key in self.err else (" wait" if key in self.wait else "")
@@ -174,7 +174,7 @@ class _Svg:
         out.append('<g class="lift">')
         out.append(f"<title>{escape(tip)}</title>")
         hw = hw or max(size, 56)  # tap area: width hw, from hw/2 above the centre down to the label
-        out.append(f'<rect class="hit" x="{cx - hw / 2:g}" y="{cy - hw / 2:g}" width="{hw:g}" height="{hh or hw + 30:g}" fill="transparent"/>')
+        out.append(f'<rect class="hit" x="{cx - hw / 2:g}" y="{hy or cy - hw / 2:g}" width="{hw:g}" height="{hh or hw + 30:g}" fill="transparent"/>')
         if key == "lara":  # sibling drawn just before the node (not nested: the node group's first </g> must still follow the "sq" circle)
             self.body.append(self.lara_arcs(cx, cy, size / 2 + 7, run))
         if kind == "agent" or round_:  # agent icons are circles
@@ -251,7 +251,7 @@ def _group(svg: _Svg, x: float, y: float, w: float, rows: int, title: str, cls: 
     x0 = x + (w - cols * pitch) / 2 + pitch / 2
     for i, (ident, label, role) in enumerate(items):
         r, c = divmod(i, cols)
-        extra = dict(hw=pitch, hh=size + 36, wrap_per=4) if phone else {}
+        extra = dict(hw=pitch, hh=row_h, wrap_per=4) if phone else {}
         svg.node(ident, x0 + c * pitch, y + head + r * row_h + dy, size, "bot", label, 3, tip=role or label,
                  kind="agent", accent=cls, agent=ident, wrap=True,
                  contact=(contacts or {}).get(ident, NO_CONTACT), **extra)
@@ -276,7 +276,7 @@ def _clip(text: str, n: int) -> str:
 
 
 def apps_chips(svg: _Svg, state: dict, x: float, y: float, w: float, *, cols: int, cw: float, pitch: float, ch: float,
-               head: float, show: int, clip: int) -> tuple[int, float]:
+               head: float, show: int, clip: int, tail: float = 0) -> tuple[int, float]:
     """The apps stage: a panel with one chip for each app. Return (rows, panel height).
 
     An active app (running task or open PR) has --app-active:1 (bright, glow). An idle app has 0 (dim).
@@ -301,7 +301,7 @@ def apps_chips(svg: _Svg, state: dict, x: float, y: float, w: float, *, cols: in
         tip = (f"{repo} · 작업 중" if act else f"{repo} · 대기") if repo else f"앱 {more}개 더 · 저장소 목록 열기"
         cls = "node app" + (" live" if act else "") + (" more" if not repo else "")
         body = (f'<g class="{cls}" data-node="app" data-repo="{escape(repo)}" style="--app-active:{int(act)}"><g class="lift">'
-                f'<title>{escape(tip)}</title><rect class="hit" x="{cx0:g}" y="{cy - pitch / 2:g}" width="{cw:g}" height="{pitch:g}" fill="transparent"/>'
+                f'<title>{escape(tip)}</title><rect class="hit" x="{cx0 - 2:g}" y="{cy - pitch / 2:g}" width="{cw + 4:g}" height="{pitch + (tail if r == rows - 1 else 0):g}" fill="transparent"/>'
                 f'<rect class="sq" x="{cx0 + 1:g}" y="{cy - ch / 2:g}" width="{cw - 2:g}" height="{ch:g}" rx="{ch / 2:g}" fill="url(#nf{svg.sfx})"/>'
                 + ('' if not repo else f'<circle class="adot" cx="{cx0 + 12:g}" cy="{cy:g}" r="4"/>')
                 + f'<text class="nlabel app" x="{cx0 + (22 if repo else cw / 2):g}" y="{cy + 4.5:g}"'
@@ -415,9 +415,10 @@ def _layout(state: dict, glow: set[str], subs: dict[str, str]) -> str:
     return head + "".join(svg.body) + "</svg>"
 
 
+APP_PITCH = 58    # phone app chips: tap area 58 high (44 CSS px at 360 px wide)
 PW = 400          # phone viewBox width
 P_COLS = 6        # agent columns over both groups on the phone (the split follows the group sizes)
-P_PITCH, P_DIV = 54, 24
+P_PITCH, P_DIV = 58, 16
 P_ROW = 78
 
 
@@ -437,32 +438,33 @@ def _layout_phone(state: dict, glow: set[str], subs: dict[str, str]) -> str:
     contacts = {_ident(a["name"]): a for a in state.get("agents", []) if "freshness" in a}
     cx = 44
     svg.tier(0)
-    svg.node("you", cx, 36, 56, "user", "YongJin (너)", 0, tip="주인 · 용용이 답할 질문 보기", side="r", role="주인", kind="owner", href=LINKS["you"], hw=56, hh=70)
-    svg.node("usage", 356, 36, 44, NAV_ICONS["usage"], "추이", 2, tip="한도 사용량 추이 보기", kind="ops", href=LINKS["usage"], hw=54, hh=76)
+    svg.node("you", cx, 36, 56, "user", "YongJin (너)", 0, tip="주인 · 용용이 답할 질문 보기", side="r", role="주인", kind="owner", href=LINKS["you"], hw=58, hh=80)
+    svg.node("usage", 356, 36, 44, NAV_ICONS["usage"], "추이", 2, tip="한도 사용량 추이 보기", kind="ops", href=LINKS["usage"], hw=58, hh=80)
     svg.tier(1)
     c1 = 116
     svg.edge("edge-you-lucy", f"M{cx},64 V{c1 - 29}", "neon-yellow", arrow=True)
-    svg.node("lucy", cx, c1, 48, "bot", "루시", 1, tip="대장 · 최종 판단, 작업 지시 · 카드 보기", side="r", role="대장 · 최종 판단", kind="lead", agent="lucy", round_=True)
-    svg.node("miu", 300, c1, 44, "bot", "미우", 1, tip="뮤즈 · 1차 처리 · 미우가 답할 질문 보기", role="뮤즈 · 1차 처리", side="l", kind="lead", href=LINKS["miu"], avatar="muse", hw=54, hh=76, round_=True)
+    svg.node("lucy", cx, c1, 48, "bot", "루시", 1, tip="대장 · 최종 판단, 작업 지시 · 카드 보기", side="r", role="대장 · 최종 판단", kind="lead", agent="lucy", round_=True, hw=58, hh=64)
+    svg.node("miu", 300, c1, 44, "bot", "미우", 1, tip="뮤즈 · 1차 처리 · 미우가 답할 질문 보기", role="뮤즈 · 1차 처리", side="l", kind="lead", href=LINKS["miu"], avatar="muse", hw=58, hh=64, round_=True)
     svg.body.append(f'<g class="crown">{_icon("crown", cx + 24, c1 - 24, 16, "currentColor")}</g>')
     svg.tier(2)
-    fy, fh = 160, 104
+    fy, fh = 176, 104
     svg.edge("edge-lucy-fixer", f"M{cx},{c1 + 24} V{fy}", "neon-magenta", arrow=True)
     svg.panel(8, fy, 384, fh, "FIXER", "wrench", "ops neon")
     ny = fy + 56
-    for key, x, ic, label, tip in (("tasks", 48, NAV_ICONS["tasks"], "작업함", "작업함 · 작업 목록 열기"),
-                                   ("inbox", 112, NAV_ICONS["questions"], "질문함", "질문함 · 질문 목록 열기"),
-                                   ("docs", 176, NAV_ICONS["docs"], "문서함", "문서함 · 일지와 문서 열기")):
-        svg.node(key, x, ny, 44, ic, label, 2, tip=tip, kind="ops", href=LINKS[key], hw=60, hh=76)
+    # tap areas side by side with no gap (each at least 44 CSS px wide at 360 px): 15-81, 81-143, 143-209, then the tachikoma 209-315 and hermes 315-373
+    for key, x, ic, label, tip, hw in (("tasks", 48, NAV_ICONS["tasks"], "작업함", "작업함 · 작업 목록 열기", 66),
+                                       ("inbox", 112, NAV_ICONS["questions"], "질문함", "질문함 · 질문 목록 열기", 62),
+                                       ("docs", 176, NAV_ICONS["docs"], "문서함", "문서함 · 일지와 문서 열기", 66)):
+        svg.node(key, x, ny, 44, ic, label, 2, tip=tip, kind="ops", href=LINKS[key], hw=hw, hh=76)
     svg.body.append(f'<line class="vsep" x1="214" y1="{fy + 36}" x2="214" y2="{fy + fh - 12}"/>')
     svg.node("tachi", 262, ny, 44, "signpost", "타치코마", 2, tip="FIXER 안의 스케줄러(디스패처) · 카드 보기", kind="dispatch",
-             agent="tachikoma", hw=64, hh=76, round_=True)
-    svg.node("hermes", 340, ny, 44, NAV_ICONS["hermes"], "에르메스", 2, tip="질문 1차 답변(무료 LLM). 못 풀면 미우에게 · 열기",
-             kind="ops", href=LINKS["hermes"], hw=64, hh=76, avatar="hermes", round_=True)
-    svg.edge("edge-review", f"M340,{ny - 26} V{c1} H324", "neon-yellow", arrow=True)
+             agent="tachikoma", hw=106, hh=76, round_=True)
+    svg.node("hermes", 344, ny, 44, NAV_ICONS["hermes"], "에르메스", 2, tip="질문 1차 답변(무료 LLM). 못 풀면 미우에게 · 열기",
+             kind="ops", href=LINKS["hermes"], hw=58, hh=76, avatar="hermes", round_=True)
+    svg.edge("edge-review", f"M344,{ny - 26} V{c1} H324", "neon-yellow", arrow=True)
     svg.edge("edge-miu-fixer", f"M294,{c1 + 22} V{fy}", "neon-green", arrow=True)
     svg.edge("edge-miu-lucy", f"M280,{c1 + 11} V{c1 + 34} H58 V{c1 + 22}", "neon-green", arrow=True)
-    svg.body.append(f'<text class="nsub elabel" x="170" y="{c1 + 30}" text-anchor="middle">에스컬레이션</text>')
+    svg.body.append(f'<text class="nsub elabel" x="170" y="{c1 + 54}" text-anchor="middle">에스컬레이션</text>')
     svg.body.append(f'<circle class="spin{" on" if active & {"edge-tachi-personal", "edge-tachi-company"} else ""}" cx="262" cy="{ny}" r="29"/>')
     # tier 3: agents. The two groups keep the same rank and the one-way divider.
     svg.tier(3)
@@ -473,11 +475,11 @@ def _layout_phone(state: dict, glow: set[str], subs: dict[str, str]) -> str:
     php, phc = head + rp * P_ROW, head + rc * P_ROW  # each panel only as tall as its own rows
     cap = 50                                         # one-way caption under the company panel
     ph = max(php, phc + cap)
-    wp, wc = cp * P_PITCH + 16, cc * P_PITCH + 16
+    wp, wc = cp * P_PITCH + 8, cc * P_PITCH + 8
     x0 = (PW - wp - wc - P_DIV) / 2
     px2 = x0 + wp + P_DIV
     pcx, ccx = x0 + wp / 2, px2 + wc / 2
-    cex = px2 + wc - 16  # the company line leaves at the right, clear of the caption
+    cex = px2 + wc - 8  # the company line leaves at the right, clear of the caption
     svg.edge("edge-tachi-personal", f"M{pcx:g},{fy + fh} V{py}", "lane-personal", arrow=True, cls="personal")
     svg.edge("edge-tachi-company", f"M{ccx:g},{fy + fh} V{py}", "lane-company", arrow=True, cls="company")
     kw = dict(row_h=P_ROW, head=head, size=40, dy=22, pitch=P_PITCH, phone=True)
@@ -495,20 +497,22 @@ def _layout_phone(state: dict, glow: set[str], subs: dict[str, str]) -> str:
     ay = py + ph + 30
     all_apps = state.get("apps", [])
     shown = min(len(all_apps), APPS_SHOW["phone"]) + (1 if len(all_apps) > APPS_SHOW["phone"] else 0)
-    ah = 30 + max(1, -(-shown // 2)) * 34 + 4
+    ah = 30 + max(1, -(-shown // 2)) * APP_PITCH + 4
     gy, gx = ay + 56, cx
     svg.edge("edge-agents-repo", f"M{pcx:g},{py + php} V{ay - 14} H{gx} V{gy - 24}", "lane-personal", arrow=True, cls="personal")
     # the company line joins the personal one where it turns, so the two never lie on top of each other
     svg.edge("edge-agents-repo-company", f"M{cex:g},{py + phc} V{ay - 14} H{pcx:g}", "lane-company", cls="company")
     svg.node("repo", gx, gy, 44, NAV_ICONS["repo"], "GitHub", 4, tip="GitHub 레포 · 저장소 설정 열기", kind="repo", href=LINKS["repo"], hw=60, hh=76)
     # two columns of low chips: whole repo names fit, the panel stays about as tall as three columns of tall chips
-    apps_chips(svg, state, 92, ay, 300, cols=2, cw=140, pitch=34, ch=26, head=30, show=APPS_SHOW["phone"], clip=17)
-    svg.edge("edge-repo-app", f"M{gx + 24},{gy} H90", "neon-cyan", arrow=True)
+    apps_chips(svg, state, 88, ay, 300, cols=2, cw=140, pitch=APP_PITCH, ch=26, head=30, show=APPS_SHOW["phone"], clip=17, tail=12)
+    svg.edge("edge-repo-app", f"M{gx + 24},{gy} H86", "neon-cyan", arrow=True)
     pry = ay + ah + 46
-    xs = [52 + 76 * i for i in range(len(PIPE))]  # one row of five under the panel
-    for (key, icon, label, tip), x in zip(PIPE, xs):
-        svg.node(key, x, pry, 40, icon, label, 4, tip=tip, kind="repo", href=LINKS[key], hw=60, hh=76)
-    svg.edge("edge-app-pr", f"M110,{ay + ah} V{ay + ah + 12} H{xs[0]} V{pry - 22}", "neon-cyan", arrow=True)
+    # one row of five under the panel; tap areas meet edge to edge (18-94-170-238-314-398), the 4th flush with the chip above it
+    cuts = [18, 94, 170, 238, 314, 398]
+    xs = [(c0 + c1_) / 2 for c0, c1_ in zip(cuts, cuts[1:])]
+    for (key, icon, label, tip), x, c0, c1_ in zip(PIPE, xs, cuts, cuts[1:]):
+        svg.node(key, x, pry, 40, icon, label, 4, tip=tip, kind="repo", href=LINKS[key], hw=c1_ - c0, hh=76, hy=pry - 38)
+    svg.edge("edge-app-pr", f"M106,{ay + ah} V{ay + ah + 12} H{xs[0]} V{pry - 22}", "neon-cyan", arrow=True)
     for eid, x0, x1 in zip(PIPE_EDGES, xs, xs[1:]):
         svg.edge(eid, f"M{x0 + 22},{pry} H{x1 - 22}", "neon-cyan", arrow=True)
     svg.finish()
