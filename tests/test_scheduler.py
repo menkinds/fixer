@@ -40,11 +40,17 @@ def sent(client, env, hook, on, **kw):
     return tid
 
 
-def test_disabled_scheduler_does_not_start(monkeypatch, env):
+def test_disabled_scheduler_thread_runs_but_ticks_nothing(monkeypatch, env):
     monkeypatch.setenv("FIXER_ENABLED", "0")
-    before = threading.active_count()
-    assert scheduler.start(load_settings()) is False
-    assert scheduler._thread is None and threading.active_count() == before
+    calls = []
+    monkeypatch.setattr(scheduler, "tick", lambda: calls.append(1))
+    try:
+        assert scheduler.start(load_settings()) is True
+        assert scheduler._thread is not None and scheduler._thread.is_alive()
+        threading.Event().wait(0.2)
+        assert calls == []
+    finally:
+        scheduler.stop()
 
 
 def test_enabled_scheduler_loop_polls(env, hook, on, monkeypatch):
@@ -52,7 +58,8 @@ def test_enabled_scheduler_loop_polls(env, hook, on, monkeypatch):
     with TestClient(create_app()) as c:
         tid = sent(c, env, hook, None)
         scheduler.stop()  # the 30 s minimum is too slow for a test: restart with a 1 s interval
-        scheduler.start(dataclasses.replace(load_settings(), scheduler_interval=1))
+        monkeypatch.setattr(scheduler, "interval", lambda: 1)  # the 30 s minimum is too slow for a test
+        scheduler.start(load_settings())
         hook.jobs["job-1"] = (200, {"status": "done", "pr_url": PR, "summary": "ok"})
         for _ in range(50):
             if row(env, tid)["status"] == "done":

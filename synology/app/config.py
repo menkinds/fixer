@@ -103,9 +103,16 @@ def _get(env: Mapping[str, str], key: str) -> str:
     return val
 
 
+def _default_env() -> Mapping[str, str]:
+    """Non-secret settings come from settings_store (db > env > default); the rest from os.environ."""
+    from .settings_store import StoreEnv  # late import: settings_store imports config
+
+    return StoreEnv()  # type: ignore[return-value]
+
+
 def validate(env: Mapping[str, str] | None = None) -> list[str]:
     """Return the names of settings that have an invalid value."""
-    env = os.environ if env is None else env
+    env = _default_env() if env is None else env
     bad: list[str] = []
     for key in INT_KEYS:
         try:
@@ -161,7 +168,7 @@ def _backoff(text: str) -> tuple[int, ...] | None:
 
 
 def load_settings(env: Mapping[str, str] | None = None) -> Settings:
-    env = os.environ if env is None else env
+    env = _default_env() if env is None else env
     bad = validate(env)
     if bad:
         raise ValueError("invalid settings: " + ", ".join(bad))

@@ -1,7 +1,8 @@
 """Scheduler: polls hook jobs that Tachikoma sent, and resumes work after a usage limit.
 
-FIXER_ENABLED=0 (default): `start` does nothing. No loop, no poll.
-FIXER_ENABLED=1: one thread ticks every FIXER_SCHEDULER_INTERVAL seconds.
+The thread always starts. Each tick reads FIXER_ENABLED and FIXER_SCHEDULER_INTERVAL
+(settings_store: db > env > default). FIXER_ENABLED=0 (default): the tick does nothing.
+FIXER_ENABLED=1: the thread ticks every FIXER_SCHEDULER_INTERVAL seconds.
 Each tick (a) polls the hook for personal tasks that wait for a result, then
 (b) when FIXER_DISPATCH=1, runs a Tachikoma pass so due tasks are sent again.
 Company tasks are never polled or sent here.
@@ -14,8 +15,8 @@ import urllib.error
 import urllib.request
 from urllib.parse import urlsplit
 
-from . import automerge, db, flow, lucy_webhook, question_route, questions, tachikoma, telegram, usage
-from .config import Settings, load_settings
+from . import automerge, db, flow, lucy_webhook, question_route, questions, settings_store, tachikoma, telegram, usage
+from .config import DEFAULTS, Settings, load_settings
 from .logging_setup import get_logger
 
 log = get_logger("fixer.scheduler")
@@ -31,7 +32,7 @@ _thread: threading.Thread | None = None
 
 def job_url(job_id: str) -> str:
     """Status URL on the hook origin. FIXER_HOOK_URL gives the origin, else the default hook."""
-    parts = urlsplit(os.environ.get("FIXER_HOOK_URL", "") or tachikoma.DEFAULT_HOOK_URL)
+    parts = urlsplit(settings_store.get("FIXER_HOOK_URL") or tachikoma.DEFAULT_HOOK_URL)
     return f"{parts.scheme}://{parts.netloc}/api/jobs/{job_id}"
 
 
@@ -243,13 +244,38 @@ def tick() -> None:
             tachikoma.run_pass()
 
 
-def _loop(interval: int) -> None:
+def enabled() -> bool:
+    """FIXER_ENABLED, read now (db > env > default), so a change applies on the next tick."""
+    return settings_store.get("FIXER_ENABLED") == "1"
+
+
+def interval() -> int:
+    """FIXER_SCHEDULER_INTERVAL in seconds, read now. A bad value gives the default."""
+    try:
+        val = int(settings_store.get("FIXER_SCHEDULER_INTERVAL"))
+    except ValueError:
+        val = 0
+    return val if val > 0 else int(DEFAULTS["FIXER_SCHEDULER_INTERVAL"])
+
+
+def _loop() -> None:
+    started = False
     while not _stop.is_set():
         try:
-            tick()
+            if enabled():
+                if not started:
+                    _start_workers()
+                    started = True
+                tick()
         except Exception as e:  # noqa: BLE001 - the loop must survive
             log.warning("scheduler tick failed: %s", type(e).__name__)
-        _stop.wait(interval)
+        _stop.wait(interval())
+
+
+def _start_workers() -> None:
+    _start_fallback()
+    _start_github_sync()
+    flow.start_refresher(_stop)
 
 
 FALLBACK_INTERVAL = 60  # seconds. The 10-minute Hermes timeout must not wait for a slow scheduler tick.
@@ -258,6 +284,8 @@ _fallback_thread: threading.Thread | None = None
 
 def _fallback_loop() -> None:
     while not _stop.wait(FALLBACK_INTERVAL):
+        if not enabled():
+            continue
         question_route.fallback_pass()
         question_route.muse_fallback_pass()
         lucy_webhook.miu_timeout_pass()
@@ -278,7 +306,8 @@ _github_thread: threading.Thread | None = None
 def _github_loop() -> None:
     while not _stop.is_set():
         try:
-            automerge.refresh_github()
+            if enabled():
+                automerge.refresh_github()
         except Exception as e:  # noqa: BLE001 - the loop must survive
             log.warning("github refresh failed: %s", type(e).__name__)
         _stop.wait(GITHUB_SYNC_INTERVAL)
@@ -293,19 +322,17 @@ def _start_github_sync() -> None:
 
 
 def start(settings: Settings) -> bool:
-    """Start the loop when FIXER_ENABLED=1. Return True when a loop runs."""
+    """Start the scheduler thread. It always runs; each tick does nothing while FIXER_ENABLED is off.
+
+    FIXER_ENABLED and FIXER_SCHEDULER_INTERVAL are read on every tick, not from `settings`.
+    """
     global _thread
-    if not settings.enabled:
-        return False
     if _thread and _thread.is_alive():
         return True
     _stop.clear()
-    _thread = threading.Thread(target=_loop, args=(settings.scheduler_interval,), name="scheduler", daemon=True)
+    _thread = threading.Thread(target=_loop, name="scheduler", daemon=True)
     _thread.start()
-    _start_fallback()
-    _start_github_sync()
-    flow.start_refresher(_stop)
-    log.info("scheduler started interval=%ss", settings.scheduler_interval)
+    log.info("scheduler thread started enabled=%s interval=%ss", enabled(), interval())
     return True
 
 

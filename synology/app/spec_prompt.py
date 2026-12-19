@@ -11,6 +11,7 @@ import re
 import urllib.request
 from pathlib import Path
 
+from . import settings_store
 from .config import SECRET_KEYS
 from .logging_setup import get_logger
 
@@ -170,12 +171,12 @@ def chat(url: str, key: str, model: str, system: str, user: str, timeout: float 
 
 def llm_expand(filled: str) -> str | None:
     """Ask the optional LLM to expand the spec. Return None when it is off or fails. Never raise."""
-    url = os.environ.get("FIXER_SPEC_LLM_URL", "").strip()
+    url = settings_store.get("FIXER_SPEC_LLM_URL").strip()
     if not url:
         return None
     try:
         return chat(url, os.environ.get("FIXER_SPEC_LLM_KEY", "").strip(),
-                    os.environ.get("FIXER_SPEC_LLM_MODEL", "").strip(), _LLM_SYSTEM, _LLM_ASK + _scrub(filled))
+                    settings_store.get("FIXER_SPEC_LLM_MODEL").strip(), _LLM_SYSTEM, _LLM_ASK + _scrub(filled))
     except Exception as e:  # noqa: BLE001 - any LLM error falls back to the filled template
         log.warning("spec llm failed: %s", type(e).__name__)
         return None

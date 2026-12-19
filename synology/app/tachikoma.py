@@ -11,7 +11,7 @@ import re
 import threading
 import urllib.request
 
-from . import attachments, automerge, db, spec_prompt, telegram
+from . import attachments, automerge, db, settings_store, spec_prompt, telegram
 from .config import SECRET_KEYS, load_settings
 from .logging_setup import get_logger
 
@@ -144,7 +144,7 @@ def send_personal(task: dict) -> bool:
     if not secret:
         log.warning("hook not called: FIXER_HOOK_SECRET is empty")
         return False
-    url = os.environ.get("FIXER_HOOK_URL", "") or DEFAULT_HOOK_URL
+    url = settings_store.get("FIXER_HOOK_URL") or DEFAULT_HOOK_URL
     prev = task["status"]
     try:
         claimed = db.claim_task(task_id, "lara", sending=True)
@@ -211,7 +211,7 @@ def send_follow_up(question_id: str, answer: str) -> dict:
     secret = os.environ.get("FIXER_HOOK_SECRET", "")
     if not secret:
         raise db.TaskError("hook is not configured (FIXER_HOOK_SECRET is empty)", 503)
-    url = os.environ.get("FIXER_HOOK_URL", "") or DEFAULT_HOOK_URL
+    url = settings_store.get("FIXER_HOOK_URL") or DEFAULT_HOOK_URL
     _, task = db.reserve_follow_up(question_id)
     task_id = task["id"]
     try:

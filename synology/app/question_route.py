@@ -20,7 +20,7 @@ import time
 import urllib.request
 from datetime import datetime, timedelta, timezone
 
-from . import db, events, lucy_webhook, spec_prompt
+from . import db, events, lucy_webhook, settings_store, spec_prompt
 from .logging_setup import get_logger
 
 log = get_logger("fixer.question_route")
@@ -41,16 +41,16 @@ _LLM_SYSTEM = (
 
 
 def route() -> str:
-    return os.environ.get("FIXER_QUESTION_ROUTE", "lucy").strip() or "lucy"
+    return settings_store.get("FIXER_QUESTION_ROUTE").strip() or "lucy"
 
 
 def llm_config() -> tuple[str, str, str] | None:
     """Return (url, key, model) when LLM-first routing is on, else None."""
     if route() != "llm":
         return None
-    url = os.environ.get("FIXER_QA_LLM_URL", "").strip()
+    url = settings_store.get("FIXER_QA_LLM_URL").strip()
     if url:
-        return url, os.environ.get("FIXER_QA_LLM_KEY", "").strip(), os.environ.get("FIXER_QA_LLM_MODEL", "").strip()
+        return url, os.environ.get("FIXER_QA_LLM_KEY", "").strip(), settings_store.get("FIXER_QA_LLM_MODEL").strip()
     log.warning("llm routing is off: set FIXER_QA_LLM_URL")
     return None
 
@@ -64,7 +64,7 @@ def hermes_config() -> tuple[str, str] | None:
     """Return (url, secret) when Hermes-first routing is on, else None."""
     if route() != "hermes":
         return None
-    url = os.environ.get("FIXER_HERMES_WEBHOOK_URL", "").strip()
+    url = settings_store.get("FIXER_HERMES_WEBHOOK_URL").strip()
     secret = os.environ.get("FIXER_HERMES_WEBHOOK_SECRET", "").strip()
     if url and secret:
         return url, secret
@@ -74,7 +74,7 @@ def hermes_config() -> tuple[str, str] | None:
 
 def timeout_min() -> int:
     try:
-        return max(1, int(os.environ.get("FIXER_HERMES_TIMEOUT_MIN") or 10))
+        return max(1, int(settings_store.get("FIXER_HERMES_TIMEOUT_MIN") or 10))
     except ValueError:
         return 10
 
@@ -177,7 +177,7 @@ def _llm_first(question: dict, cfg: tuple[str, str, str]) -> None:
 
 def muse_webhook_config() -> tuple[str, str] | None:
     """Return (url, secret) when the optional Muse webhook is on, else None."""
-    url = os.environ.get("FIXER_MUSE_WEBHOOK_URL", "").strip()
+    url = settings_store.get("FIXER_MUSE_WEBHOOK_URL").strip()
     secret = os.environ.get("FIXER_MUSE_WEBHOOK_SECRET", "").strip()
     if url and secret:
         return url, secret
@@ -190,7 +190,7 @@ def muse_set_up() -> bool:
     """Muse is set up when she can learn about questions: she has a /agent-pending key or public counter, or a webhook."""
     from . import pending
 
-    return bool(os.environ.get("FIXER_MUSE_WEBHOOK_URL", "").strip()) or pending.is_enabled("muse")
+    return bool(settings_store.get("FIXER_MUSE_WEBHOOK_URL").strip()) or pending.is_enabled("muse")
 
 
 # The one text of the 문서함 note written when a question timed out at the Muse level. muse_status counts rows by it.
@@ -199,7 +199,7 @@ MUSE_TIMEOUT_NOTE = "뮤즈가 {minutes}분 안에 답하지 않음(timeout)"
 
 def muse_timeout_min() -> int:
     try:
-        return max(1, int(os.environ.get("FIXER_MUSE_ANSWER_TIMEOUT_MIN") or os.environ.get("MUSE_ANSWER_TIMEOUT_MIN") or 30))
+        return max(1, int(settings_store.get("FIXER_MUSE_ANSWER_TIMEOUT_MIN") or os.environ.get("MUSE_ANSWER_TIMEOUT_MIN") or 30))
     except ValueError:
         return 30
 
@@ -339,7 +339,7 @@ def muse_fallback_pass(now: datetime | None = None) -> int:
 def lucy_timeout_min() -> int:
     """Minutes a question may wait for Lucy before it goes to the owner. 0 turns it off. Default 120."""
     try:
-        return max(0, int(os.environ.get("FIXER_LUCY_TIMEOUT_MIN") or 120))
+        return max(0, int(settings_store.get("FIXER_LUCY_TIMEOUT_MIN") or 120))
     except ValueError:
         return 120
 

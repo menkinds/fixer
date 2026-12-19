@@ -22,6 +22,8 @@ import urllib.parse
 import urllib.request
 from datetime import datetime, timedelta, timezone
 
+from . import settings_store
+
 TIMEOUT = 20.0
 USER_AGENT = "fixer-tachikoma/0.4"
 
@@ -31,7 +33,7 @@ class RunnerError(Exception):
 
 
 def enabled() -> bool:
-    return bool(os.environ.get("FIXER_NAS_RUNNER_URL", "").strip() and os.environ.get("FIXER_NAS_RUNNER_TOKEN", "").strip())
+    return bool(settings_store.get("FIXER_NAS_RUNNER_URL").strip() and os.environ.get("FIXER_NAS_RUNNER_TOKEN", "").strip())
 
 
 def _reason(e: urllib.error.HTTPError) -> str:
@@ -45,7 +47,7 @@ def _reason(e: urllib.error.HTTPError) -> str:
 
 
 def _call(method: str, path: str, body: dict | None = None, ok_codes: tuple = ()) -> dict:
-    base = os.environ.get("FIXER_NAS_RUNNER_URL", "").strip().rstrip("/")
+    base = settings_store.get("FIXER_NAS_RUNNER_URL").strip().rstrip("/")
     req = urllib.request.Request(
         base + path, method=method, data=json.dumps(body or {}).encode() if method == "POST" else None,
         headers={"Authorization": f"Bearer {os.environ.get('FIXER_NAS_RUNNER_TOKEN', '')}",
@@ -80,7 +82,7 @@ def start(task_name: str) -> str:
 
 def nas_tz() -> timezone:
     """The NAS time zone as a fixed offset ("+09:00"). A bad value falls back to +09:00."""
-    m = re.fullmatch(r"([+-])(\d{2}):?(\d{2})", os.environ.get("FIXER_NAS_RUNNER_UTC_OFFSET", "").strip() or "+09:00")
+    m = re.fullmatch(r"([+-])(\d{2}):?(\d{2})", settings_store.get("FIXER_NAS_RUNNER_UTC_OFFSET").strip() or "+09:00")
     if not m:
         return timezone(timedelta(hours=9))
     sign = -1 if m.group(1) == "-" else 1

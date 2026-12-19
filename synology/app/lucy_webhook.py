@@ -14,7 +14,7 @@ import urllib.error
 import urllib.request
 from datetime import datetime, timedelta, timezone
 
-from . import db
+from . import db, settings_store
 from .logging_setup import get_logger
 
 log = get_logger("fixer.lucy_webhook")
@@ -47,7 +47,7 @@ def wakes_lucy(kind: str, *, has_pr: bool = False, retry_scheduled: bool = False
 def resend_min() -> int:
     """Minutes before an unclaimed event is sent again. 0 turns the resend off. Default 30."""
     try:
-        return max(0, int(os.environ.get("FIXER_LUCY_RESEND_MIN") or RESEND_DEFAULT_MIN))
+        return max(0, int(settings_store.get("FIXER_LUCY_RESEND_MIN") or RESEND_DEFAULT_MIN))
     except ValueError:
         return RESEND_DEFAULT_MIN
 
@@ -64,7 +64,7 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 
 def config() -> tuple[str, str] | None:
     """Return (url, secret) when the webhook is on, else None. One warning when only one value is set."""
-    url = os.environ.get("FIXER_LUCY_WEBHOOK_URL", "").strip()
+    url = settings_store.get("FIXER_LUCY_WEBHOOK_URL").strip()
     secret = os.environ.get("FIXER_LUCY_WEBHOOK_SECRET", "").strip()
     if url and secret:
         return url, secret
@@ -86,7 +86,7 @@ def job_event_id(task_id: str, job_id: str, event_type: str) -> str:
 
 def miu_first_on() -> bool:
     """FIXER_MIU_FIRST_EVENTS=1 and Miu (Muse) is set up. Anything else keeps every event going to Lucy."""
-    if os.environ.get("FIXER_MIU_FIRST_EVENTS", "").strip() != "1":
+    if settings_store.get("FIXER_MIU_FIRST_EVENTS").strip() != "1":
         return False
     from . import question_route
 

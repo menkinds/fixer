@@ -16,6 +16,8 @@ import urllib.error
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor, wait
 
+from . import settings_store
+
 TIMEOUT = 4.0  # per request; the overall deadline below is what the page waits
 DEADLINE = 3.0
 DEFAULT_URL = "http://127.0.0.1:8642"
@@ -24,7 +26,7 @@ USER_AGENT = "fixer-hermes-status/1"
 
 
 def base_url() -> str:
-    return (os.environ.get("FIXER_HERMES_URL", "").strip() or DEFAULT_URL).rstrip("/")
+    return (settings_store.get("FIXER_HERMES_URL").strip() or DEFAULT_URL).rstrip("/")
 
 
 def _get(path: str, key: str = "") -> tuple[int, object]:
